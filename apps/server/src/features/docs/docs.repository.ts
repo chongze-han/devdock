@@ -1,0 +1,99 @@
+import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
+import { docs, type DevdockDb } from '@devdock/core/db';
+import type { DocDetail, DocListQuery, DocSummary } from '@devdock/shared';
+import type { DocsRow } from '@devdock/core/db';
+
+export interface DocListResult {
+  items: DocSummary[];
+  total: number;
+}
+
+/** Escape LIKE wildcards; used together with `ESCAPE '\'` in SQL. */
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+function toSummary(row: DocsRow): DocSummary {
+  return {
+    id: row.id,
+    root: row.rootName,
+    path: row.relPath,
+    directory: row.directory,
+    title: row.title,
+    category: row.category as DocSummary['category'],
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    date: row.date ?? null,
+    description: row.description ?? null,
+    excerpt: row.excerpt,
+    size: row.size,
+    mtimeMs: row.mtimeMs,
+    indexedAt: row.indexedAt,
+  };
+}
+
+/**
+ * SQL access for the docs library. Listing never selects html/toc/frontmatter
+ * so payloads stay small; pagination happens in SQL with a stable ordering.
+ */
+export class DocsRepository {
+  private readonly db: DevdockDb;
+
+  constructor(db: DevdockDb) {
+    this.db = db;
+  }
+
+  private buildFilters(query: Pick<DocListQuery, 'directory' | 'tag' | 'category'>): SQL[] {
+    const filters: SQL[] = [];
+    if (query.category !== undefined) {
+      filters.push(eq(docs.category, query.category));
+    }
+    if (query.directory !== undefined) {
+      const directory = query.directory;
+      // Prefix semantics on path segment boundaries (same as search filters):
+      // selecting `sample/research` also includes `sample/research/sub`.
+      filters.push(
+        sql`(${docs.directory} = ${directory} OR ${docs.directory} LIKE ${`${escapeLike(directory)}/%`} ESCAPE '\\')`,
+      );
+    }
+    if (query.tag !== undefined) {
+      filters.push(
+        sql`EXISTS (SELECT 1 FROM json_each(${docs.tags}) AS je WHERE lower(je.value) = lower(${query.tag}))`,
+      );
+    }
+    return filters;
+  }
+
+  list(query: DocListQuery): DocListResult {
+    const filters = this.buildFilters(query);
+    const where = filters.length > 0 ? and(...filters) : undefined;
+
+    const rows = this.db
+      .select()
+      .from(docs)
+      .where(where)
+      .orderBy(asc(docs.directory), asc(docs.title), asc(docs.id))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize)
+      .all();
+
+    const totalRow = this.db.select({ value: count() }).from(docs).where(where).get();
+
+    return {
+      items: rows.map(toSummary),
+      total: Number(totalRow?.value ?? 0),
+    };
+  }
+
+  getById(id: string): DocDetail | undefined {
+    const row = this.db.select().from(docs).where(eq(docs.id, id)).get();
+    if (!row) {
+      return undefined;
+    }
+    return {
+      ...toSummary(row),
+      html: row.html,
+      toc: Array.isArray(row.toc) ? row.toc : [],
+      frontmatter: row.frontmatter,
+    };
+  }
+}

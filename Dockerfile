@@ -60,7 +60,7 @@ RUN apk add --no-cache git ca-certificates openssh-client libstdc++ \
     && rm -rf /var/cache/apk/*
 
 ENV NODE_ENV=production \
-    DEVDOCK_CONFIG=/config/sciwork.yaml
+    SCIWORK_CONFIG=/config/sciwork.yaml
 
 WORKDIR /app
 

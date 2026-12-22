@@ -1,6 +1,6 @@
 # 文档库、索引与搜索
 
-> 适用于 sciwork **0.9.x**。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub/Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)；Docker 可选部署见 [README Docker 章节](../../README.md#docker-部署可选v091) 与根 [`Dockerfile`](../../Dockerfile)（单应用 sciwork 镜像，无其它服务容器）。
+> 适用于 sciwork **0.10.x**。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub/Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)；Docker 可选部署见 [README Docker 章节](../../README.md#docker-部署可选v091) 与根 [`Dockerfile`](../../Dockerfile)（单应用 sciwork 镜像，无其它服务容器）。
 
 sciwork 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机并索引进 SQLite，提供中文可用的全文搜索与 KaTeX 数学渲染。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher；**v0.9.x 无 CLI**——用 Web 工作台、HTTP API 或 MCP 工具管理文档仓库与索引。
 
@@ -18,8 +18,8 @@ SQLite docs / docs_fts（触发器同步）/ index_errors / doc_repos
 GET /api/v1/docs · /docs/* · /search · /assets/*；Web 页面；MCP search_docs/list_docs/get_doc 等
 ```
 
-- **Web 入口（v0.7.0 起）**：网关工作台 `http://localhost/devdock/`（服务器 `http://<域名>/devdock/`；根 `/` 是导航门户）；本机直连 `http://127.0.0.1:3001/` 仍可用；配置 `apiToken` 后需在右上角「API 令牌」填入。未配置 token 时经网关 `/devdock/api/*` 返回 403 `WORKBENCH_TOKEN_REQUIRED`（`/devdock/api/v1/health` 除外）。
-- **HTTP API 基址**：直连 `http://127.0.0.1:3001/api/v1`（默认仅本机）；经网关 `http://<host>/devdock/api/v1`（同一 API，去前缀）。除 health 外管理 API 需 `x-api-token` 或 `Authorization: Bearer`。
+- **Web 入口（v0.7.0 起）**：网关工作台 `http://localhost/sciwork/`（服务器 `http://<域名>/sciwork/`；根 `/` 是导航门户）；本机直连 `http://127.0.0.1:3001/` 仍可用；配置 `apiToken` 后需在右上角「API 令牌」填入。未配置 token 时经网关 `/sciwork/api/*` 返回 403 `WORKBENCH_TOKEN_REQUIRED`（`/sciwork/api/v1/health` 除外）。
+- **HTTP API 基址**：直连 `http://127.0.0.1:3001/api/v1`（默认仅本机）；经网关 `http://<host>/sciwork/api/v1`（同一 API，去前缀）。除 health 外管理 API 需 `x-api-token` 或 `Authorization: Bearer`。
 - **MCP**：`http://<host>/mcp`；`search_docs`/`list_docs`/`get_doc`/`get_doc_stats`/`reindex_docs` 等（见 [README MCP](../../README.md#mcp-服务)）。
 - **无 CLI**：旧 CLI 已删除，不再提供；用 Web、curl 或 MCP；`/index` 是 Web 页面（不是 CLI 命令），可查看统计并重建索引。
 
@@ -33,9 +33,9 @@ GET /api/v1/docs · /docs/* · /search · /assets/*；Web 页面；MCP search_do
 
 ## 3. 添加/同步/移除（Web 或 curl，无 CLI）
 
-**Web**：`http://localhost/devdock/` → 填 token →「添加仓库」→ 输入 GitHub/Gitea URL（可带 ref）→ 自动发现推荐 docs 文件夹或手动输入 folder → 添加；成功后首页卡片出现，仓库详情可浏览/同步/移除。
+**Web**：`http://localhost/sciwork/` → 填 token →「添加仓库」→ 输入 GitHub/Gitea URL（可带 ref）→ 自动发现推荐 docs 文件夹或手动输入 folder → 添加；成功后首页卡片出现，仓库详情可浏览/同步/移除。
 
-**HTTP API**（`TOKEN` 从配置 `server.apiToken`；以下直连 3001；经网关把基址换成 `http://<host>/devdock/api/v1`）：
+**HTTP API**（`TOKEN` 从配置 `server.apiToken`；以下直连 3001；经网关把基址换成 `http://<host>/sciwork/api/v1`）：
 
 ```bash
 TOKEN='<server.apiToken>'
@@ -74,7 +74,7 @@ curl -sS -X POST -H "x-api-token: $TOKEN" -H 'content-type: application/json' -d
 - **搜索**：`GET /api/v1/search?q=...&page=1&pageSize=20&tag=...&category=...&repo=...&directory=...`（`searchQuerySchema`：`q`/`page`/`pageSize`/`repo`/`directory`/`tag`/`category`；**没有 `folder`**；精确 `folder` 过滤用于 `list_docs`/`docs` 列表）；`q` 为空返回 `empty`；所有 token ≥3 字符走 FTS5 trigram（title/tags/path/body 权重），短 token 用 LIKE 回退；`snippet` 中仅 `<mark>` 是可信 HTML；分页 `pageSize` ≤100（`LIMITS`）；`query` ≤200 字符；返回 `{ query, mode, items, total, page, pageSize, totalPages, tookMs }`。MCP `search_docs` 同参（无 `folder`）。
 - **刷新策略（v0.6.1 起，仍适用）**：Web **不自动轮询**——`/`「刷新仓库」（重取 repos+stats）、`/index`「刷新统计」、`/routes`「刷新」、顶栏 API 状态 pill 点击重取 `/api/v1/health`；首屏/路由挂载加载、搜索 250ms 防抖、mutation 成功后的 `invalidateQueries` 保留；`QueryClient` 关闭 `refetchOnWindowFocus`/`refetchOnReconnect`；**服务端 `ProxyRegistry` 仍按 `healthCheck.intervalMs` 探测 upstream**（索引/搜索无后台定时器）；Web 显示最近一次拉取快照。
 - **搜索 UI**：页头搜索框（250ms 防抖）；`/` 搜索结果按文档显示（带仓库 badge）；点击进入 `/docs/<id>`；分词/摘要高亮；空/错误状态；`?q=` 可分享。
-- **文档详情/资源**：`GET /api/v1/docs/<url-encoded-id>` → `{ id, html, toc, frontmatter, ... }`；`GET /api/v1/assets/<repo>/<rel>`（图片/附件；白名单扩展名、realpath 越界校验、SVG 沙箱 CSP）；`/devdock/docs/...` 与 `/devdock/api/v1/assets/...` 由网关工作台 base 前缀（直连保持 `/docs/...`、`/api/v1/assets/...`；不写回 DB；无双重前缀）。
+- **文档详情/资源**：`GET /api/v1/docs/<url-encoded-id>` → `{ id, html, toc, frontmatter, ... }`；`GET /api/v1/assets/<repo>/<rel>`（图片/附件；白名单扩展名、realpath 越界校验、SVG 沙箱 CSP）；`/sciwork/docs/...` 与 `/sciwork/api/v1/assets/...` 由网关工作台 base 前缀（直连保持 `/docs/...`、`/api/v1/assets/...`；不写回 DB；无双重前缀）。
 
 ## 5. 数学公式（KaTeX，v0.5.0）
 
@@ -87,7 +87,7 @@ curl -sS -X POST -H "x-api-token: $TOKEN" -H 'content-type: application/json' -d
 
 - 搜不到：确认仓库已成功添加/同步、`docs/reindex` 是否成功、`docs/stats` 的 `indexErrors`；短词（<3 字符）走 LIKE，仍可能受分词/内容影响；检查 `q`/tag/category/repo/folder 过滤是否过窄。
 - 索引为空/旧：`POST /api/v1/docs/reindex` 或 Web `/index` 重建；服务端启动时的初始重扫日志/错误；文件过大（`maxFileBytes`）或 frontmatter 错误会记入 `index_errors`。
-- 文档 HTML/资源 404：确认仓库 name/folder；ID 按 `<name>/<相对路径>` URL 编码；直连 `/docs/...` vs `/devdock/docs/...`；assets 扩展名白名单/realpath；token（图片由 Web 带 token fetch→blob）；直接浏览器打开非图片附件可能 401（已知限制）。
+- 文档 HTML/资源 404：确认仓库 name/folder；ID 按 `<name>/<相对路径>` URL 编码；直连 `/docs/...` vs `/sciwork/docs/...`；assets 扩展名白名单/realpath；token（图片由 Web 带 token fetch→blob）；直接浏览器打开非图片附件可能 401（已知限制）。
 - 搜索仍是本机 SQLite FTS5 + LIKE，不是语义/向量/LLM；不调用外部服务。
 
 ## 7. 相关阅读

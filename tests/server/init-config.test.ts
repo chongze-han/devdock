@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { devdockConfigSchema } from '@shared/index.js';
+import { sciworkConfigSchema } from '@shared/index.js';
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/init-config.mjs', import.meta.url));
 const dirs: string[] = [];
@@ -33,14 +33,14 @@ function run(
   options: { cwd?: string; homeDir?: string; env?: Record<string, string | undefined> } = {},
 ): RunResult {
   const env: NodeJS.ProcessEnv = { ...process.env };
-  delete env.DEVDOCK_CONFIG;
-  delete env.DEVDOCK_DATA_DIR;
-  delete env.DEVDOCK_API_TOKEN;
-  delete env.DEVDOCK_HOST;
-  delete env.DEVDOCK_PORT;
-  delete env.DEVDOCK_GATEWAY_HOST;
-  delete env.DEVDOCK_GATEWAY_PORT;
-  delete env.DEVDOCK_WORKBENCH_PATH;
+  delete env.SCIWORK_CONFIG;
+  delete env.SCIWORK_DATA_DIR;
+  delete env.SCIWORK_API_TOKEN;
+  delete env.SCIWORK_HOST;
+  delete env.SCIWORK_PORT;
+  delete env.SCIWORK_GATEWAY_HOST;
+  delete env.SCIWORK_GATEWAY_PORT;
+  delete env.SCIWORK_WORKBENCH_PATH;
   env.HOME = options.homeDir ?? makeTempDir();
   env.USERPROFILE = env.HOME;
   for (const [key, value] of Object.entries(options.env ?? {})) {
@@ -59,9 +59,9 @@ function run(
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }
 
-function loadConfigFile(configPath: string): ReturnType<typeof devdockConfigSchema.parse> {
+function loadConfigFile(configPath: string): ReturnType<typeof sciworkConfigSchema.parse> {
   const raw: unknown = parseYaml(readFileSync(configPath, 'utf8'));
-  return devdockConfigSchema.parse(raw);
+  return sciworkConfigSchema.parse(raw);
 }
 
 describe('scripts/init-config.mjs', () => {
@@ -71,23 +71,23 @@ describe('scripts/init-config.mjs', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('node scripts/init-config.mjs');
     expect(result.stdout).toContain('--force');
-    expect(existsSync(join(home, '.config/devdock/config.yaml'))).toBe(false);
+    expect(existsSync(join(home, '.config/sciwork/config.yaml'))).toBe(false);
   });
 
   it('creates a complete 0600 config with defaults and a 32-char token printed once', () => {
     const home = makeTempDir();
     const result = run([], { homeDir: home });
     expect(result.status, result.stderr).toBe(0);
-    const configPath = join(home, '.config/devdock/config.yaml');
+    const configPath = join(home, '.config/sciwork/config.yaml');
     expect(existsSync(configPath)).toBe(true);
 
     const config = loadConfigFile(configPath);
-    expect(config.dataDir).toBe(join(home, '.devdock'));
+    expect(config.dataDir).toBe(join(home, '.sciwork'));
     expect(config.server.host).toBe('127.0.0.1');
     expect(config.server.port).toBe(3001);
     expect(config.server.gatewayHost).toBe('0.0.0.0');
     expect(config.server.gatewayPort).toBe(80);
-    expect(config.server.workbenchPath).toBe('/devdock');
+    expect(config.server.workbenchPath).toBe('/sciwork');
     expect(config.server.apiToken).toMatch(/^[A-Za-z0-9_-]{32,}$/);
     expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
     expect(config.gateway.upstreamTimeoutMs).toBe(30000);
@@ -104,7 +104,7 @@ describe('scripts/init-config.mjs', () => {
     const home = makeTempDir();
     const first = run([], { homeDir: home });
     expect(first.status, first.stderr).toBe(0);
-    const configPath = join(home, '.config/devdock/config.yaml');
+    const configPath = join(home, '.config/sciwork/config.yaml');
     const before = readFileSync(configPath, 'utf8');
     const firstToken = loadConfigFile(configPath).server.apiToken!;
 
@@ -123,7 +123,7 @@ describe('scripts/init-config.mjs', () => {
     expect(forced.stdout).not.toContain(firstToken);
   });
 
-  it('supports explicit config/data/port options and DEVDOCK_CONFIG fallback', () => {
+  it('supports explicit config/data/port options and SCIWORK_CONFIG fallback', () => {
     const root = makeTempDir();
     const home = makeTempDir();
     const configPath = join(root, 'nested/custom.yaml');
@@ -157,11 +157,11 @@ describe('scripts/init-config.mjs', () => {
     expect(config.server.workbenchPath).toBe('/console');
     expect(result.stdout).toContain(configPath);
 
-    // DEVDOCK_CONFIG is used when --config is absent.
+    // SCIWORK_CONFIG is used when --config is absent.
     const envConfig = join(root, 'env-config.yaml');
     const fromEnv = run(['--data-dir', join(root, 'relative-data')], {
       homeDir: home,
-      env: { DEVDOCK_CONFIG: envConfig },
+      env: { SCIWORK_CONFIG: envConfig },
     });
     expect(fromEnv.status, fromEnv.stderr).toBe(0);
     expect(loadConfigFile(envConfig).dataDir).toBe(join(root, 'relative-data'));
@@ -228,7 +228,7 @@ describe('scripts/init-config.mjs', () => {
           port: 3401,
           gatewayHost: '127.0.0.1',
           gatewayPort: 8480,
-          workbenchPath: '/devdock',
+          workbenchPath: '/sciwork',
         },
         gateway: { upstreamTimeoutMs: 12345, maxBodyBytes: 2048 },
         security: { allowedUpstreamHosts: ['trusted.example'] },
@@ -260,7 +260,7 @@ describe('scripts/init-config.mjs', () => {
       [['--port', '70000'], /--port/],
       [['--port', '3001', '--gateway-port', '3001'], /不能相同/],
       [['--workbench-path', '/'], /workbenchPath/],
-      [['--workbench-path', '/devdock/'], /workbenchPath/],
+      [['--workbench-path', '/sciwork/'], /workbenchPath/],
       [['--unknown-flag'], /未知参数/],
       [['--port'], /缺少值/],
       [['--config', configPath, '--port', 'abc'], /--port/],

@@ -128,7 +128,7 @@ export interface WorkbenchRequestHeaderInput {
  * Request headers for the built-in workbench proxy (gateway → control service).
  * Keeps credentials (x-api-token / Authorization) and all normal headers, strips
  * hop-by-hop headers, appends X-Forwarded-*, sets the request id, and always
- * overwrites `x-devdock-workbench-path` with the configured value so a client
+ * overwrites `x-sciwork-workbench-path` with the configured value so a client
  * can never inject an arbitrary HTML base into the control service.
  */
 export function applyWorkbenchRequestHeaders(
@@ -139,7 +139,7 @@ export function applyWorkbenchRequestHeaders(
 
   // Drop any client-supplied marker in any casing before setting the trusted one.
   for (const name of Object.keys(out)) {
-    if (name.toLowerCase() === 'x-devdock-workbench-path') {
+    if (name.toLowerCase() === 'x-sciwork-workbench-path') {
       delete out[name];
     }
   }
@@ -156,7 +156,7 @@ export function applyWorkbenchRequestHeaders(
     out['x-forwarded-host'] = originalHost;
   }
   out['x-request-id'] = String(request.id);
-  out['x-devdock-workbench-path'] = workbenchPath;
+  out['x-sciwork-workbench-path'] = workbenchPath;
 
   // reply-from sets `host` to the control service authority; keep it (fallback
   // only if it was lost so Node never sends the gateway's own Host upstream).

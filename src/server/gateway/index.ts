@@ -9,7 +9,7 @@ import Fastify, {
 } from 'fastify';
 import replyFrom from '@fastify/reply-from';
 import { AppError, BadRequestError, PayloadTooLargeError } from '@server/core/errors/index.js';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import type { GatewayDeps, ProxyRegistryLike } from '../types/app.js';
 import type { ReplyTarget } from '../types/http.js';
 import { createLogger } from '../lib/logger.js';
@@ -123,17 +123,17 @@ function enforceDeclaredBodyLimit(
 }
 
 /**
- * Built-in workbench proxy: `/devdock/...` → control service `...` on the
+ * Built-in workbench proxy: `/sciwork/...` → control service `...` on the
  * control port. Never touches the proxy registry (no DB route, no health
  * polling, no round-robin cursor). `server.apiToken` is passed through
  * untouched; when no token is configured the gateway itself blocks
- * `/devdock/api/*` (except the health probe) so a remote client cannot reach
+ * `/sciwork/api/*` (except the health probe) so a remote client cannot reach
  * the loopback-only control API through the gateway.
  */
 function proxyWorkbenchRequest(
   request: FastifyRequest,
   reply: FastifyReply,
-  config: DevdockConfig,
+  config: SciworkConfig,
   pathname: string,
   search: string,
 ): void {
@@ -184,7 +184,7 @@ function proxyWorkbenchRequest(
 function sendPortal(
   request: FastifyRequest,
   reply: FastifyReply,
-  config: DevdockConfig,
+  config: SciworkConfig,
   registry: ProxyRegistryLike,
 ): void {
   const html = renderPortalHtml({
@@ -208,7 +208,7 @@ async function proxyRequest(
   request: FastifyRequest,
   reply: FastifyReply,
   registry: ProxyRegistryLike,
-  config: DevdockConfig,
+  config: SciworkConfig,
 ): Promise<void> {
   const { pathname, search } = splitRawUrl(request.raw.url ?? request.url);
   const workbenchPath = config.server.workbenchPath;
@@ -295,7 +295,7 @@ async function proxyRequest(
 /**
  * Build the transparent gateway: a separate Fastify instance that does not use
  * CORS/helmet/body parsing, forwards streaming bodies through @fastify/reply-from
- * over Node http1, proxies `/devdock` to the control service, renders the root
+ * over Node http1, proxies `/sciwork` to the control service, renders the root
  * service portal, and attaches the WebSocket upgrade proxy to its raw server.
  */
 export async function buildGateway(deps: GatewayDeps): Promise<FastifyInstance> {

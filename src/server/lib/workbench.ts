@@ -1,7 +1,7 @@
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 
 /** Header the gateway sets on every built-in workbench request forwarded to the control service. */
-export const WORKBENCH_PATH_HEADER = 'x-devdock-workbench-path';
+export const WORKBENCH_PATH_HEADER = 'x-sciwork-workbench-path';
 
 export const WORKBENCH_TOKEN_REQUIRED_MESSAGE =
   '通过网关访问工作台需要配置 server.apiToken，请运行 node scripts/init-config.mjs 生成或编辑配置；本机仍可直接访问控制台端口';
@@ -97,7 +97,7 @@ export function controlTargetHost(host: string): string {
 }
 
 /** Origin of the control service as reached by the gateway's built-in workbench proxy. */
-export function controlOrigin(config: Pick<DevdockConfig, 'server'>): string {
+export function controlOrigin(config: Pick<SciworkConfig, 'server'>): string {
   const scheme = config.server.tls === undefined ? 'http' : 'https';
   return `${scheme}://${controlTargetHost(config.server.host)}:${config.server.port}`;
 }
@@ -114,7 +114,7 @@ export function isWorkbenchHealthPath(strippedPathname: string): boolean {
 
 /**
  * When `server.apiToken` is not configured, the gateway itself blocks every
- * `/devdock/api/*` request except the health probe. Without this, the control
+ * `/sciwork/api/*` request except the health probe. Without this, the control
  * service would see the gateway as a loopback client and allow the API.
  */
 export function isWorkbenchApiBlocked(strippedPathname: string): boolean {
@@ -123,7 +123,7 @@ export function isWorkbenchApiBlocked(strippedPathname: string): boolean {
 
 /** Build the control-service target URL after stripping the workbench prefix. */
 export function buildWorkbenchTargetUrl(
-  config: Pick<DevdockConfig, 'server'>,
+  config: Pick<SciworkConfig, 'server'>,
   strippedPathname: string,
   search: string,
 ): string {

@@ -551,9 +551,9 @@ describe('proxy health views via registry.checkNow()', () => {
 });
 
 describe('workbench reserved prefix validation (v0.7)', () => {
-  it('rejects /devdock and paths beneath it on create with 400 ROUTE_PREFIX_RESERVED, allowing /, /gitea and /devdock-extra', async () => {
+  it('rejects /sciwork and paths beneath it on create with 400 ROUTE_PREFIX_RESERVED, allowing /, /gitea and /sciwork-extra', async () => {
     const t = await setup();
-    for (const prefix of ['/devdock', '/devdock/', '/devdock/admin', '/devdock/api/v1/docs']) {
+    for (const prefix of ['/sciwork', '/sciwork/', '/sciwork/admin', '/sciwork/api/v1/docs']) {
       const response = await createRoute(
         t,
         routeBody({ name: 'reserved', prefix, upstreams: [UPSTREAM_A] }),
@@ -561,19 +561,19 @@ describe('workbench reserved prefix validation (v0.7)', () => {
       expect(response.statusCode, prefix).toBe(400);
       const error = errorOf(response);
       expect(error.code, prefix).toBe('ROUTE_PREFIX_RESERVED');
-      expect(error.message, prefix).toContain('/devdock');
+      expect(error.message, prefix).toContain('/sciwork');
       expect(error.message, prefix).toContain('保留');
       // The shared prefix schema normalizes trailing slashes before the service check.
       const normalized = prefix.length > 1 ? prefix.replace(/\/+$/, '') : '/';
-      expect(error.details, prefix).toEqual({ workbenchPath: '/devdock', prefix: normalized });
+      expect(error.details, prefix).toEqual({ workbenchPath: '/sciwork', prefix: normalized });
     }
     expect(t.repo.list()).toEqual([]);
 
     for (const [index, prefix] of [
       '/',
       '/gitea',
-      '/devdock-extra',
-      '/devdockx',
+      '/sciwork-extra',
+      '/sciworkx',
       '/dev',
     ].entries()) {
       const response = await createRoute(
@@ -587,7 +587,7 @@ describe('workbench reserved prefix validation (v0.7)', () => {
         .list()
         .map((route) => route.prefix)
         .sort(),
-    ).toEqual(['/', '/dev', '/devdock-extra', '/devdockx', '/gitea'].sort());
+    ).toEqual(['/', '/dev', '/sciwork-extra', '/sciworkx', '/gitea'].sort());
   });
 
   it('applies the reservation on update (keeping the stored route intact) and allows moving to a free prefix', async () => {
@@ -604,13 +604,13 @@ describe('workbench reserved prefix validation (v0.7)', () => {
       url: `/api/v1/proxy/routes/${id}`,
       headers: { 'content-type': 'application/json' },
       payload: JSON.stringify(
-        routeBody({ name: 'free', prefix: '/devdock/app', upstreams: [UPSTREAM_A] }),
+        routeBody({ name: 'free', prefix: '/sciwork/app', upstreams: [UPSTREAM_A] }),
       ),
     });
     expect(reserved.statusCode).toBe(400);
     const error = errorOf(reserved);
     expect(error.code).toBe('ROUTE_PREFIX_RESERVED');
-    expect(error.details).toEqual({ workbenchPath: '/devdock', prefix: '/devdock/app' });
+    expect(error.details).toEqual({ workbenchPath: '/sciwork', prefix: '/sciwork/app' });
     expect(t.repo.get(id)?.prefix).toBe('/gitea');
 
     // Root `/` and other free prefixes remain allowed on update.
@@ -626,12 +626,12 @@ describe('workbench reserved prefix validation (v0.7)', () => {
     }
   });
 
-  it('uses the configured custom workbenchPath: /devdock is free again, /workbench and /workbench/* are reserved', async () => {
+  it('uses the configured custom workbenchPath: /sciwork is free again, /workbench and /workbench/* are reserved', async () => {
     const t = await setup({ workbenchPath: '/workbench' });
 
     const freed = await createRoute(
       t,
-      routeBody({ name: 'devdock-now-free', prefix: '/devdock', upstreams: [UPSTREAM_A] }),
+      routeBody({ name: 'sciwork-now-free', prefix: '/sciwork', upstreams: [UPSTREAM_A] }),
     );
     expect(freed.statusCode).toBe(201);
 
@@ -662,7 +662,7 @@ describe('MCP reserved prefix validation (v0.9)', () => {
       expect(error.message, prefix).toContain('保留');
       const normalized = prefix.length > 1 ? prefix.replace(/\/+$/, '') : '/';
       expect(error.details, prefix).toEqual({
-        workbenchPath: '/devdock',
+        workbenchPath: '/sciwork',
         mcpPath: '/mcp',
         prefix: normalized,
       });

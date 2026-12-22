@@ -2,7 +2,7 @@
 /**
  * sciwork 配置初始化脚本（方式一：服务器直接运行 Node 进程）。
  *
- * 只做一件事：生成/更新 config.yaml（默认 ~/.config/devdock/config.yaml），
+ * 只做一件事：生成/更新 config.yaml（默认 ~/.config/sciwork/config.yaml），
  * 生成 server.apiToken（至少 32 字符随机），写入 0600 权限，并打印配置路径；
  * token 只在本次新生成时打印一次。不实现 serve/status/docs/routes 等 CLI 功能。
  *
@@ -12,8 +12,8 @@
  *   node scripts/init-config.mjs --host 127.0.0.1 --port 3001 --gateway-host 0.0.0.0 --gateway-port 80
  *   node scripts/init-config.mjs --force       # 重新生成 apiToken 并覆盖配置
  *
- * 也支持 `DEVDOCK_CONFIG`（与 `--config` 等价，`--config` 优先）。
- * 需要新建/补写 apiToken 时可用 `DEVDOCK_API_TOKEN`（16–256 字符）指定；此时不回显。
+ * 也支持 `SCIWORK_CONFIG`（与 `--config` 等价，`--config` 优先）。
+ * 需要新建/补写 apiToken 时可用 `SCIWORK_API_TOKEN`（16–256 字符）指定；此时不回显。
  */
 import {
   chmodSync,
@@ -29,7 +29,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
-const DEFAULT_CONFIG_DIR = '.config/devdock';
+const DEFAULT_CONFIG_DIR = '.config/sciwork';
 const DEFAULT_CONFIG_NAME = 'config.yaml';
 const DEFAULT_IGNORED_DIRS = ['.git', '.obsidian', '.trash', 'node_modules', 'dist', 'coverage'];
 const DEFAULT_CORS_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
@@ -40,13 +40,13 @@ const HELP = `sciwork 配置初始化（scripts/init-config.mjs）
   node scripts/init-config.mjs [选项]
 
 选项：
-  --config <path>        配置文件路径（默认 ~/.config/devdock/config.yaml；也支持 DEVDOCK_CONFIG）
-  --data-dir <path>      数据目录（默认 ~/.devdock；相对路径按当前目录解析）
+  --config <path>        配置文件路径（默认 ~/.config/sciwork/config.yaml；也支持 SCIWORK_CONFIG）
+  --data-dir <path>      数据目录（默认 ~/.sciwork；相对路径按当前目录解析）
   --host <host>          控制 API/Web 监听地址（默认 127.0.0.1）
   --port <port>          控制 API/Web 端口（默认 3001）
   --gateway-host <host>  网关监听地址（默认 0.0.0.0）
   --gateway-port <port>  网关端口（默认 80）
-  --workbench-path <p>   网关工作台路径（默认 /devdock，不能为 / 或带尾斜杠）
+  --workbench-path <p>   网关工作台路径（默认 /sciwork，不能为 / 或带尾斜杠）
   --force / force        重新生成 apiToken 并覆盖已有配置（会保留已有配置里的其它字段）
   -h, --help             显示本帮助
 
@@ -55,7 +55,7 @@ const HELP = `sciwork 配置初始化（scripts/init-config.mjs）
   - 已有配置且已有 apiToken：默认**不覆盖**，不重新打印 token；需要重写时加 --force。
   - 已有配置但没有 apiToken：补写随机 token 并保存（保留其它字段）。
   - 写入使用临时文件 + rename，文件权限 0600；配置字段符合 src/shared/config.ts 的校验规则。
-  - 可用 DEVDOCK_API_TOKEN（16–256 字符）指定新 token（仅在建配置/补 token/--force 时使用，不回显）；
+  - 可用 SCIWORK_API_TOKEN（16–256 字符）指定新 token（仅在建配置/补 token/--force 时使用，不回显）；
     即使已有 token 不覆盖，非法参数仍会先报错（不会写文件）。
 `;
 
@@ -139,7 +139,7 @@ function validateWorkbenchPath(value) {
   const valid = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*)$/u.test(value);
   if (!valid || value === '/' || value.split('/').some((s) => s === '.' || s === '..')) {
     throw new Error(
-      `workbenchPath 必须是非根路径（如 /devdock），以 / 开头且无尾斜杠、无 . / ..（当前: ${value}）`,
+      `workbenchPath 必须是非根路径（如 /sciwork），以 / 开头且无尾斜杠、无 . / ..（当前: ${value}）`,
     );
   }
   return value;
@@ -194,7 +194,7 @@ function buildConfig(existing, options, token) {
         : resolveFromCwd(
             join(
               expandHome('~', process.env.HOME || process.env.USERPROFILE || homedir()),
-              '.devdock',
+              '.sciwork',
             ),
           );
   const workbenchPath = validateWorkbenchPath(
@@ -202,7 +202,7 @@ function buildConfig(existing, options, token) {
       ? options.workbenchPath
       : typeof baseServer.workbenchPath === 'string'
         ? baseServer.workbenchPath
-        : '/devdock',
+        : '/sciwork',
   );
   const host =
     options.host !== undefined
@@ -277,8 +277,8 @@ function main() {
   const configPath =
     options.config !== undefined
       ? resolveFromCwd(options.config)
-      : process.env.DEVDOCK_CONFIG?.trim()
-        ? resolveFromCwd(process.env.DEVDOCK_CONFIG.trim())
+      : process.env.SCIWORK_CONFIG?.trim()
+        ? resolveFromCwd(process.env.SCIWORK_CONFIG.trim())
         : defaultConfigPath();
 
   let existing = null;
@@ -330,18 +330,18 @@ function main() {
     return;
   }
 
-  const envTokenRaw = process.env.DEVDOCK_API_TOKEN?.trim() ?? '';
+  const envTokenRaw = process.env.SCIWORK_API_TOKEN?.trim() ?? '';
   let token;
   let generated;
   if (envTokenRaw !== '') {
     if (envTokenRaw.length < 16 || envTokenRaw.length > 256) {
       fail(
-        `环境变量 DEVDOCK_API_TOKEN 长度必须在 16–256 字符之间（当前 ${envTokenRaw.length} 字符；不会写入配置）`,
+        `环境变量 SCIWORK_API_TOKEN 长度必须在 16–256 字符之间（当前 ${envTokenRaw.length} 字符；不会写入配置）`,
       );
       return;
     }
     if (/[\r\n]/.test(envTokenRaw)) {
-      fail('环境变量 DEVDOCK_API_TOKEN 不能包含换行（不会写入配置）');
+      fail('环境变量 SCIWORK_API_TOKEN 不能包含换行（不会写入配置）');
       return;
     }
     token = envTokenRaw;
@@ -368,7 +368,7 @@ function main() {
   if (generated) {
     process.stdout.write(`API 令牌（server.apiToken，仅本次显示，请立即保存）：${token}\n`);
   } else if (envTokenRaw !== '') {
-    process.stdout.write('使用环境变量 DEVDOCK_API_TOKEN 作为 API 令牌（不回显，请妥善保存）。\n');
+    process.stdout.write('使用环境变量 SCIWORK_API_TOKEN 作为 API 令牌（不回显，请妥善保存）。\n');
   }
   let actualMode;
   try {

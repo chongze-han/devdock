@@ -17,7 +17,7 @@ export interface NotFoundHandlerOptions {
  *
  * GET/HEAD requests outside `/api` (including `/` and `/index.html`) receive the
  * Web SPA's index.html with a dynamically injected `<base href>`:
- *   - header `x-devdock-workbench-path` equals the configured workbenchPath →
+ *   - header `x-sciwork-workbench-path` equals the configured workbenchPath →
  *     `<base href="${workbenchPath}/">` (loaded through the gateway);
  *   - otherwise (direct control port) → `<base href="/">`.
  * The base is never taken from an arbitrary header value. Any non-API path

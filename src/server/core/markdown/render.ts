@@ -95,7 +95,7 @@ class MathRenderRegistry {
 
   add(tex: string, displayMode: boolean): string {
     const index = this.parts.length;
-    const placeholder = `devdockmath${this.nonce}n${index}z`;
+    const placeholder = `sciworkmath${this.nonce}n${index}z`;
     let html: string;
     try {
       html = katex.renderToString(tex, {

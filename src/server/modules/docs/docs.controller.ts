@@ -82,7 +82,7 @@ export class DocsController {
     const id = decodeWildcard(rawTail, 'INVALID_DOC_ID');
     const doc = await this.service.get(id);
     // When requested through the gateway's built-in workbench, prefix site
-    // links so `/devdock/docs/...` and `/devdock/api/v1/assets/...` resolve on
+    // links so `/sciwork/docs/...` and `/sciwork/api/v1/assets/...` resolve on
     // the gateway origin. The transformation is response-only (never written
     // back to the DB); direct control-port requests (no matching header) keep
     // the canonical `/docs/...` and `/api/v1/assets/...` links.

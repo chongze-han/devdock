@@ -12,7 +12,7 @@ export function createLogger(options: ServerLoggerOptions = {}): Logger {
   const level = options.level ?? 'info';
   const pinoOptions: pino.LoggerOptions = {
     level,
-    base: { service: 'devdock-server' },
+    base: { service: 'sciwork-server' },
     serializers: { err: pino.stdSerializers.err },
   };
 

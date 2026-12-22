@@ -7,7 +7,7 @@ const rootDir = dirname(fileURLToPath(import.meta.url));
 
 /**
  * Sciwork Web 构建配置：源码根为 `src/client`，产物输出到 `dist/public`。
- * 保留相对 base，使同一份构建在 `/`（控制端）与 `/devdock/`（网关工作台）下都能加载。
+ * 保留相对 base，使同一份构建在 `/`（控制端）与 `/sciwork/`（网关工作台）下都能加载。
  */
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, rootDir, '');

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { DevdockConfig, ReindexResponse } from '@shared/index.js';
+import type { SciworkConfig, ReindexResponse } from '@shared/index.js';
 import { parseConfig } from '@server/core/config/index.js';
 import {
   docRepos,
@@ -11,7 +11,7 @@ import {
   indexErrors,
   openDatabase,
   type DatabaseHandle,
-  type DevdockDb,
+  type SciworkDb,
 } from '@server/core/db/index.js';
 import {
   createDocRepoManager,
@@ -30,7 +30,7 @@ import {
 const tempDirs: string[] = [];
 const handles: DatabaseHandle[] = [];
 
-export function makeRepoDir(prefix = 'devdock-repos-test-'): string {
+export function makeRepoDir(prefix = 'sciwork-repos-test-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
@@ -73,7 +73,7 @@ export function writeTree(root: string, files: Record<string, string>): void {
 export function commitAll(dir: string, message: string): string {
   runGit(['add', '-A'], dir);
   runGit(
-    ['-c', 'user.name=Devdock Test', '-c', 'user.email=test@example.com', 'commit', '-qm', message],
+    ['-c', 'user.name=Sciwork Test', '-c', 'user.email=test@example.com', 'commit', '-qm', message],
     dir,
   );
   return runGit(['rev-parse', 'HEAD'], dir);
@@ -215,7 +215,7 @@ function parseMeta(
 }
 
 function insertDocRow(
-  db: DevdockDb,
+  db: SciworkDb,
   name: string,
   relPath: string,
   content: string,
@@ -258,8 +258,8 @@ function insertDocRow(
  * and replaces that repo's docs/index_errors rows with rows for the Markdown files found.
  */
 export function createFakeIndexer(
-  db: DevdockDb,
-  config: DevdockConfig,
+  db: SciworkDb,
+  config: SciworkConfig,
   now: () => number,
 ): FakeIndexerFixture {
   const state: FakeIndexerState = {
@@ -331,9 +331,9 @@ export function createFakeIndexer(
 
 export interface ManagerEnv {
   dir: string;
-  config: DevdockConfig;
+  config: SciworkConfig;
   handle: DatabaseHandle;
-  db: DevdockDb;
+  db: SciworkDb;
   manager: DocRepoManager;
   git: GitExec;
   gitCalls: string[][];
@@ -367,7 +367,7 @@ export function createManagerEnv(options: ManagerEnvOptions = {}): ManagerEnv {
     },
     { baseDir: dir },
   );
-  const handle = openDatabase(join(dir, 'devdock.db'));
+  const handle = openDatabase(join(dir, 'sciwork.db'));
   handles.push(handle);
   const clock = { now: options.now ?? 1_000 };
   const now = (): number => clock.now;

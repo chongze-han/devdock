@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createTestApp, errorOf, type TestApp } from './helpers.js';
 
 const INDEX_HTML =
-  '<!doctype html><html lang="zh-CN"><head><title>devdock</title></head><body><div id="root">devdock-spa</div><script type="module" src="/assets/app.js"></script></body></html>';
+  '<!doctype html><html lang="zh-CN"><head><title>sciwork</title></head><body><div id="root">sciwork-spa</div><script type="module" src="/assets/app.js"></script></body></html>';
 
 const WEB_FILES: Record<string, string> = {
   'index.html': INDEX_HTML,
-  'assets/app.js': 'window.__DEVDOCK__ = true;\n',
+  'assets/app.js': 'window.__SCIWORK__ = true;\n',
   'assets/style.css': 'body { color: #111; }\n',
   'favicon.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
 };
@@ -32,7 +32,7 @@ describe('static Web hosting + SPA fallback', () => {
     const root = await t.app.inject({ method: 'GET', url: '/' });
     expect(root.statusCode).toBe(200);
     expect(root.headers['content-type']).toContain('text/html');
-    expect(root.body).toContain('devdock-spa');
+    expect(root.body).toContain('sciwork-spa');
     expect(root.headers['x-request-id']).toEqual(expect.any(String));
     expect(root.headers['x-content-type-options']).toBe('nosniff');
     expect(String(root.headers['content-security-policy'])).toContain(
@@ -42,7 +42,7 @@ describe('static Web hosting + SPA fallback', () => {
     const js = await t.app.inject({ method: 'GET', url: '/assets/app.js' });
     expect(js.statusCode).toBe(200);
     expect(js.headers['content-type']).toContain('javascript');
-    expect(js.body).toContain('__DEVDOCK__');
+    expect(js.body).toContain('__SCIWORK__');
     expect(js.headers['x-request-id']).toEqual(expect.any(String));
 
     const css = await t.app.inject({ method: 'GET', url: '/assets/style.css' });
@@ -66,7 +66,7 @@ describe('static Web hosting + SPA fallback', () => {
       const response = await t.app.inject({ method: 'GET', url });
       expect(response.statusCode, url).toBe(200);
       expect(response.headers['content-type'], url).toContain('text/html');
-      expect(response.body, url).toContain('devdock-spa');
+      expect(response.body, url).toContain('sciwork-spa');
       // SPA fallback responses are not cached so a rebuild is picked up.
       expect(response.headers['cache-control'], url).toBe('no-cache');
     }
@@ -74,13 +74,13 @@ describe('static Web hosting + SPA fallback', () => {
     const unknownApi = await t.app.inject({ method: 'GET', url: '/api/v1/not-a-route' });
     expect(unknownApi.statusCode).toBe(404);
     expect(unknownApi.headers['content-type']).toContain('application/json');
-    expect(unknownApi.body).not.toContain('devdock-spa');
+    expect(unknownApi.body).not.toContain('sciwork-spa');
     expect(errorOf(unknownApi).code).toBe('NOT_FOUND');
 
     const unknownRootApi = await t.app.inject({ method: 'GET', url: '/api/not-a-route' });
     expect(unknownRootApi.statusCode).toBe(404);
     expect(unknownRootApi.headers['content-type']).toContain('application/json');
-    expect(unknownRootApi.body).not.toContain('devdock-spa');
+    expect(unknownRootApi.body).not.toContain('sciwork-spa');
 
     // Existing API + Swagger routes still win over the SPA fallback.
     const health = await t.app.inject({ method: 'GET', url: '/api/v1/health' });
@@ -89,7 +89,7 @@ describe('static Web hosting + SPA fallback', () => {
     const swagger = await t.app.inject({ method: 'GET', url: '/api/docs' });
     expect(swagger.statusCode).toBe(200);
     expect(swagger.headers['content-type']).toContain('text/html');
-    expect(swagger.body).not.toContain('devdock-spa');
+    expect(swagger.body).not.toContain('sciwork-spa');
 
     const post = await t.app.inject({ method: 'POST', url: '/not-an-api' });
     expect(post.statusCode).toBe(404);
@@ -113,7 +113,7 @@ describe('static Web hosting + SPA fallback', () => {
       expect(response.body, url).not.toContain('"onlyBuiltDependencies"');
       if (response.statusCode === 200) {
         expect(response.headers['content-type'], url).toContain('text/html');
-        expect(response.body, url).toContain('devdock-spa');
+        expect(response.body, url).toContain('sciwork-spa');
       }
     }
   });

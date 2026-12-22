@@ -6,7 +6,7 @@ import {
   type ProxyRoute,
   type ProxyRouteCreate,
 } from '@shared/index.js';
-import { proxyRoutes, type DevdockDb, type ProxyRouteRow } from '../db/index.js';
+import { proxyRoutes, type SciworkDb, type ProxyRouteRow } from '../db/index.js';
 import { ConflictError, NotFoundError } from '../errors/index.js';
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -59,9 +59,9 @@ function nameConflict(name: string, existingId?: string): ConflictError {
  * on update raises `NotFoundError`.
  */
 export class ProxyRouteRepository {
-  private readonly db: DevdockDb;
+  private readonly db: SciworkDb;
 
-  constructor(db: DevdockDb) {
+  constructor(db: SciworkDb) {
     this.db = db;
   }
 

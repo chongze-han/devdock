@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import { ConfigError } from '../errors/index.js';
 import { parseConfig, serializeConfig } from './parse.js';
 import { resolveConfigPath } from './paths.js';
@@ -29,7 +29,7 @@ function tryUnlink(path: string): void {
 
 /**
  * Persist a config as YAML. The target path follows the same precedence as
- * `resolveConfigPath` (argument > DEVDOCK_CONFIG > default). Parent directories
+ * `resolveConfigPath` (argument > SCIWORK_CONFIG > default). Parent directories
  * are created recursively, every path is written as an absolute path relative
  * to the config file's directory, and the file is replaced atomically with
  * mode 0600 on POSIX (the config may contain API tokens or other secrets).
@@ -37,7 +37,7 @@ function tryUnlink(path: string): void {
  * @returns the absolute path that was written.
  */
 export function saveConfig(
-  config: DevdockConfig,
+  config: SciworkConfig,
   configPath?: string,
   options: SaveConfigOptions = {},
 ): string {

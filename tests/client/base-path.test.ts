@@ -24,27 +24,27 @@ describe('runtime base path helpers', () => {
   });
 
   it('normalizes single-segment bases with/without trailing slash, relative and absolute URL forms', () => {
-    setDocumentBase('/devdock/');
-    expect(getBasePath()).toBe('/devdock');
-    setDocumentBase('/devdock');
-    expect(getBasePath()).toBe('/devdock');
+    setDocumentBase('/sciwork/');
+    expect(getBasePath()).toBe('/sciwork');
+    setDocumentBase('/sciwork');
+    expect(getBasePath()).toBe('/sciwork');
     setDocumentBase('/console/');
     expect(getBasePath()).toBe('/console');
     setDocumentBase('https://example.com/console/');
     expect(getBasePath()).toBe('/console');
-    setDocumentBase('devdock/');
-    expect(getBasePath()).toBe('/devdock');
+    setDocumentBase('sciwork/');
+    expect(getBasePath()).toBe('/sciwork');
   });
 
   it('rejects unsafe or multi-segment base values and falls back to root', () => {
     for (const bad of [
       '/a/b/',
-      '/devdock/extra/',
+      '/sciwork/extra/',
       '/dev%2Fdock/',
       '/dev dock/',
       '/../',
       '/./',
-      '/devdock/../',
+      '/sciwork/../',
       'javascript:alert(1)',
     ]) {
       setDocumentBase(bad);
@@ -53,8 +53,8 @@ describe('runtime base path helpers', () => {
   });
 
   it('reads <base> on every call (no stale module-level cache)', () => {
-    setDocumentBase('/devdock/');
-    expect(getBasePath()).toBe('/devdock');
+    setDocumentBase('/sciwork/');
+    expect(getBasePath()).toBe('/sciwork');
     setDocumentBase('/console/');
     expect(getBasePath()).toBe('/console');
     expect(withBasePath('/api/v1/health')).toBe('/console/api/v1/health');
@@ -64,13 +64,13 @@ describe('runtime base path helpers', () => {
   });
 
   it('withBasePath prefixes same-origin paths once and leaves external/special values alone', () => {
-    setDocumentBase('/devdock/');
-    expect(withBasePath('/repos/alpha')).toBe('/devdock/repos/alpha');
-    expect(withBasePath('api/v1/health')).toBe('/devdock/api/v1/health');
-    expect(withBasePath('/')).toBe('/devdock/');
-    expect(withBasePath('')).toBe('/devdock/');
-    expect(withBasePath('/devdock/api/v1/health')).toBe('/devdock/api/v1/health');
-    expect(withBasePath('/devdockish/x')).toBe('/devdock/devdockish/x');
+    setDocumentBase('/sciwork/');
+    expect(withBasePath('/repos/alpha')).toBe('/sciwork/repos/alpha');
+    expect(withBasePath('api/v1/health')).toBe('/sciwork/api/v1/health');
+    expect(withBasePath('/')).toBe('/sciwork/');
+    expect(withBasePath('')).toBe('/sciwork/');
+    expect(withBasePath('/sciwork/api/v1/health')).toBe('/sciwork/api/v1/health');
+    expect(withBasePath('/sciworkish/x')).toBe('/sciwork/sciworkish/x');
     expect(withBasePath('https://example.com/x')).toBe('https://example.com/x');
     expect(withBasePath('//cdn.example.com/x')).toBe('//cdn.example.com/x');
     expect(withBasePath('#top')).toBe('#top');
@@ -83,23 +83,23 @@ describe('runtime base path helpers', () => {
   });
 
   it('stripBasePath removes the base prefix without touching root-form or prefix-like paths', () => {
-    setDocumentBase('/devdock/');
-    expect(stripBasePath('/devdock/repos/alpha')).toBe('/repos/alpha');
-    expect(stripBasePath('/devdock/docs/a/b.md?x=1#h')).toBe('/docs/a/b.md?x=1#h');
-    expect(stripBasePath('/devdock')).toBe('/');
-    expect(stripBasePath('/devdock/')).toBe('/');
-    expect(stripBasePath('/devdock?x=1')).toBe('/?x=1');
-    expect(stripBasePath('/devdock#h')).toBe('/#h');
+    setDocumentBase('/sciwork/');
+    expect(stripBasePath('/sciwork/repos/alpha')).toBe('/repos/alpha');
+    expect(stripBasePath('/sciwork/docs/a/b.md?x=1#h')).toBe('/docs/a/b.md?x=1#h');
+    expect(stripBasePath('/sciwork')).toBe('/');
+    expect(stripBasePath('/sciwork/')).toBe('/');
+    expect(stripBasePath('/sciwork?x=1')).toBe('/?x=1');
+    expect(stripBasePath('/sciwork#h')).toBe('/#h');
     expect(stripBasePath('/docs/a')).toBe('/docs/a');
     expect(stripBasePath('/repos/a')).toBe('/repos/a');
-    expect(stripBasePath('/devdockish/x')).toBe('/devdockish/x');
+    expect(stripBasePath('/sciworkish/x')).toBe('/sciworkish/x');
 
     setDocumentBase('/console/');
     expect(stripBasePath('/console/docs/a')).toBe('/docs/a');
-    expect(stripBasePath('/devdock/docs/a')).toBe('/devdock/docs/a');
+    expect(stripBasePath('/sciwork/docs/a')).toBe('/sciwork/docs/a');
 
     clearDocumentBase();
-    expect(stripBasePath('/devdock/docs/a')).toBe('/devdock/docs/a');
+    expect(stripBasePath('/sciwork/docs/a')).toBe('/sciwork/docs/a');
   });
 });
 
@@ -109,24 +109,24 @@ describe('API URL builders under a runtime base', () => {
     expect(healthUrl()).toBe('/api/v1/health');
     expect(buildApiUrl('/docs/stats')).toBe('/api/v1/docs/stats');
 
-    setDocumentBase('/devdock/');
-    expect(healthUrl()).toBe('/devdock/api/v1/health');
-    expect(buildApiUrl('/docs/stats')).toBe('/devdock/api/v1/docs/stats');
-    expect(buildApiUrl('proxy/routes')).toBe('/devdock/api/v1/proxy/routes');
+    setDocumentBase('/sciwork/');
+    expect(healthUrl()).toBe('/sciwork/api/v1/health');
+    expect(buildApiUrl('/docs/stats')).toBe('/sciwork/api/v1/docs/stats');
+    expect(buildApiUrl('proxy/routes')).toBe('/sciwork/api/v1/proxy/routes');
     expect(docDetailUrl('alpha/research/项目.md')).toBe(
-      '/devdock/api/v1/docs/alpha/research/%E9%A1%B9%E7%9B%AE.md',
+      '/sciwork/api/v1/docs/alpha/research/%E9%A1%B9%E7%9B%AE.md',
     );
-    expect(docReposUrl()).toBe('/devdock/api/v1/docs/repos');
-    expect(proxyRoutesUrl()).toBe('/devdock/api/v1/proxy/routes');
+    expect(docReposUrl()).toBe('/sciwork/api/v1/docs/repos');
+    expect(proxyRoutesUrl()).toBe('/sciwork/api/v1/proxy/routes');
 
     const list = new URL(docsListUrl({ repo: 'alpha', folder: 'docs', page: 2 }), 'http://x');
-    expect(list.pathname).toBe('/devdock/api/v1/docs');
+    expect(list.pathname).toBe('/sciwork/api/v1/docs');
     expect(list.searchParams.get('repo')).toBe('alpha');
     expect(list.searchParams.get('folder')).toBe('docs');
     expect(list.searchParams.get('page')).toBe('2');
 
     const search = new URL(searchUrl('机器学习', { repo: 'alpha', page: 1 }), 'http://x');
-    expect(search.pathname).toBe('/devdock/api/v1/search');
+    expect(search.pathname).toBe('/sciwork/api/v1/search');
     expect(search.searchParams.get('q')).toBe('机器学习');
     expect(search.searchParams.get('folder')).toBeNull();
 
@@ -136,42 +136,42 @@ describe('API URL builders under a runtime base', () => {
 });
 
 describe('apiRequest / fetchAuthorizedAsset follow the runtime base', () => {
-  it('fetches /health, root API paths and already-built URLs under /devdock exactly once', async () => {
-    setDocumentBase('/devdock/');
+  it('fetches /health, root API paths and already-built URLs under /sciwork exactly once', async () => {
+    setDocumentBase('/sciwork/');
     const requests = installApi(() => ({ body: { ok: true } }));
 
     await apiRequest('/health');
     await apiRequest('/api/v1/health');
     await apiRequest(healthUrl());
-    await apiRequest('/devdock/api/v1/health');
+    await apiRequest('/sciwork/api/v1/health');
     await apiRequest('/docs/stats');
 
     expect(requests.map((request) => request.url)).toEqual([
-      '/devdock/api/v1/health',
-      '/devdock/api/v1/health',
-      '/devdock/api/v1/health',
-      '/devdock/api/v1/health',
-      '/devdock/api/v1/docs/stats',
+      '/sciwork/api/v1/health',
+      '/sciwork/api/v1/health',
+      '/sciwork/api/v1/health',
+      '/sciwork/api/v1/health',
+      '/sciwork/api/v1/docs/stats',
     ]);
-    expect(requests.every((request) => !request.url.includes('/devdock/devdock'))).toBe(true);
+    expect(requests.every((request) => !request.url.includes('/sciwork/sciwork'))).toBe(true);
   });
 
   it('resolves root-form asset URLs through the base and keeps already-prefixed URLs intact', async () => {
-    setDocumentBase('/devdock/');
-    window.localStorage.setItem('devdock.apiToken', 'test-token');
+    setDocumentBase('/sciwork/');
+    window.localStorage.setItem('sciwork.apiToken', 'test-token');
     const requests = installApi(() => ({ body: { asset: 'bytes' } }));
 
     await fetchAuthorizedAsset('/api/v1/assets/alpha/arch.png', 'test-token');
-    await fetchAuthorizedAsset('/devdock/api/v1/assets/alpha/arch.png', 'test-token');
+    await fetchAuthorizedAsset('/sciwork/api/v1/assets/alpha/arch.png', 'test-token');
     await fetchAuthorizedAsset('/assets/plain.png', 'test-token');
 
     expect(requests.map((request) => request.url)).toEqual([
-      '/devdock/api/v1/assets/alpha/arch.png',
-      '/devdock/api/v1/assets/alpha/arch.png',
-      '/devdock/assets/plain.png',
+      '/sciwork/api/v1/assets/alpha/arch.png',
+      '/sciwork/api/v1/assets/alpha/arch.png',
+      '/sciwork/assets/plain.png',
     ]);
     expect(requests[0]?.headers['x-api-token']).toBe('test-token');
-    expect(requests.some((request) => request.url.includes('/devdock/devdock'))).toBe(false);
+    expect(requests.some((request) => request.url.includes('/sciwork/sciwork'))).toBe(false);
 
     clearDocumentBase();
     const rootRequests = installApi(() => ({ body: { asset: 'bytes' } }));

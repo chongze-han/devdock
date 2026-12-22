@@ -18,7 +18,7 @@ export interface ThemeContextValue {
   preference: ThemePreference;
   /** Concrete theme applied to the DOM: light | dark. */
   resolvedTheme: ResolvedTheme;
-  /** Persist + apply a new preference (writes localStorage `devdock.theme`). */
+  /** Persist + apply a new preference (writes localStorage `sciwork.theme`). */
   setPreference: (preference: ThemePreference) => void;
 }
 
@@ -31,7 +31,7 @@ export interface ThemeProviderProps {
 /**
  * Runtime theme store.
  *
- * - Initial state comes from localStorage (`devdock.theme`); missing/invalid
+ * - Initial state comes from localStorage (`sciwork.theme`); missing/invalid
  *   values default to `system`, which resolves from
  *   `matchMedia('(prefers-color-scheme: dark)')` (no matchMedia → light).
  * - OS `change` events update the resolved theme only while preference is

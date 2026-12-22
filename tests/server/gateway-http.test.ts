@@ -489,7 +489,7 @@ describe('gateway request bodies', () => {
     expect(chunkedError.code).toBe('PAYLOAD_TOO_LARGE');
     expect(chunkedError.requestId).toBe('gw-413-chunked');
     expect(byChunked.text).not.toContain('at ');
-    expect(byChunked.text).not.toContain('DEVDOCK_BODY_TOO_LARGE');
+    expect(byChunked.text).not.toContain('SCIWORK_BODY_TOO_LARGE');
     // reply-from also emits its own warn ("response errored") with only the
     // requestId binding; select our structured completion line explicitly.
     const chunkedLog = t.logs

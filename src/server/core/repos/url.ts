@@ -327,14 +327,14 @@ export function parseRepoUrl(raw: string): ParsedRepoSource {
     failUrl(
       '仓库链接不能包含用户名或密码（含 token）。',
       'credentials-not-allowed',
-      '请删除 URL 中的凭据：私有仓库用 git credential helper 或 git 的 url.<ssh>.insteadOf 改写为 SSH 远端；devdock 不会保存或记录凭据。',
+      '请删除 URL 中的凭据：私有仓库用 git credential helper 或 git 的 url.<ssh>.insteadOf 改写为 SSH 远端；sciwork 不会保存或记录凭据。',
     );
   }
   if (url.search.length > 0 || url.hash.length > 0) {
     failUrl(
       '仓库链接不能包含查询串（?）或片段（#）。',
       'query-or-fragment-not-allowed',
-      '请只保留仓库地址/树路径本身；devdock 不会保存查询串，也拒绝可能携带 token 的 URL。',
+      '请只保留仓库地址/树路径本身；sciwork 不会保存查询串，也拒绝可能携带 token 的 URL。',
     );
   }
   if (url.hostname.length === 0) {

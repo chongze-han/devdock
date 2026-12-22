@@ -29,11 +29,11 @@ export interface ChildHandle {
   kill: (signal?: NodeJS.Signals) => void;
 }
 
-/** Build an env for a spawned server with all inherited DEVDOCK_* variables removed. */
+/** Build an env for a spawned server with all inherited SCIWORK_* variables removed. */
 export function cleanEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('DEVDOCK_')) {
+    if (value !== undefined && !key.startsWith('SCIWORK_')) {
       env[key] = value;
     }
   }

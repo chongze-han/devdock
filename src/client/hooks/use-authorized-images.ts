@@ -4,7 +4,7 @@ import { getBasePath } from '../lib/base-path';
 import { ApiError, getErrorMessage } from '../lib/errors';
 
 /**
- * Protected image sources may arrive either base-prefixed (`/devdock/api/v1/
+ * Protected image sources may arrive either base-prefixed (`/sciwork/api/v1/
  * assets/...` via the gateway) or root-form (`/api/v1/assets/...` on a direct
  * connection / older payloads). Both refer to the same control-API asset.
  */

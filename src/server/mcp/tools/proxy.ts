@@ -23,7 +23,7 @@ export const updateProxyRouteArgsSchema = z
 
 /**
  * Proxy-module MCP tools (6): route CRUD (hot-reloaded immediately), whitelist
- * inspection. Prefix validation (workbench `/devdock`, MCP `/mcp`, SSRF policy)
+ * inspection. Prefix validation (workbench `/sciwork`, MCP `/mcp`, SSRF policy)
  * is exactly the same ProxyService used by the HTTP API.
  */
 export const PROXY_TOOLS: McpToolDefinition[] = [

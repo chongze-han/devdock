@@ -7,11 +7,11 @@ import {
   type DocCategory,
   type DocStats,
 } from '@shared/index.js';
-import { getDatabaseSizeBytes, type DatabaseHandle, type DevdockDb } from '../db/index.js';
+import { getDatabaseSizeBytes, type DatabaseHandle, type SciworkDb } from '../db/index.js';
 import { getSqliteClient } from './sqlite.js';
 
 export interface CollectDocStatsInput {
-  db: DevdockDb;
+  db: SciworkDb;
   lastIndexedAt: number | null;
   indexing: boolean;
 }

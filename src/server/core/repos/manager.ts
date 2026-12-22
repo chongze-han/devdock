@@ -7,7 +7,7 @@ import {
   docRepoDeleteResponseSchema,
   docRepoDiscoverRequestSchema,
   docRepoSyncResponseSchema,
-  type DevdockConfig,
+  type SciworkConfig,
   type DocRepoAddRequest,
   type DocRepoDeleteResponse,
   type DocRepoDiscoverRequest,
@@ -20,7 +20,7 @@ import {
   docRepos,
   docs,
   indexErrors,
-  type DevdockDb,
+  type SciworkDb,
   type DocRepoInsert,
   type DocRepoRow,
 } from '../db/index.js';
@@ -64,8 +64,8 @@ export interface RepoIndexer {
 }
 
 export interface DocRepoManagerOptions {
-  config: DevdockConfig;
-  db: DevdockDb;
+  config: SciworkConfig;
+  db: SciworkDb;
   /** Injectable git runner (defaults to the real `git` CLI via execFile). */
   git?: GitExec;
   /** Indexer used after add/sync; absent means docs are not reindexed (counts stay 0/old). */
@@ -138,8 +138,8 @@ function emptyReindex(total: number, completedAt: number): ReindexResponse {
  * - `list`/`get`/`getView` aggregate folder trees and counts from `docs`.
  */
 export class DocRepoManager {
-  private readonly config: DevdockConfig;
-  private readonly db: DevdockDb;
+  private readonly config: SciworkConfig;
+  private readonly db: SciworkDb;
   private readonly git: GitExec;
   private readonly indexer: RepoIndexer | undefined;
   private readonly now: () => number;

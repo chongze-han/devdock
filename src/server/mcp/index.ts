@@ -10,7 +10,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { isAppError } from '@server/core/errors/index.js';
-import { APP_NAME, APP_VERSION, MCP_PATH, type DevdockConfig } from '@shared/index.js';
+import { APP_NAME, APP_VERSION, MCP_PATH, type SciworkConfig } from '@shared/index.js';
 import type { FeatureServices } from '../feature-services.js';
 import { logRequestOutcome, recordRequestFailure } from '../lib/request-meta.js';
 import { authorizeMcpRequest } from './auth.js';
@@ -41,7 +41,7 @@ export const MCP_TOOL_NAMES: readonly string[] = MCP_TOOLS.map((tool) => tool.na
 const MCP_HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
 
 export interface McpHttpOptions {
-  config: DevdockConfig;
+  config: SciworkConfig;
   /** Same unified services used by the HTTP API (undefined only in legacy gateway-only tests). */
   services?: FeatureServices;
   startedAt: number;
@@ -79,7 +79,7 @@ function formatValidationError(error: z.ZodError): string {
  * message before showing it to an MCP client. Details/cause/stack are never
  * included; only the (sanitized) message and stable error code are returned.
  */
-function sanitizeErrorMessage(message: string, config: DevdockConfig): string {
+function sanitizeErrorMessage(message: string, config: SciworkConfig): string {
   let out = (message.split(/\r?\n/)[0] ?? '').trim();
   const replacements: Array<[string, string]> = [
     [config.dataDir, '<dataDir>'],
@@ -92,7 +92,7 @@ function sanitizeErrorMessage(message: string, config: DevdockConfig): string {
     }
   }
   // Strip absolute filesystem paths under well-known roots. Deliberately
-  // preserves short route prefixes such as `/mcp`, `/devdock`, `/gitea` and
+  // preserves short route prefixes such as `/mcp`, `/sciwork`, `/gitea` and
   // URLs (`https://…`) in user-facing business errors.
   out = out.replace(
     /(^|[\s:：,，;；()（）])\/(?:tmp|root|home|data|var|mnt|Users|private|opt|srv)\/[^\s:：,，;；()（）]+/g,

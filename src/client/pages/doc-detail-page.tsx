@@ -183,7 +183,7 @@ export function DocDetailPage() {
    * React Router handles them without a full page reload.
    *
    * Behind the gateway the server prefixes both `/docs/...` links and asset
-   * URLs with the workbench path (`/devdock/docs/...`); direct connections keep
+   * URLs with the workbench path (`/sciwork/docs/...`); direct connections keep
    * the root form. Both are normalized with `stripBasePath` before navigating
    * so React Router's basename adds the prefix exactly once. Hash-only links,
    * external links, new-window/download links and modifier/middle clicks keep

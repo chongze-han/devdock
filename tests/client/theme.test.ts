@@ -39,7 +39,7 @@ function createFakeStorage(initial: Record<string, string> = {}): {
 
 describe('theme constants & defaults', () => {
   it('uses the fixed storage key, three preferences and system as default', () => {
-    expect(THEME_STORAGE_KEY).toBe('devdock.theme');
+    expect(THEME_STORAGE_KEY).toBe('sciwork.theme');
     expect(THEME_PREFERENCES).toEqual(['light', 'dark', 'system']);
     expect(DEFAULT_THEME_PREFERENCE).toBe('system');
     expect(SYSTEM_THEME_QUERY).toBe('(prefers-color-scheme: dark)');
@@ -99,12 +99,12 @@ describe('resolveTheme', () => {
 
 describe('storage helpers (safe read/write)', () => {
   it('reads valid stored preferences and ignores unrelated keys', () => {
-    const dark = createFakeStorage({ 'devdock.theme': 'dark' });
+    const dark = createFakeStorage({ 'sciwork.theme': 'dark' });
     expect(readThemePreference(dark.storage)).toBe('dark');
-    expect(readThemePreference(createFakeStorage({ 'devdock.theme': 'light' }).storage)).toBe(
+    expect(readThemePreference(createFakeStorage({ 'sciwork.theme': 'light' }).storage)).toBe(
       'light',
     );
-    expect(readThemePreference(createFakeStorage({ 'devdock.theme': 'system' }).storage)).toBe(
+    expect(readThemePreference(createFakeStorage({ 'sciwork.theme': 'system' }).storage)).toBe(
       'system',
     );
     expect(readThemePreference(createFakeStorage({ other: 'dark' }).storage)).toBe('system');
@@ -112,7 +112,7 @@ describe('storage helpers (safe read/write)', () => {
 
   it('falls back to system for invalid stored values', () => {
     for (const stored of ['neon', 'LIGHT', ' dark', '', 'null']) {
-      expect(readThemePreference(createFakeStorage({ 'devdock.theme': stored }).storage)).toBe(
+      expect(readThemePreference(createFakeStorage({ 'sciwork.theme': stored }).storage)).toBe(
         'system',
       );
     }
@@ -133,14 +133,14 @@ describe('storage helpers (safe read/write)', () => {
     expect(readThemePreference()).toBe('system');
   });
 
-  it('writes the raw preference under devdock.theme and reports success', () => {
+  it('writes the raw preference under sciwork.theme and reports success', () => {
     const { storage, data } = createFakeStorage();
     expect(writeThemePreference('dark', storage)).toBe(true);
-    expect(data.get('devdock.theme')).toBe('dark');
+    expect(data.get('sciwork.theme')).toBe('dark');
     expect(writeThemePreference('light', storage)).toBe(true);
-    expect(data.get('devdock.theme')).toBe('light');
+    expect(data.get('sciwork.theme')).toBe('light');
     expect(writeThemePreference('system', storage)).toBe(true);
-    expect(data.get('devdock.theme')).toBe('system');
+    expect(data.get('sciwork.theme')).toBe('system');
   });
 
   it('returns false (never throws) when writing fails, storage is missing or value is invalid', () => {

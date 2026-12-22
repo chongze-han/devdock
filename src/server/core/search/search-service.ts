@@ -11,7 +11,7 @@ import {
   type SearchResult,
 } from '@shared/index.js';
 import type BetterSqlite3 from 'better-sqlite3';
-import type { DevdockDb } from '../db/index.js';
+import type { SciworkDb } from '../db/index.js';
 import { ValidationError } from '../errors/index.js';
 import {
   analyzeSearchQuery,
@@ -29,13 +29,13 @@ type SqlParam = string | number | null;
 
 /**
  * `openDatabase().db` is a real better-sqlite3 drizzle instance with the
- * underlying client on `$client`; the narrow `DevdockDb` alias does not expose
+ * underlying client on `$client`; the narrow `SciworkDb` alias does not expose
  * it in its type, so recover it without `any`.
  */
-function getSqliteClient(db: DevdockDb): BetterSqlite3.Database {
-  const candidate = db as DevdockDb & { $client?: BetterSqlite3.Database };
+function getSqliteClient(db: SciworkDb): BetterSqlite3.Database {
+  const candidate = db as SciworkDb & { $client?: BetterSqlite3.Database };
   if (candidate.$client === undefined) {
-    throw new Error('DevdockDb 未暴露 better-sqlite3 $client，请传入 openDatabase() 返回的 db');
+    throw new Error('SciworkDb 未暴露 better-sqlite3 $client，请传入 openDatabase() 返回的 db');
   }
   return candidate.$client;
 }

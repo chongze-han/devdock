@@ -2,7 +2,7 @@ import { Transform, type TransformCallback } from 'node:stream';
 
 export const BODY_TOO_LARGE_CODE = 'BODY_TOO_LARGE';
 /** Marker that survives reply-from's InternalServerError message wrapping. */
-export const BODY_TOO_LARGE_MARKER = 'DEVDOCK_BODY_TOO_LARGE';
+export const BODY_TOO_LARGE_MARKER = 'SCIWORK_BODY_TOO_LARGE';
 
 /**
  * Counting pass-through stream for requests whose body length is unknown

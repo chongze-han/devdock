@@ -8,7 +8,7 @@ const hasDom = typeof window !== 'undefined' && typeof document !== 'undefined';
  * `undefined` without `--localstorage-file`; Vitest's jsdom environment copies
  * window keys onto globalThis but leaves that Node getter in place, shadowing
  * jsdom's real Storage. Install a small in-memory Storage shim so tests can
- * exercise the `devdock.apiToken` flows (production browsers use real Storage).
+ * exercise the `sciwork.apiToken` flows (production browsers use real Storage).
  */
 function createMemoryStorage(): Storage {
   const entries = new Map<string, string>();

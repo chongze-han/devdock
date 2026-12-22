@@ -8,7 +8,7 @@ import { applyMigrations } from './migrations.js';
 export * from './migrations.js';
 export * from './schema.js';
 
-export type DevdockDb = BetterSQLite3Database<typeof schema>;
+export type SciworkDb = BetterSQLite3Database<typeof schema>;
 
 export interface OpenDatabaseOptions {
   path: string;
@@ -16,7 +16,7 @@ export interface OpenDatabaseOptions {
 }
 
 export interface DatabaseHandle {
-  db: DevdockDb;
+  db: SciworkDb;
   sqlite: BetterSqlite3.Database;
   path: string;
   close: () => void;

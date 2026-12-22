@@ -82,7 +82,7 @@ describe('gateway root portal', () => {
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('服务导航');
     expect(html).toContain('工作台');
-    expect(html).toContain('href="/devdock/"');
+    expect(html).toContain('href="/sciwork/"');
     expect(html).toContain('还没有手动添加的代理服务');
     expect(html).toContain('#fafafa');
     expect(html).toContain('#21252b');
@@ -101,7 +101,7 @@ describe('gateway root portal', () => {
     expect(index.status).toBe(200);
     expect(index.headers['content-type']).toContain('text/html');
     expect(index.text).toContain('服务导航');
-    expect(index.text).toContain('href="/devdock/"');
+    expect(index.text).toContain('href="/sciwork/"');
 
     // Non-root unknown paths and non-GET methods are still unified JSON 404.
     const unknown = await rawHttpRequest(base, { path: '/nope' });

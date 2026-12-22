@@ -38,7 +38,7 @@ export function buildQueryString(query?: QueryParams): string {
 
 /**
  * Build an API URL prefixed with the runtime base:
- * `/api/v1` + path + query at the control root, `/devdock/api/v1` + ...
+ * `/api/v1` + path + query at the control root, `/sciwork/api/v1` + ...
  * behind the gateway. Queries are appended after the base is applied.
  */
 export function buildApiUrl(path: string, query?: QueryParams): string {

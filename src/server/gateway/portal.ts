@@ -77,7 +77,7 @@ export function portalRouteHref(
 }
 
 export interface PortalRenderInput {
-  /** Configured workbench path (e.g. `/devdock`). */
+  /** Configured workbench path (e.g. `/sciwork`). */
   workbenchPath: string;
   /** Current route views from `registry.listViews()` (may include disabled routes). */
   routes: readonly ProxyRouteView[];
@@ -535,7 +535,7 @@ function renderEmptyState(workbenchPath: string): string {
 
 export function renderPortalHtml(input: PortalRenderInput): string {
   const workbenchPath =
-    input.workbenchPath === '/' ? '/devdock' : input.workbenchPath.replace(/\/+$/u, '');
+    input.workbenchPath === '/' ? '/sciwork' : input.workbenchPath.replace(/\/+$/u, '');
   const portSuffix = input.portSuffix ?? '';
   const routes = portalVisibleRoutes(input.routes, workbenchPath);
   const routeCards = routes.map((route) => renderRouteCard(route, portSuffix)).join('\n');

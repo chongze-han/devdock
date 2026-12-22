@@ -59,7 +59,7 @@ export const configServerSchema = z
       .default(DEFAULT_WORKBENCH_PATH)
       .refine(
         (value) => isValidWorkbenchPath(value),
-        '工作台路径必须是非根路径（如 /devdock），以 / 开头且不以 / 结尾，仅含 URL 安全字符',
+        '工作台路径必须是非根路径（如 /sciwork），以 / 开头且不以 / 结尾，仅含 URL 安全字符',
       ),
     corsOrigins: z
       .array(z.string().url())
@@ -112,7 +112,7 @@ export const configSecuritySchema = z
   })
   .strict();
 
-export const devdockConfigSchema = z
+export const sciworkConfigSchema = z
   .object({
     version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION),
     dataDir: z.string().trim().min(1).max(4096),
@@ -137,5 +137,5 @@ export const devdockConfigSchema = z
   })
   .strict();
 
-export type DevdockConfig = z.output<typeof devdockConfigSchema>;
-export type DevdockConfigInput = z.input<typeof devdockConfigSchema>;
+export type SciworkConfig = z.output<typeof sciworkConfigSchema>;
+export type SciworkConfigInput = z.input<typeof sciworkConfigSchema>;

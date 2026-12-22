@@ -1,5 +1,5 @@
-import type { DevdockConfig } from '@shared/index.js';
-import type { DevdockDb } from '../db/index.js';
+import type { SciworkConfig } from '@shared/index.js';
+import type { SciworkDb } from '../db/index.js';
 
 export interface IndexerLogger {
   info(message: string, fields?: Record<string, unknown>): void;
@@ -8,8 +8,8 @@ export interface IndexerLogger {
 }
 
 export interface IndexerOptions {
-  config: DevdockConfig;
-  db: DevdockDb;
+  config: SciworkConfig;
+  db: SciworkDb;
   logger?: IndexerLogger;
   now?: () => number;
   /** Optional clock alias (a function or an object exposing `now()`). */

@@ -170,7 +170,7 @@ describe('public/theme-boot.js — first-paint theme resolution', () => {
 describe('theme boot wiring in index.html', () => {
   it('loads ./theme-boot.js synchronously in <head> before the main module and keeps a light default', () => {
     // Relative public path (base-aware): the same build is served at `/` and
-    // behind the gateway at `/devdock/` via a server-injected <base>.
+    // behind the gateway at `/sciwork/` via a server-injected <base>.
     expect(indexHtml).toContain('<script src="./theme-boot.js"></script>');
     const bootIndex = indexHtml.indexOf('src="./theme-boot.js"');
     const mainIndex = indexHtml.indexOf('src="/main.tsx"');

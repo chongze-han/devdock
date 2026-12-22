@@ -282,7 +282,7 @@ describe('git error mapping (injectable GitExec)', () => {
   it('maps a missing git executable to a clear Chinese error and cleans up', async () => {
     const dir = makeRepoDir();
     const repoDir = join(dir, 'clone', 'missing-git');
-    const missing = createGitExec({ gitPath: '/nonexistent/devdock-git-binary' });
+    const missing = createGitExec({ gitPath: '/nonexistent/sciwork-git-binary' });
     const error = await captureAppError(
       cloneRepoFolder({
         cloneUrl: 'https://example.invalid/acme/handbook.git',

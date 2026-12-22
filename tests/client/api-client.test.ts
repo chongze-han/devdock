@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe('token storage helpers', () => {
-  it('stores trimmed tokens under devdock.apiToken and clears them', () => {
+  it('stores trimmed tokens under sciwork.apiToken and clears them', () => {
     expect(getStoredApiToken()).toBe('');
     setStoredApiToken('  abc123  ');
     expect(window.localStorage.getItem(API_TOKEN_STORAGE_KEY)).toBe('abc123');

@@ -473,10 +473,10 @@ describe('sparseCheckoutPattern / buildRepoSourceUrl / paths', () => {
   });
 
   it('derives repo directories and validates names', () => {
-    expect(getReposDir('/data/devdock')).toBe('/data/devdock/repos');
-    expect(getRepoDir('/data/devdock', 'handbook')).toBe('/data/devdock/repos/handbook');
-    expect(getRepoDocsPath('/data/devdock', 'handbook', 'CR-2026-001/docs')).toBe(
-      '/data/devdock/repos/handbook/CR-2026-001/docs',
+    expect(getReposDir('/data/sciwork')).toBe('/data/sciwork/repos');
+    expect(getRepoDir('/data/sciwork', 'handbook')).toBe('/data/sciwork/repos/handbook');
+    expect(getRepoDocsPath('/data/sciwork', 'handbook', 'CR-2026-001/docs')).toBe(
+      '/data/sciwork/repos/handbook/CR-2026-001/docs',
     );
     expect(assertValidRepoName('A.B_c-1')).toBe('A.B_c-1');
     expect(capturedError(() => assertValidRepoName('../evil')).code).toBe('REPO_INVALID_NAME');

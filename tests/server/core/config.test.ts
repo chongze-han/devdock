@@ -13,7 +13,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { DEFAULT_IGNORED_DIRS, devdockConfigSchema, type DevdockConfig } from '@shared/index.js';
+import { DEFAULT_IGNORED_DIRS, sciworkConfigSchema, type SciworkConfig } from '@shared/index.js';
 import {
   createDefaultConfig,
   getDefaultConfigPath,
@@ -34,7 +34,7 @@ const DEFAULT_DOCS = {
   maxFileBytes: 2 * 1024 * 1024,
 };
 
-function makeTempDir(prefix = 'devdock-config-'): string {
+function makeTempDir(prefix = 'sciwork-config-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   dirs.push(dir);
   return dir;
@@ -44,7 +44,7 @@ function minimalRaw(): Record<string, unknown> {
   return { dataDir: './data' };
 }
 
-function fullConfig(): DevdockConfig {
+function fullConfig(): SciworkConfig {
   return parseConfig(
     {
       version: 1,
@@ -66,7 +66,7 @@ function fullConfig(): DevdockConfig {
       gateway: { upstreamTimeoutMs: 12345, maxBodyBytes: 2048 },
       security: { allowedUpstreamHosts: ['api.example.test', '*.internal.test', '10.0.0.0/8'] },
     },
-    { baseDir: '/tmp/devdock-config-base' },
+    { baseDir: '/tmp/sciwork-config-base' },
   );
 }
 
@@ -91,47 +91,47 @@ afterEach(() => {
 });
 
 describe('config path resolution', () => {
-  it('uses ~/.config/devdock/config.yaml as the default path', () => {
+  it('uses ~/.config/sciwork/config.yaml as the default path', () => {
     expect(getDefaultConfigPath({ HOME: '/home/tester' })).toBe(
-      '/home/tester/.config/devdock/config.yaml',
+      '/home/tester/.config/sciwork/config.yaml',
     );
     expect(
-      getDefaultConfigPath({ HOME: '/home/tester', DEVDOCK_CONFIG: '/elsewhere/x.yaml' }),
-    ).toBe('/home/tester/.config/devdock/config.yaml');
+      getDefaultConfigPath({ HOME: '/home/tester', SCIWORK_CONFIG: '/elsewhere/x.yaml' }),
+    ).toBe('/home/tester/.config/sciwork/config.yaml');
     const withoutHome = getDefaultConfigPath({ HOME: '', USERPROFILE: '' });
-    expect(withoutHome.endsWith('.config/devdock/config.yaml')).toBe(true);
+    expect(withoutHome.endsWith('.config/sciwork/config.yaml')).toBe(true);
     expect(withoutHome.startsWith('/')).toBe(true);
   });
 
-  it('prefers explicit path, then DEVDOCK_CONFIG, then the default', () => {
-    const env = { HOME: '/home/tester', DEVDOCK_CONFIG: '~/.config/custom.yaml' };
+  it('prefers explicit path, then SCIWORK_CONFIG, then the default', () => {
+    const env = { HOME: '/home/tester', SCIWORK_CONFIG: '~/.config/custom.yaml' };
     expect(resolveConfigPath(undefined, env)).toBe('/home/tester/.config/custom.yaml');
     expect(resolveConfigPath('/explicit/config.yaml', env)).toBe('/explicit/config.yaml');
     expect(resolveConfigPath('~/explicit.yaml', { HOME: '/home/tester' })).toBe(
       '/home/tester/explicit.yaml',
     );
     expect(resolveConfigPath(undefined, { HOME: '/home/tester' })).toBe(
-      '/home/tester/.config/devdock/config.yaml',
+      '/home/tester/.config/sciwork/config.yaml',
     );
     expect(resolveConfigPath('relative/config.yaml', { HOME: '/home/tester' })).toBe(
       join(process.cwd(), 'relative/config.yaml'),
     );
     // Empty values fall through to the next source.
-    expect(resolveConfigPath('   ', { HOME: '/home/tester', DEVDOCK_CONFIG: '' })).toBe(
-      '/home/tester/.config/devdock/config.yaml',
+    expect(resolveConfigPath('   ', { HOME: '/home/tester', SCIWORK_CONFIG: '' })).toBe(
+      '/home/tester/.config/sciwork/config.yaml',
     );
   });
 });
 
 describe('createDefaultConfig', () => {
-  it('uses ~/.devdock with only the v0.4 config shape (no roots/watch/gitea/runner)', () => {
+  it('uses ~/.sciwork with only the v0.4 config shape (no roots/watch/gitea/runner)', () => {
     const root = makeTempDir();
     const cwd = join(root, 'project');
     mkdirSync(join(cwd, 'docs', 'sample'), { recursive: true });
     const home = join(root, 'home');
     const config = createDefaultConfig({ cwd, homeDir: home });
     expect(config.version).toBe(1);
-    expect(config.dataDir).toBe(join(home, '.devdock'));
+    expect(config.dataDir).toBe(join(home, '.sciwork'));
     expect(config.docs).toEqual(DEFAULT_DOCS);
     expect(Object.keys(config.docs).sort()).toEqual(DOCS_KEYS);
     expect(config.server).toEqual({
@@ -139,7 +139,7 @@ describe('createDefaultConfig', () => {
       port: 3001,
       gatewayHost: '0.0.0.0',
       gatewayPort: 80,
-      workbenchPath: '/devdock',
+      workbenchPath: '/sciwork',
       corsOrigins: ['http://localhost:5173', 'http://127.0.0.1:5173'],
       logLevel: 'info',
     });
@@ -155,7 +155,7 @@ describe('createDefaultConfig', () => {
     expect('gitea' in config).toBe(false);
     expect('runner' in config).toBe(false);
     expect(JSON.stringify(config)).not.toMatch(/gitea|runner|docker|compose|"roots"|"watch"/i);
-    expect(devdockConfigSchema.parse(config)).toEqual(config);
+    expect(sciworkConfigSchema.parse(config)).toEqual(config);
   });
 
   it('always returns the repository-based docs defaults regardless of local docs folders', () => {
@@ -207,7 +207,7 @@ describe('parseConfig', () => {
         dataDir: './data',
         docs: { ignore: ['.git', 'custom-ignore'], maxFileBytes: 4096 },
       },
-      { baseDir: '/tmp/devdock-docs-base' },
+      { baseDir: '/tmp/sciwork-docs-base' },
     );
     expect(config.docs).toEqual({ ignore: ['.git', 'custom-ignore'], maxFileBytes: 4096 });
   });
@@ -215,7 +215,7 @@ describe('parseConfig', () => {
   it('expands a leading ~ to the home directory and keeps absolute paths', () => {
     const config = parseConfig(
       {
-        dataDir: '~/devdock-data',
+        dataDir: '~/sciwork-data',
         server: {
           port: 3101,
           gatewayPort: 8180,
@@ -224,7 +224,7 @@ describe('parseConfig', () => {
       },
       { baseDir: '/tmp/ignored-base' },
     );
-    expect(config.dataDir).toBe(join(homedir(), 'devdock-data'));
+    expect(config.dataDir).toBe(join(homedir(), 'sciwork-data'));
     expect(config.server.tls?.certFile).toBe(join(homedir(), 'certs/cert.pem'));
     expect(config.server.tls?.keyFile).toBe('/etc/ssl/key.pem');
   });
@@ -472,7 +472,7 @@ describe('legacy config migration', () => {
         roots: [{ name: 'notes', path: './notes' }],
         watch: true,
       },
-    } as unknown as DevdockConfig;
+    } as unknown as SciworkConfig;
     saveConfig(legacy, configPath);
     const text = readFileSync(configPath, 'utf8');
     expect(text).not.toMatch(/^gitea:/m);
@@ -521,7 +521,7 @@ describe('legacy config migration', () => {
 
     // The shared schema itself remains strict for legacy keys.
     expect(() =>
-      devdockConfigSchema.parse({
+      sciworkConfigSchema.parse({
         dataDir: './data',
         docs: { roots: [], watch: false },
         gitea: {},
@@ -551,8 +551,8 @@ describe('serializeConfig / YAML round-trip', () => {
     expect(Object.keys(back).sort()).toEqual(TOP_LEVEL_KEYS);
     // Spot-check that optional fields survived and remain typed correctly.
     expect(back.server.apiToken).toBe('config-api-token-0123456789');
-    expect(back.server.tls?.keyFile).toBe('/tmp/devdock-config-base/certs/key.pem');
-    expect(back.server.tls?.certFile).toBe('/tmp/devdock-config-base/certs/cert.pem');
+    expect(back.server.tls?.keyFile).toBe('/tmp/sciwork-config-base/certs/key.pem');
+    expect(back.server.tls?.certFile).toBe('/tmp/sciwork-config-base/certs/cert.pem');
     expect(back.docs).toEqual({ ignore: ['.git', 'node_modules', 'tmp'], maxFileBytes: 4096 });
     expect(back.gateway).toEqual({ upstreamTimeoutMs: 12345, maxBodyBytes: 2048 });
     expect(back.security.allowedUpstreamHosts).toEqual([
@@ -619,14 +619,14 @@ describe('loadConfig', () => {
     expect('runner' in config).toBe(false);
   });
 
-  it('honors DEVDOCK_CONFIG when configPath is omitted and lets explicit win', () => {
+  it('honors SCIWORK_CONFIG when configPath is omitted and lets explicit win', () => {
     const dir = makeTempDir();
     const envPath = join(dir, 'env.yaml');
     const explicitPath = join(dir, 'explicit.yaml');
     const yaml = `dataDir: ${join(dir, 'data')}\n`;
     writeFileSync(envPath, yaml, 'utf8');
     writeFileSync(explicitPath, yaml.replace(`${dir}/data`, `${dir}/explicit-data`), 'utf8');
-    const env = { HOME: join(dir, 'home'), DEVDOCK_CONFIG: envPath };
+    const env = { HOME: join(dir, 'home'), SCIWORK_CONFIG: envPath };
     expect(loadConfig({ env }).dataDir).toBe(join(dir, 'data'));
     expect(loadConfig({ env, configPath: explicitPath }).dataDir).toBe(join(dir, 'explicit-data'));
   });
@@ -711,7 +711,7 @@ describe('saveConfig', () => {
   it('writes absolute paths for relative paths in the supplied config', () => {
     const dir = makeTempDir();
     const configPath = join(dir, 'etc', 'config.yaml');
-    const config = devdockConfigSchema.parse({
+    const config = sciworkConfigSchema.parse({
       dataDir: './data',
       server: {
         port: 3101,
@@ -747,12 +747,12 @@ describe('saveConfig', () => {
     expect(loadConfig({ configPath })).toEqual(config);
   });
 
-  it('uses DEVDOCK_CONFIG when no explicit path is given, with the env present', () => {
+  it('uses SCIWORK_CONFIG when no explicit path is given, with the env present', () => {
     const dir = makeTempDir();
     const envPath = join(dir, 'env-config.yaml');
     const explicitPath = join(dir, 'explicit-config.yaml');
     const config = parseConfig(minimalRaw(), { baseDir: dir });
-    const env = { HOME: join(dir, 'home'), DEVDOCK_CONFIG: envPath };
+    const env = { HOME: join(dir, 'home'), SCIWORK_CONFIG: envPath };
     expect(saveConfig(config, undefined, { env })).toBe(envPath);
     expect(existsSync(envPath)).toBe(true);
     expect(existsSync(explicitPath)).toBe(false);
@@ -764,7 +764,7 @@ describe('saveConfig', () => {
     const dir = makeTempDir();
     const home = join(dir, 'custom-home');
     const configPath = join(dir, 'etc', 'config.yaml');
-    const config = devdockConfigSchema.parse({ dataDir: '~/data' });
+    const config = sciworkConfigSchema.parse({ dataDir: '~/data' });
     saveConfig(config, configPath, { env: { HOME: home } });
     const raw = parseYaml(readFileSync(configPath, 'utf8')) as { dataDir: string };
     expect(raw.dataDir).toBe(join(home, 'data'));
@@ -779,7 +779,7 @@ describe('saveConfig', () => {
     const invalid = {
       dataDir: './data',
       server: { port: 0 },
-    } as unknown as DevdockConfig;
+    } as unknown as SciworkConfig;
     const error = expectConfigError(() => saveConfig(invalid, configPath));
     expect(error.status).toBe(500);
     expect(existsSync(configPath)).toBe(false);

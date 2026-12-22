@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 const INDEX_HTML =
-  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>devdock</title><script src="./theme-boot.js"></script><link rel="stylesheet" href="./assets/app.css"></head><body><div id="root">devdock-spa 工作台</div><script type="module" src="./assets/app.js"></script></body></html>';
+  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>sciwork</title><script src="./theme-boot.js"></script><link rel="stylesheet" href="./assets/app.css"></head><body><div id="root">sciwork-spa 工作台</div><script type="module" src="./assets/app.js"></script></body></html>';
 
 const WEB_FILES: Record<string, string> = {
   'index.html': INDEX_HTML,
@@ -58,9 +58,9 @@ describe('control HTML base injection (v0.7)', () => {
       expect(response.headers['x-content-type-options'], url).toBe('nosniff');
       expect(response.headers['content-security-policy'], url).toContain("default-src 'self'");
       expect(response.headers['x-request-id'], url).toEqual(expect.any(String));
-      expect(response.body, url).toContain('devdock-spa 工作台');
+      expect(response.body, url).toContain('sciwork-spa 工作台');
       expect(response.body, url).toMatch(BASE_TAG_AT_HEAD_START('/'));
-      expect(response.body, url).not.toContain('<base href="/devdock/">');
+      expect(response.body, url).not.toContain('<base href="/sciwork/">');
       // <base> is the first child of <head>.
       expect(response.body, url).toMatch(/<head[^>]*>\s*<base href="\/">\s*<meta charset="utf-8">/);
       // Content-Length matches the injected HTML bytes (incl. multibyte Chinese).
@@ -86,14 +86,14 @@ describe('control HTML base injection (v0.7)', () => {
     expect(unknownApi.statusCode).toBe(404);
     expect(unknownApi.headers['content-type']).toContain('application/json');
     expect(errorOf(unknownApi).code).toBe('NOT_FOUND');
-    expect(unknownApi.body).not.toContain('devdock-spa');
+    expect(unknownApi.body).not.toContain('sciwork-spa');
     const rootApi = await t.app.inject({ method: 'GET', url: '/api/unknown' });
     expect(rootApi.statusCode).toBe(404);
     expect(rootApi.headers['content-type']).toContain('application/json');
     const swagger = await t.app.inject({ method: 'GET', url: '/api/docs' });
     expect(swagger.statusCode).toBe(200);
     expect(swagger.body).toContain('swagger');
-    expect(swagger.body).not.toContain('devdock-spa');
+    expect(swagger.body).not.toContain('sciwork-spa');
     expect(swagger.body).not.toContain('<base href="/">');
 
     // HEAD gets the same headers/content-length but no body (Fastify/Node semantics).
@@ -106,7 +106,7 @@ describe('control HTML base injection (v0.7)', () => {
     expect(head.headers['content-length']).toBe(String(Buffer.byteLength(get.body)));
   });
 
-  it('injects <base href="/devdock/"> only when the header equals the configured workbenchPath; arbitrary header values are ignored', async () => {
+  it('injects <base href="/sciwork/"> only when the header equals the configured workbenchPath; arbitrary header values are ignored', async () => {
     const t = await createTestApp({ webFiles: WEB_FILES });
     current = t;
 
@@ -114,10 +114,10 @@ describe('control HTML base injection (v0.7)', () => {
       const viaWorkbench = await t.app.inject({
         method: 'GET',
         url,
-        headers: { 'x-devdock-workbench-path': '/devdock' },
+        headers: { 'x-sciwork-workbench-path': '/sciwork' },
       });
       expect(viaWorkbench.statusCode, url).toBe(200);
-      expect(viaWorkbench.body, url).toMatch(BASE_TAG_AT_HEAD_START('/devdock/'));
+      expect(viaWorkbench.body, url).toMatch(BASE_TAG_AT_HEAD_START('/sciwork/'));
       expect(viaWorkbench.body, url).not.toContain('<base href="/">');
       expect(viaWorkbench.headers['cache-control'], url).toBe('no-cache');
       expect(viaWorkbench.headers['content-length'], url).toBe(
@@ -129,21 +129,21 @@ describe('control HTML base injection (v0.7)', () => {
     // Never trust arbitrary header values (or near-matches).
     for (const bad of [
       '/evil',
-      '/devdock/',
-      '/devdock/extra',
-      'devdock',
+      '/sciwork/',
+      '/sciwork/extra',
+      'sciwork',
       '/',
-      '/devdock?x=1',
+      '/sciwork?x=1',
       '',
     ]) {
       const response = await t.app.inject({
         method: 'GET',
         url: '/',
-        headers: { 'x-devdock-workbench-path': bad },
+        headers: { 'x-sciwork-workbench-path': bad },
       });
       expect(response.statusCode, JSON.stringify(bad)).toBe(200);
       expect(response.body, JSON.stringify(bad)).toMatch(BASE_TAG_AT_HEAD_START('/'));
-      expect(response.body, JSON.stringify(bad)).not.toContain('<base href="/devdock/">');
+      expect(response.body, JSON.stringify(bad)).not.toContain('<base href="/sciwork/">');
     }
 
     // Without the header → direct base "/".
@@ -154,7 +154,7 @@ describe('control HTML base injection (v0.7)', () => {
     const js = await t.app.inject({
       method: 'GET',
       url: '/assets/app.js',
-      headers: { 'x-devdock-workbench-path': '/devdock' },
+      headers: { 'x-sciwork-workbench-path': '/sciwork' },
     });
     expect(js.statusCode).toBe(200);
     expect(js.body).toBe('window.__APP__ = true;\n');
@@ -167,7 +167,7 @@ describe('control HTML base injection (v0.7)', () => {
     const viaConsole = await t.app.inject({
       method: 'GET',
       url: '/',
-      headers: { 'x-devdock-workbench-path': '/console' },
+      headers: { 'x-sciwork-workbench-path': '/console' },
     });
     expect(viaConsole.statusCode).toBe(200);
     expect(viaConsole.body).toMatch(BASE_TAG_AT_HEAD_START('/console/'));
@@ -175,16 +175,16 @@ describe('control HTML base injection (v0.7)', () => {
     const viaOldDefault = await t.app.inject({
       method: 'GET',
       url: '/',
-      headers: { 'x-devdock-workbench-path': '/devdock' },
+      headers: { 'x-sciwork-workbench-path': '/sciwork' },
     });
     expect(viaOldDefault.body).toMatch(BASE_TAG_AT_HEAD_START('/'));
     expect(viaOldDefault.body).not.toContain('<base href="/console/">');
-    expect(viaOldDefault.body).not.toContain('<base href="/devdock/">');
+    expect(viaOldDefault.body).not.toContain('<base href="/sciwork/">');
 
     const deep = await t.app.inject({
       method: 'GET',
       url: '/routes',
-      headers: { 'x-devdock-workbench-path': '/console' },
+      headers: { 'x-sciwork-workbench-path': '/console' },
     });
     expect(deep.body).toMatch(BASE_TAG_AT_HEAD_START('/console/'));
   });
@@ -196,7 +196,7 @@ describe('control HTML base injection (v0.7)', () => {
       const response = await t.app.inject({
         method: 'GET',
         url,
-        headers: { 'x-devdock-workbench-path': '/devdock' },
+        headers: { 'x-sciwork-workbench-path': '/sciwork' },
       });
       expect(response.statusCode, url).toBe(404);
       expect(response.headers['content-type'], url).toContain('application/json');
@@ -210,7 +210,7 @@ describe('control HTML base injection (v0.7)', () => {
 });
 
 describe('docs detail HTML link prefixing (response-only)', () => {
-  it('prefixes /docs/ and /api/v1/assets/ links with /devdock when requested through the workbench; direct requests stay canonical', async () => {
+  it('prefixes /docs/ and /api/v1/assets/ links with /sciwork when requested through the workbench; direct requests stay canonical', async () => {
     const t = await createTestApp({
       webFiles: WEB_FILES,
       seed: [
@@ -235,16 +235,16 @@ describe('docs detail HTML link prefixing (response-only)', () => {
     const prefixed = await t.app.inject({
       method: 'GET',
       url: '/api/v1/docs/sample/guide.md',
-      headers: { 'x-devdock-workbench-path': '/devdock', 'x-request-id': 'wb-docs-1' },
+      headers: { 'x-sciwork-workbench-path': '/sciwork', 'x-request-id': 'wb-docs-1' },
     });
     expect(prefixed.statusCode).toBe(200);
     expect(prefixed.headers['x-request-id']).toBe('wb-docs-1');
     const body = json(prefixed);
     const html = String(body.html);
-    expect(html).toContain('href="/devdock/docs/sample/other.md"');
-    expect(html).toContain('href="/devdock/docs/sample/other.md#sec"');
-    expect(html).toContain('src="/devdock/api/v1/assets/sample/assets/pic.png"');
-    expect(html).toContain('href="/devdock/api/v1/assets/sample/assets/data.txt"');
+    expect(html).toContain('href="/sciwork/docs/sample/other.md"');
+    expect(html).toContain('href="/sciwork/docs/sample/other.md#sec"');
+    expect(html).toContain('src="/sciwork/api/v1/assets/sample/assets/pic.png"');
+    expect(html).toContain('href="/sciwork/api/v1/assets/sample/assets/data.txt"');
     // External URLs, anchors and non-link attributes are untouched.
     expect(html).toContain('href="https://example.com/docs/x"');
     expect(html).toContain('href="#intro"');
@@ -252,8 +252,8 @@ describe('docs detail HTML link prefixing (response-only)', () => {
     // Code-block text (escaped quotes) is untouched: only real HTML tags are rewritten.
     expect(html).toContain('href="/docs/inside-code"');
     expect(html).toContain('href=&quot;/docs/escaped&quot;');
-    expect(html).not.toContain('/devdock/docs/inside-code');
-    expect(html).not.toContain('/devdock/docs/escaped');
+    expect(html).not.toContain('/sciwork/docs/inside-code');
+    expect(html).not.toContain('/sciwork/docs/escaped');
     // TOC / other fields unchanged.
     expect(body.toc).toEqual([{ id: 'intro', text: 'Intro', level: 2 }]);
     expect(body.title).toBe('Guide');
@@ -262,14 +262,14 @@ describe('docs detail HTML link prefixing (response-only)', () => {
     // The DB row / next direct response is not modified (response-only transform).
     const again = await t.app.inject({ method: 'GET', url: '/api/v1/docs/sample/guide.md' });
     expect((json(again) as { html: string }).html).toBe(DOC_HTML);
-    expect((json(again) as { html: string }).html).not.toContain('/devdock/docs/');
+    expect((json(again) as { html: string }).html).not.toContain('/sciwork/docs/');
 
     // Arbitrary/wrong workbench header does not rewrite.
-    for (const bad of ['/evil', '/devdock/', '/devdock/extra', '/']) {
+    for (const bad of ['/evil', '/sciwork/', '/sciwork/extra', '/']) {
       const response = await t.app.inject({
         method: 'GET',
         url: '/api/v1/docs/sample/guide.md',
-        headers: { 'x-devdock-workbench-path': bad },
+        headers: { 'x-sciwork-workbench-path': bad },
       });
       expect((json(response) as { html: string }).html, bad).toBe(DOC_HTML);
     }
@@ -278,7 +278,7 @@ describe('docs detail HTML link prefixing (response-only)', () => {
     const list = await t.app.inject({
       method: 'GET',
       url: '/api/v1/docs',
-      headers: { 'x-devdock-workbench-path': '/devdock' },
+      headers: { 'x-sciwork-workbench-path': '/sciwork' },
     });
     expect(list.statusCode).toBe(200);
     expect((json(list) as { total: number }).total).toBe(1);
@@ -295,7 +295,7 @@ describe('docs detail HTML link prefixing (response-only)', () => {
     const viaConsole = await t.app.inject({
       method: 'GET',
       url: '/api/v1/docs/sample/guide.md',
-      headers: { 'x-devdock-workbench-path': '/console' },
+      headers: { 'x-sciwork-workbench-path': '/console' },
     });
     const html = String(json(viaConsole).html);
     expect(html).toContain('href="/console/docs/sample/other.md"');
@@ -304,7 +304,7 @@ describe('docs detail HTML link prefixing (response-only)', () => {
     const viaOldDefault = await t.app.inject({
       method: 'GET',
       url: '/api/v1/docs/sample/guide.md',
-      headers: { 'x-devdock-workbench-path': '/devdock' },
+      headers: { 'x-sciwork-workbench-path': '/sciwork' },
     });
     expect(json(viaOldDefault).html).toBe(DOC_HTML);
   });

@@ -5,10 +5,10 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_IGNORED_DIRS,
-  devdockConfigSchema,
+  sciworkConfigSchema,
   docStatsSchema,
   reindexResponseSchema,
-  type DevdockConfig,
+  type SciworkConfig,
 } from '@shared/index.js';
 import { openDatabase, type DatabaseHandle } from '@server/core/db/index.js';
 import { AppError, NotFoundError } from '@server/core/errors/index.js';
@@ -60,7 +60,7 @@ interface Env {
   baseDir: string;
   dataDir: string;
   handle: DatabaseHandle;
-  config: DevdockConfig;
+  config: SciworkConfig;
   indexer: DocIndexer;
   nowRef: { current: number };
   addRepo: (input: RepoInput) => Promise<void>;
@@ -79,7 +79,7 @@ afterEach(async () => {
   }
 });
 
-async function makeTempBase(prefix = 'devdock-index-'): Promise<string> {
+async function makeTempBase(prefix = 'sciwork-index-'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
@@ -100,8 +100,8 @@ async function writeFileAt(absPath: string, content: string): Promise<string> {
 function makeConfig(
   dataDir: string,
   options: { ignore?: string[]; maxFileBytes?: number } = {},
-): DevdockConfig {
-  return devdockConfigSchema.parse({
+): SciworkConfig {
+  return sciworkConfigSchema.parse({
     dataDir,
     ...(options.ignore !== undefined || options.maxFileBytes !== undefined
       ? {
@@ -175,7 +175,7 @@ async function createEnv(
   const baseDir = await makeTempBase();
   const dataDir = join(baseDir, 'data');
   await mkdir(dataDir, { recursive: true });
-  const handle = openHandle(join(baseDir, 'devdock.db'));
+  const handle = openHandle(join(baseDir, 'sciwork.db'));
   const config = makeConfig(dataDir, options);
   const nowRef = { current: NOW };
   const indexer = createDocIndexer({
@@ -267,7 +267,7 @@ const PICTURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 describe('scanRoot', () => {
   it('collects markdown files with ignore/hidden/symlink handling and stable order', async () => {
-    const baseDir = await makeTempBase('devdock-scan-');
+    const baseDir = await makeTempBase('sciwork-scan-');
     const docsDir = join(baseDir, 'docs');
     const outsideDir = join(baseDir, 'outside');
     await mkdir(docsDir, { recursive: true });
@@ -327,7 +327,7 @@ describe('scanRoot', () => {
   });
 
   it('returns oversized files so the indexer can record the error', async () => {
-    const baseDir = await makeTempBase('devdock-scan-');
+    const baseDir = await makeTempBase('sciwork-scan-');
     const docsDir = join(baseDir, 'docs');
     await mkdir(docsDir, { recursive: true });
     await writeFileAt(join(docsDir, 'big.md'), `# big\n${'x'.repeat(2000)}`);
@@ -340,7 +340,7 @@ describe('scanRoot', () => {
   });
 
   it('rejects a missing root or a root path that is not a directory', async () => {
-    const baseDir = await makeTempBase('devdock-scan-');
+    const baseDir = await makeTempBase('sciwork-scan-');
     await expect(
       scanRoot(
         { name: 'missing', path: join(baseDir, 'nope') },
@@ -1259,7 +1259,7 @@ describe('DocIndexer: queue, status, persistence and clock', () => {
     expect((await indexer.getStats()).lastIndexedAt).toBe(NOW + 200);
     env.handle.close();
 
-    const secondHandle = openHandle(join(env.baseDir, 'devdock.db'));
+    const secondHandle = openHandle(join(env.baseDir, 'sciwork.db'));
     const secondIndexer = createDocIndexer({
       config: env.config,
       db: secondHandle.db,

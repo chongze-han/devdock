@@ -5,12 +5,12 @@ import { eq } from 'drizzle-orm';
 import {
   docDirectoryFromId,
   reindexResponseSchema,
-  type DevdockConfig,
+  type SciworkConfig,
   type DocStats,
   type ReindexError,
   type ReindexResponse,
 } from '@shared/index.js';
-import { docs, type DevdockDb } from '../db/index.js';
+import { docs, type SciworkDb } from '../db/index.js';
 import { NotFoundError } from '../errors/index.js';
 import { renderMarkdown } from '../markdown/index.js';
 import { scanRoot } from './scan.js';
@@ -186,8 +186,8 @@ function toRepoSource(row: RawRepoRow | undefined): DocRepoSource | undefined {
  * - docs rows are upserted/deleted through drizzle; FTS triggers follow.
  */
 export class DocIndexer {
-  private readonly config: DevdockConfig;
-  private readonly db: DevdockDb;
+  private readonly config: SciworkConfig;
+  private readonly db: SciworkDb;
   private readonly sqlite: ReturnType<typeof getSqliteClient>;
   private readonly logger: IndexerLogger | undefined;
   private readonly now: () => number;

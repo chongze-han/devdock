@@ -53,7 +53,7 @@ function parseJsonLines(text: string): Array<Record<string, unknown>> {
 
 describe('server entry point (tsx source mode)', () => {
   it('boots with real indexer/search/proxy/gateway, serves docs + search + gateway, writes the pino log file, survives a port-conflict second instance and shuts down cleanly on SIGTERM', async () => {
-    const ws = createWorkspace('devdock-entry-');
+    const ws = createWorkspace('sciwork-entry-');
     cleanups.push(() => ws.cleanup());
 
     // v0.4: only repositories registered in doc_repos are document sources.
@@ -64,15 +64,15 @@ describe('server entry point (tsx source mode)', () => {
       join(ws.docsDir, 'hello.md'),
       [
         '---',
-        'title: Hello Devdock',
+        'title: Hello Sciwork',
         'tags: [demo, 中文]',
         'category: research',
         'description: 入口测试文档',
         '---',
         '',
-        '# Hello Devdock',
+        '# Hello Sciwork',
         '',
-        '这是 devdock 的入口集成测试 searchterm。',
+        '这是 sciwork 的入口集成测试 searchterm。',
         '更多内容用于全文搜索验证。',
         '',
       ].join('\n'),
@@ -89,7 +89,7 @@ describe('server entry point (tsx source mode)', () => {
     const server = spawnProcess(
       TSX_BIN,
       [SERVER_SRC],
-      cleanEnv({ DEVDOCK_CONFIG: configPath, DEVDOCK_LOG_FILE: logFile }),
+      cleanEnv({ SCIWORK_CONFIG: configPath, SCIWORK_LOG_FILE: logFile }),
       REPO_ROOT,
     );
     cleanups.push(async () => {
@@ -105,7 +105,7 @@ describe('server entry point (tsx source mode)', () => {
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
     expect(health.name).toBe('sciwork');
-    expect(health.version).toBe('0.9.1');
+    expect(health.version).toBe('0.10.0');
     expect(typeof health.uptimeSeconds).toBe('number');
 
     // The log file (pino JSON, parent dirs auto-created) records startup, the
@@ -123,8 +123,8 @@ describe('server entry point (tsx source mode)', () => {
     expect(String(startedLine?.gatewayUrl)).toBe(gateway);
     // v0.7: startup log exposes the root portal + built-in workbench URLs.
     expect(String(startedLine?.portalUrl)).toBe(`${gateway}/`);
-    expect(String(startedLine?.workbenchUrl)).toBe(`${gateway}/devdock/`);
-    expect(startedLine?.workbenchPath).toBe('/devdock');
+    expect(String(startedLine?.workbenchUrl)).toBe(`${gateway}/sciwork/`);
+    expect(startedLine?.workbenchPath).toBe('/sciwork');
     expect(
       logLines.some((line) => line.msg === 'initial reindex completed' && line.indexed === 1),
     ).toBe(true);
@@ -138,27 +138,27 @@ describe('server entry point (tsx source mode)', () => {
 
     // v0.7 gateway built-ins (real control + real web dist):
     //  - `/` renders the server-side service portal (no route configured yet);
-    //  - `/devdock/` proxies the Web workbench shell with an injected base;
-    //  - `/devdock/api/v1/health` works without a token, other APIs are blocked
+    //  - `/sciwork/` proxies the Web workbench shell with an injected base;
+    //  - `/sciwork/api/v1/health` works without a token, other APIs are blocked
     //    by the gateway because this config has no apiToken.
     const portalResponse = await rawHttpRequest(gateway, { path: '/' });
     expect(portalResponse.status).toBe(200);
     expect(portalResponse.headers['content-type']).toContain('text/html');
     expect(portalResponse.text).toContain('服务导航');
-    expect(portalResponse.text).toContain('href="/devdock/"');
+    expect(portalResponse.text).toContain('href="/sciwork/"');
     expect(portalResponse.text).toContain('还没有手动添加的代理服务');
     expect(portalResponse.headers['cache-control']).toBe('no-store');
 
-    const workbenchShell = await rawHttpRequest(gateway, { path: '/devdock/' });
+    const workbenchShell = await rawHttpRequest(gateway, { path: '/sciwork/' });
     expect(workbenchShell.status).toBe(200);
     expect(workbenchShell.headers['content-type']).toContain('text/html');
-    expect(workbenchShell.text).toContain('<base href="/devdock/">');
+    expect(workbenchShell.text).toContain('<base href="/sciwork/">');
     expect(workbenchShell.text).toContain('id="root"');
 
-    const workbenchHealth = await rawHttpRequest(gateway, { path: '/devdock/api/v1/health' });
+    const workbenchHealth = await rawHttpRequest(gateway, { path: '/sciwork/api/v1/health' });
     expect(workbenchHealth.status).toBe(200);
     expect(JSON.parse(workbenchHealth.text)).toMatchObject({ status: 'ok', name: 'sciwork' });
-    const workbenchBlocked = await rawHttpRequest(gateway, { path: '/devdock/api/v1/docs' });
+    const workbenchBlocked = await rawHttpRequest(gateway, { path: '/sciwork/api/v1/docs' });
     expect(workbenchBlocked.status).toBe(403);
     expect(errorOf(workbenchBlocked).code).toBe('WORKBENCH_TOKEN_REQUIRED');
 
@@ -170,7 +170,7 @@ describe('server entry point (tsx source mode)', () => {
       items: Array<{ id: string; title: string; tags: string[] }>;
     };
     expect(list.total).toBe(1);
-    expect(list.items[0]).toMatchObject({ id: 'sample/hello.md', title: 'Hello Devdock' });
+    expect(list.items[0]).toMatchObject({ id: 'sample/hello.md', title: 'Hello Sciwork' });
     expect(list.items[0]?.tags).toEqual(expect.arrayContaining(['demo', '中文']));
 
     // Real repository API (core DocRepoManager) over the seeded doc_repos row:
@@ -222,7 +222,7 @@ describe('server entry point (tsx source mode)', () => {
     expect(Array.isArray(detail.toc)).toBe(true);
 
     // Real search engine (FTS5 trigram path for a >=3 char token).
-    const searchResponse = await fetch(`${control}/api/v1/search?q=devdock`);
+    const searchResponse = await fetch(`${control}/api/v1/search?q=sciwork`);
     expect(searchResponse.status).toBe(200);
     const search = (await searchResponse.json()) as {
       mode: string;
@@ -234,12 +234,12 @@ describe('server entry point (tsx source mode)', () => {
 
     // Search repo filter: matching repo has the hit, another repo has none.
     const scopedSearch = (await (
-      await fetch(`${control}/api/v1/search?q=devdock&repo=sample`)
+      await fetch(`${control}/api/v1/search?q=sciwork&repo=sample`)
     ).json()) as { total: number; items: Array<{ id: string }> };
     expect(scopedSearch.total).toBeGreaterThanOrEqual(1);
     expect(scopedSearch.items[0]?.id).toBe('sample/hello.md');
     const otherRepoSearch = (await (
-      await fetch(`${control}/api/v1/search?q=devdock&repo=other`)
+      await fetch(`${control}/api/v1/search?q=sciwork&repo=other`)
     ).json()) as { total: number };
     expect(otherRepoSearch.total).toBe(0);
 
@@ -289,7 +289,7 @@ describe('server entry point (tsx source mode)', () => {
     const second = spawnProcess(
       TSX_BIN,
       [SERVER_SRC],
-      cleanEnv({ DEVDOCK_CONFIG: configPath, DEVDOCK_LOG_FILE: join(ws.dir, 'second.log') }),
+      cleanEnv({ SCIWORK_CONFIG: configPath, SCIWORK_LOG_FILE: join(ws.dir, 'second.log') }),
       REPO_ROOT,
     );
     cleanups.push(async () => {
@@ -326,7 +326,7 @@ describe('server entry point (tsx source mode)', () => {
   }, 300_000);
 
   it('exits non-zero on invalid env, missing config and invalid env overrides, without leaking the token value', async () => {
-    const ws = createWorkspace('devdock-entry-bad-');
+    const ws = createWorkspace('sciwork-entry-bad-');
     cleanups.push(() => ws.cleanup());
     const config = makeConfig(ws, {
       port: await getFreePort(),
@@ -341,9 +341,9 @@ describe('server entry point (tsx source mode)', () => {
       TSX_BIN,
       [SERVER_SRC],
       cleanEnv({
-        DEVDOCK_CONFIG: configPath,
-        DEVDOCK_PORT: 'not-a-port',
-        DEVDOCK_API_TOKEN: 'tiny',
+        SCIWORK_CONFIG: configPath,
+        SCIWORK_PORT: 'not-a-port',
+        SCIWORK_API_TOKEN: 'tiny',
       }),
       REPO_ROOT,
     );
@@ -352,14 +352,14 @@ describe('server entry point (tsx source mode)', () => {
     expect(badEnvExit.code).not.toBeNull();
     expect(badEnv.getStderr()).toContain('启动失败');
     expect(badEnv.getStderr()).toContain('环境变量');
-    expect(badEnv.getStderr()).toContain('DEVDOCK_PORT');
+    expect(badEnv.getStderr()).toContain('SCIWORK_PORT');
     expect(badEnv.getStderr()).not.toContain('tiny');
 
     // 2) Missing config file -> ConfigError, non-zero exit.
     const missing = spawnProcess(
       TSX_BIN,
       [SERVER_SRC],
-      cleanEnv({ DEVDOCK_CONFIG: join(ws.dir, 'does-not-exist.yaml') }),
+      cleanEnv({ SCIWORK_CONFIG: join(ws.dir, 'does-not-exist.yaml') }),
       REPO_ROOT,
     );
     const missingExit = await waitForExit(missing, 90_000);
@@ -371,7 +371,7 @@ describe('server entry point (tsx source mode)', () => {
     const badHost = spawnProcess(
       TSX_BIN,
       [SERVER_SRC],
-      cleanEnv({ DEVDOCK_CONFIG: configPath, DEVDOCK_HOST: '0.0.0.0' }),
+      cleanEnv({ SCIWORK_CONFIG: configPath, SCIWORK_HOST: '0.0.0.0' }),
       REPO_ROOT,
     );
     const badHostExit = await waitForExit(badHost, 90_000);

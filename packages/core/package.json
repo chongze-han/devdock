@@ -1,0 +1,48 @@
+{
+  "name": "@devdock/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Domain and infrastructure shared by the devdock server and CLI",
+  "exports": {
+    ".": "./src/index.ts",
+    "./config": "./src/config/index.ts",
+    "./db": "./src/db/index.ts",
+    "./docker": "./src/docker/index.ts",
+    "./errors": "./src/errors/index.ts",
+    "./indexing": "./src/indexing/index.ts",
+    "./markdown": "./src/markdown/index.ts",
+    "./proxy": "./src/proxy/index.ts",
+    "./search": "./src/search/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "build": "node -e \"console.log('@devdock/core is consumed from source')\""
+  },
+  "dependencies": {
+    "@devdock/shared": "workspace:*",
+    "better-sqlite3": "^12.11.1",
+    "chokidar": "^4.0.3",
+    "dockerode": "^5.0.1",
+    "drizzle-orm": "^0.45.4",
+    "gray-matter": "^4.0.3",
+    "highlight.js": "^11.13.0",
+    "ipaddr.js": "^2.5.0",
+    "markdown-it": "^15.2.0",
+    "markdown-it-anchor": "^10.1.0",
+    "markdown-it-task-lists": "^2.1.1",
+    "sanitize-html": "^2.19.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/dockerode": "^4.0.2",
+    "@types/node": "^22.20.8",
+    "@types/sanitize-html": "^2.16.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

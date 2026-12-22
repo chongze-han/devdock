@@ -132,7 +132,7 @@ describe('renderPortalHtml', () => {
     expect(html).toContain('<html lang="zh-CN">');
     expect(html).toContain('<meta name="color-scheme" content="light dark">');
     expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
-    expect(html).toContain('<title>devdock · 服务导航</title>');
+    expect(html).toContain('<title>sciwork · 服务导航</title>');
     expect(html).toContain('id="portal-title"');
     expect(html).toContain('aria-labelledby="portal-title"');
 

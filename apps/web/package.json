@@ -3,7 +3,7 @@
   "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "devdock 管理台：文档库、代理路由与索引管理",
+  "description": "sciwork 管理台：文档库、代理路由与索引管理",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

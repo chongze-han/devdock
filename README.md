@@ -1,8 +1,10 @@
-# devdock
+# sciwork
 
 > **本地文档坞**：GitHub / Gitea 仓库文档库 + 中文全文搜索 + 通用热更新反向代理 + Web 管理台。
 
-devdock 面向个人与小团队的本地知识库场景：从 GitHub / Gitea 仓库选择文档文件夹，由本机 server 克隆并索引成可搜索、可互链的文档库；用通用动态路由把本地多个服务统一到 `localhost` 网关；控制 API/Web 在 `3001`。数据、检出副本与索引都留在自己的机器上。
+sciwork 面向个人与小团队的本地知识库场景：从 GitHub / Gitea 仓库选择文档文件夹，由本机 server 克隆并索引成可搜索、可互链的文档库；用通用动态路由把本地多个服务统一到 `localhost` 网关；控制 API/Web 在 `3001`。数据、检出副本与索引都留在自己的机器上。
+
+> **项目更名说明**：项目由 **devdock** 更名为 **sciwork**（仓库：`chongze-han/sciwork`）；本文件与文档中的历史版本仍称 devdock。为保持脚本、已有配置与数据兼容，CLI 命令（`devdock`）、`@devdock/*` 包名、`DEVDOCK_*` 环境变量、`~/.config/devdock` / `~/.devdock` 配置数据目录与 `/devdock` 工作台路径等**技术标识保留不变**；产品显示名称、Web/门户品牌、`APP_NAME` 与仓库名已改为 sciwork。
 
 > **v0.7.0 服务器部署 / 网关工作台**：新配置默认 **网关 `0.0.0.0:80`**、控制 API `127.0.0.1:3001`（仅本机）、工作台 `server.workbenchPath=/devdock`；根路径 `/` 是**网关导航门户**，工作台在 `http://localhost/devdock/`（服务器部署用 `http://<域名>/devdock/`，80 省略端口）。`init --yes` 默认自动生成 32 字符 API 令牌并**只打印一次**；配置后本机直连 Web 与网关工作台都需在右上角「API 令牌」填入（CLI 自动读配置）；`open` 默认打开工作台；`routes add` 禁止占用 `/devdock` 子树（保留前缀，`/` 与 `/devdock-extra` 可用）；**除内置工作台/门户（不在路由表）外不会自动创建任何用户路由**（Gitea 手动 `routes add`）。**已有配置显式值保留**（旧 `127.0.0.1:8080` 等不会被强制改）。
 >
@@ -318,7 +320,7 @@ pnpm devdock status
 
 ```bash
 TOKEN='<init 输出的 API 令牌>'                       # 或直接 export DEVDOCK_API_TOKEN=...
-curl -s http://127.0.0.1:3001/api/v1/health          # → {"status":"ok","name":"devdock","version":"0.7.0",...}（免 token）
+curl -s http://127.0.0.1:3001/api/v1/health          # → {"status":"ok","name":"sciwork","version":"0.7.0",...}（免 token）
 curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/stats
 curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos
 curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/proxy/routes
@@ -413,7 +415,7 @@ pnpm devdock docs add https://github.com/owner/repo --path docs --title "团队�
 # cr-research 风格：根 docs 与 CR-2026-001/docs 等子项目 docs 可分别成卡
 pnpm devdock docs add https://github.com/owner/repo --path CR-2026-001/docs
 # 示例库：本仓库的 docs/sample 作为一个仓库文件夹导入（或换成你的 Gitea 仓库）
-pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample
+pnpm devdock docs add https://github.com/chongze-han/sciwork --path docs/sample
 pnpm devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs --json
 
 # 2) 查看（表格或原始 JSON）
@@ -686,8 +688,8 @@ server:
 `docs/sample/` 仍保留 13 篇中文示例（供阅读、写作参考与文档自检），但 **v0.4.0 不再索引本地目录**：新安装后文档库为空，需将包含这些文件的仓库推送到 GitHub / Gitea 后，通过 Web「添加仓库」或 `devdock docs add` 导入。例如（以本仓库托管在 GitHub 为例）：
 
 ```bash
-pnpm devdock docs discover https://github.com/chongze-han/devdock
-pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample
+pnpm devdock docs discover https://github.com/chongze-han/sciwork
+pnpm devdock docs add https://github.com/chongze-han/sciwork --path docs/sample
 ```
 
 （也可换成你自己的 Gitea 仓库 URL，或把 `docs/sample` 放到其它仓库文件夹；`--path` 接受任意含 Markdown 的文件夹。）

@@ -3,7 +3,7 @@
   "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "Domain and infrastructure shared by the devdock server and CLI",
+  "description": "Domain and infrastructure shared by the sciwork server and CLI",
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config/index.ts",

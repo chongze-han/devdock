@@ -3,7 +3,7 @@
   "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "devdock control API, hot-reload gateway, WebSocket proxy and static Web host",
+  "description": "sciwork control API, hot-reload gateway, WebSocket proxy and static Web host",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

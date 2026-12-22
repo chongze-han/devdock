@@ -338,7 +338,7 @@ describe('workbench without apiToken: gateway-side API gate', () => {
     // Health is exempt from the gateway gate (with or without query).
     const health = await rawHttpRequest(gatewayBase, { path: '/devdock/api/v1/health' });
     expect(health.status).toBe(200);
-    expect(json(health)).toMatchObject({ status: 'ok', name: 'devdock' });
+    expect(json(health)).toMatchObject({ status: 'ok', name: 'sciwork' });
     expect(
       (await rawHttpRequest(gatewayBase, { path: '/devdock/api/v1/health?probe=1' })).status,
     ).toBe(200);

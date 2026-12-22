@@ -556,8 +556,8 @@ export function renderPortalHtml(input: PortalRenderInput): string {
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#21252b" media="(prefers-color-scheme: dark)">
-<meta name="description" content="devdock 服务导航：内置工作台与本地代理服务入口。">
-<title>devdock · 服务导航</title>
+<meta name="description" content="sciwork 服务导航：内置工作台与本地代理服务入口。">
+<title>sciwork · 服务导航</title>
 <style>${STYLES}</style>
 </head>
 <body>
@@ -566,7 +566,7 @@ export function renderPortalHtml(input: PortalRenderInput): string {
   <header class="topbar">
     <div class="brand">
       ${BRAND_MARK}
-      <span class="brand-name">devdock</span>
+      <span class="brand-name">sciwork</span>
       <span class="brand-sep" aria-hidden="true">/</span>
       <span class="brand-page">服务导航</span>
     </div>
@@ -591,7 +591,7 @@ export function renderPortalHtml(input: PortalRenderInput): string {
     ${routesSection}
   </section>
   <footer class="footer">
-    <span>devdock · 本地开发坞 · 服务导航</span>
+    <span>sciwork · 本地开发坞 · 服务导航</span>
     <span>代理服务需手动添加：在 <a href="${escapeHtml(`${workbenchPath}/routes`)}">工作台 → 代理路由</a> 或终端运行 <code>devdock routes add</code>。</span>
   </footer>
 </main>

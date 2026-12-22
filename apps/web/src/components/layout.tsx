@@ -129,12 +129,12 @@ export function Layout() {
       <div className="app-shell">
         <aside className="sidebar" aria-label="主导航">
           <div className="sidebar-glow" aria-hidden="true" />
-          <NavLink to="/" className="sidebar-brand" aria-label="devdock 首页">
+          <NavLink to="/" className="sidebar-brand" aria-label="sciwork 首页">
             <span className="brand-mark">
               <Icon name="layers" size={22} />
             </span>
             <span className="brand-text">
-              <span className="brand-name">devdock</span>
+              <span className="brand-name">sciwork</span>
               <span className="brand-tagline">本地开发坞</span>
             </span>
           </NavLink>
@@ -185,14 +185,14 @@ export function Layout() {
           <header className="topbar">
             <div className="topbar-inner">
               <div className="topbar-left">
-                <NavLink to="/" className="topbar-brand" aria-label="devdock 首页">
+                <NavLink to="/" className="topbar-brand" aria-label="sciwork 首页">
                   <span className="brand-mark brand-mark--sm">
                     <Icon name="layers" size={18} />
                   </span>
-                  <span className="brand-name">devdock</span>
+                  <span className="brand-name">sciwork</span>
                 </NavLink>
                 <div className="topbar-context" aria-hidden="true">
-                  <span className="topbar-context-root">devdock</span>
+                  <span className="topbar-context-root">sciwork</span>
                   <span className="topbar-context-sep">/</span>
                   <span className="topbar-context-current">{sectionTitle(location.pathname)}</span>
                 </div>

@@ -1,6 +1,6 @@
 # 安装与快速开始
 
-> 适用于 devdock 0.7.x。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
+> 适用于 sciwork 0.7.x（原 devdock）。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
 
 devdock 是一个**本地优先、也可直接服务器部署**的文档坞：GitHub / Gitea 仓库文档库、中文全文搜索、文档仓库管理与通用动态反向代理。它在本机以单个 Node.js 进程运行，**不需要 Docker**（v0.3.0 起已移除 Docker/Gitea/runner 编排）；v0.4.0 起文档来源仅支持 GitHub / Gitea 仓库；v0.7.0 起网关默认 `0.0.0.0:80`、根路径 `/` 为导航门户、`/devdock/` 为内置工作台。
 
@@ -85,7 +85,7 @@ pnpm devdock status
 ```bash
 TOKEN='<init 输出的 API 令牌>'                    # 或 export DEVDOCK_API_TOKEN=...
 # 控制 API 直连（health 免 token）
-curl -s http://127.0.0.1:3001/api/v1/health       # → {"status":"ok","name":"devdock","version":"0.7.0",...}
+curl -s http://127.0.0.1:3001/api/v1/health       # → {"status":"ok","name":"sciwork","version":"0.7.0",...}
 # 管理 API 需 token（配置 token 后）
 curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/stats
 curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos

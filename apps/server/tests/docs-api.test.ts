@@ -78,7 +78,7 @@ describe('GET /api/v1/health', () => {
     expect(response.headers['content-type']).toContain('application/json');
     const body = json(response);
     expect(body.status).toBe('ok');
-    expect(body.name).toBe('devdock');
+    expect(body.name).toBe('sciwork');
     expect(body.version).toBe('0.7.0');
     expect(typeof body.uptimeSeconds).toBe('number');
     expect(body.uptimeSeconds as number).toBeGreaterThanOrEqual(4);

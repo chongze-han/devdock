@@ -53,7 +53,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .name('devdock')
     .description(
-      'devdock — 本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索、网关工作台与通用热更新反向代理',
+      'sciwork — 本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索、网关工作台与通用热更新反向代理',
     )
     .usage('<command> [options]')
     .version(CLI_VERSION, '-V, --version', '显示版本号')

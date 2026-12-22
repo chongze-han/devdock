@@ -104,7 +104,7 @@ describe('server entry point (tsx source mode)', () => {
 
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
-    expect(health.name).toBe('devdock');
+    expect(health.name).toBe('sciwork');
     expect(health.version).toBe('0.7.0');
     expect(typeof health.uptimeSeconds).toBe('number');
 
@@ -157,7 +157,7 @@ describe('server entry point (tsx source mode)', () => {
 
     const workbenchHealth = await rawHttpRequest(gateway, { path: '/devdock/api/v1/health' });
     expect(workbenchHealth.status).toBe(200);
-    expect(JSON.parse(workbenchHealth.text)).toMatchObject({ status: 'ok', name: 'devdock' });
+    expect(JSON.parse(workbenchHealth.text)).toMatchObject({ status: 'ok', name: 'sciwork' });
     const workbenchBlocked = await rawHttpRequest(gateway, { path: '/devdock/api/v1/docs' });
     expect(workbenchBlocked.status).toBe(403);
     expect(errorOf(workbenchBlocked).code).toBe('WORKBENCH_TOKEN_REQUIRED');

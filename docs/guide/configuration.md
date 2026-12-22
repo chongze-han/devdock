@@ -1,6 +1,6 @@
 # 配置参考
 
-> 适用于 devdock 0.7.x。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
+> 适用于 sciwork 0.7.x（原 devdock）。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
 
 devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，也可以手工编辑。**配置只在服务启动时读取**；修改后需要重启控制 API/网关（`pnpm devdock serve --stop` 后重新 `serve --daemon`，或重启前台 `serve`）。
 

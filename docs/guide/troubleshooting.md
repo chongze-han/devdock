@@ -1,6 +1,6 @@
 # 故障排查
 
-> 适用于 devdock 0.7.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
+> 适用于 sciwork 0.7.x（原 devdock，无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
 
 ## 1. 快速定位
 
@@ -381,7 +381,7 @@ tags: ['科研', '语义检索']
 - `index --watch` 报 unknown option（rc=1）；用 `docs sync [name]` 更新仓库内容，`pnpm devdock index` 重建 DB 索引；
 - 旧 `docs add --name` 改为服务端自动命名（`docs list` 查看）；`--no-index` 移除（`docs add` 自动索引）；`--path` 现在是仓库内文件夹；
 - 旧 `docs sync` 依赖 `<dataDir>/repos/<rootName>.source.json`；v0.4.0 无 source.json/sidecar，来源在 DB `doc_repos`；旧 `docs.roots` 配置不会自动转成仓库（需重新 `docs add`）；
-- 旧 `docs/sample` 等本地文件只是示例，需推到 GitHub/Gitea 后用 `docs add` 导入；示例：`pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample`（或你的 Gitea 仓库）；
+- 旧 `docs/sample` 等本地文件只是示例，需推到 GitHub/Gitea 后用 `docs add` 导入；示例：`pnpm devdock docs add https://github.com/chongze-han/sciwork --path docs/sample`（或你的 Gitea 仓库）；
 - **升级后索引为空**：这是预期——旧本地 roots/旧 sidecar 不迁移；运行 `docs list` 看是否为空，通过 Web「添加仓库」或 `docs discover` + `docs add --path <folder>` 添加；`status` 的 `docs.repos` 应出现新卡片；
 - DB 的 `docs`/`docs_fts`/`proxy_routes` 表兼容；新增 `doc_repos` 表由迁移自动创建。
 

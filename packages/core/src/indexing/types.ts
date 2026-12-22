@@ -17,15 +17,19 @@ export interface IndexerOptions {
 }
 
 export interface IndexerStatus {
-  watching: boolean;
   indexing: boolean;
   lastIndexedAt: number | null;
-  roots: Array<{ name: string; path: string }>;
 }
 
 export interface ScanRootOptions {
   ignore: readonly string[];
   maxFileBytes: number;
+}
+
+/** A document root to scan: repository name (doc-id namespace) + absolute docs root path. */
+export interface ScanRootTarget {
+  name: string;
+  path: string;
 }
 
 export interface ScannedFile {

@@ -2,7 +2,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { saveConfig } from '@devdock/core/config';
-import { createWorkspace, makeConfig, rawHttpRequest, startUpstream } from './helpers.js';
+import {
+  createWorkspace,
+  makeConfig,
+  rawHttpRequest,
+  seedWorkspaceRepo,
+  startUpstream,
+} from './helpers.js';
 import {
   REPO_ROOT,
   SERVER_SRC,
@@ -49,7 +55,10 @@ describe('server entry point (tsx source mode)', () => {
     const ws = createWorkspace('devdock-entry-');
     cleanups.push(() => ws.cleanup());
 
-    // A real Markdown document with frontmatter, indexed by the real indexer.
+    // v0.4: only repositories registered in doc_repos are document sources.
+    // Seed the `sample` repo row (checkout `<dataDir>/repos/sample`, folder
+    // `docs`, i.e. the workspace's docsDir) so the real indexer picks up the
+    // Markdown file below on startup, without needing a git clone.
     writeFileSync(
       join(ws.docsDir, 'hello.md'),
       [
@@ -70,7 +79,8 @@ describe('server entry point (tsx source mode)', () => {
 
     const port = await getFreePort();
     const gatewayPort = await getFreePort();
-    const config = makeConfig(ws, { port, gatewayPort, watch: false });
+    const config = makeConfig(ws, { port, gatewayPort });
+    seedWorkspaceRepo(ws);
     const configPath = join(ws.dir, 'config.yaml');
     saveConfig(config, configPath);
     const logFile = join(ws.dir, 'nested', 'logs', 'server.log');
@@ -94,7 +104,7 @@ describe('server entry point (tsx source mode)', () => {
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
     expect(health.name).toBe('devdock');
-    expect(health.version).toBe('0.3.0');
+    expect(health.version).toBe('0.4.0');
     expect(typeof health.uptimeSeconds).toBe('number');
 
     // The log file (pino JSON, parent dirs auto-created) records startup, the
@@ -132,6 +142,47 @@ describe('server entry point (tsx source mode)', () => {
     expect(list.items[0]).toMatchObject({ id: 'sample/hello.md', title: 'Hello Devdock' });
     expect(list.items[0]?.tags).toEqual(expect.arrayContaining(['demo', '中文']));
 
+    // Real repository API (core DocRepoManager) over the seeded doc_repos row:
+    // list/get report the imported repo, its folder and counts.
+    const reposResponse = await fetch(`${control}/api/v1/docs/repos`);
+    expect(reposResponse.status).toBe(200);
+    const reposBody = (await reposResponse.json()) as {
+      items: Array<{
+        name: string;
+        title: string;
+        folder: string;
+        provider: string;
+        counts: { docs: number };
+        folders: unknown[];
+        rootDocs: number;
+      }>;
+    };
+    expect(reposBody.items).toHaveLength(1);
+    expect(reposBody.items[0]).toMatchObject({
+      name: 'sample',
+      title: 'Sample Docs',
+      folder: 'docs',
+      provider: 'github',
+    });
+    expect(reposBody.items[0]?.counts.docs).toBe(1);
+    expect(Array.isArray(reposBody.items[0]?.folders)).toBe(true);
+
+    const repoDetailResponse = await fetch(`${control}/api/v1/docs/repos/sample`);
+    expect(repoDetailResponse.status).toBe(200);
+    expect(((await repoDetailResponse.json()) as { name: string }).name).toBe('sample');
+
+    // repo/folder filters: folder='' is the docs root, unknown folder is empty.
+    const rootDocs = (await (await fetch(`${control}/api/v1/docs?repo=sample&folder=`)).json()) as {
+      total: number;
+      items: Array<{ id: string }>;
+    };
+    expect(rootDocs.total).toBe(1);
+    expect(rootDocs.items[0]?.id).toBe('sample/hello.md');
+    const missingFolder = (await (
+      await fetch(`${control}/api/v1/docs?repo=sample&folder=missing`)
+    ).json()) as { total: number };
+    expect(missingFolder.total).toBe(0);
+
     const detailResponse = await fetch(`${control}/api/v1/docs/sample/hello.md`);
     expect(detailResponse.status).toBe(200);
     const detail = (await detailResponse.json()) as { html: string; toc: unknown[] };
@@ -149,6 +200,17 @@ describe('server entry point (tsx source mode)', () => {
     };
     expect(search.total).toBeGreaterThanOrEqual(1);
     expect(search.items[0]?.id).toBe('sample/hello.md');
+
+    // Search repo filter: matching repo has the hit, another repo has none.
+    const scopedSearch = (await (
+      await fetch(`${control}/api/v1/search?q=devdock&repo=sample`)
+    ).json()) as { total: number; items: Array<{ id: string }> };
+    expect(scopedSearch.total).toBeGreaterThanOrEqual(1);
+    expect(scopedSearch.items[0]?.id).toBe('sample/hello.md');
+    const otherRepoSearch = (await (
+      await fetch(`${control}/api/v1/search?q=devdock&repo=other`)
+    ).json()) as { total: number };
+    expect(otherRepoSearch.total).toBe(0);
 
     // Reindex via the API (body {}).
     const reindexResponse = await fetch(`${control}/api/v1/docs/reindex`, {
@@ -238,7 +300,6 @@ describe('server entry point (tsx source mode)', () => {
     const config = makeConfig(ws, {
       port: await getFreePort(),
       gatewayPort: await getFreePort(),
-      watch: false,
     });
     const configPath = join(ws.dir, 'config.yaml');
     saveConfig(config, configPath);

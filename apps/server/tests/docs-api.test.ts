@@ -79,7 +79,7 @@ describe('GET /api/v1/health', () => {
     const body = json(response);
     expect(body.status).toBe('ok');
     expect(body.name).toBe('devdock');
-    expect(body.version).toBe('0.3.0');
+    expect(body.version).toBe('0.4.0');
     expect(typeof body.uptimeSeconds).toBe('number');
     expect(body.uptimeSeconds as number).toBeGreaterThanOrEqual(4);
     expect(typeof body.timestamp).toBe('number');
@@ -341,17 +341,172 @@ describe('POST /api/v1/docs/reindex and GET /api/v1/docs/stats', () => {
       byDirectory: [{ value: 'sample/research', count: 3 }],
       tags: [{ value: 'ai', count: 3 }],
       lastIndexedAt: 1700000000000,
-      watching: true,
-      roots: [{ name: 'sample', path: t.ws.docsDir }],
+      repos: [{ name: 'sample', title: 'Sample Repo', docCount: 5 }],
       dbSizeBytes: 4096,
     };
     const response = await t.app.inject({ method: 'GET', url: '/api/v1/docs/stats' });
     expect(response.statusCode).toBe(200);
     const body = json(response);
     expect(body.totalDocs).toBe(5);
-    expect(body.watching).toBe(true);
     expect(body.fts).toEqual({ tokenizer: 'trigram', minMatchLength: 3, fallback: 'like' });
+    // v0.4 stats: per-repository counts instead of local roots/watching.
+    expect(body.repos).toEqual([{ name: 'sample', title: 'Sample Repo', docCount: 5 }]);
+    expect(body.watching).toBeUndefined();
+    expect(body.roots).toBeUndefined();
     expect(t.indexer.calls).toContain('getStats');
+  });
+});
+
+describe('GET /api/v1/docs repo + folder filters', () => {
+  const FILTER_SEED = [
+    makeDocRow({ id: 'sample/root.md', title: 'Root Doc', category: 'other' }),
+    makeDocRow({
+      id: 'sample/research/a.md',
+      title: 'Research A',
+      category: 'research',
+      tags: ['ai'],
+    }),
+    makeDocRow({
+      id: 'sample/research/deep/b.md',
+      title: 'Research Deep B',
+      category: 'research',
+      tags: ['ai'],
+    }),
+    makeDocRow({ id: 'sample/course/c.md', title: 'Course C', category: 'course', tags: ['ai'] }),
+    makeDocRow({ id: 'sample/literature/d.md', title: 'Literature D', category: 'literature' }),
+  ];
+
+  it('filters by repo and by exact repo+folder (direct docs only, no recursion); empty folder means the repo docs root', async () => {
+    const t = await createTestApp({ seed: FILTER_SEED });
+    current = t;
+
+    // repo only: every document of the repository.
+    const all = await t.app.inject({ method: 'GET', url: '/api/v1/docs?repo=sample&pageSize=100' });
+    expect(all.statusCode).toBe(200);
+    expect((json(all) as { total: number }).total).toBe(5);
+    expect(ids(all)).toEqual([
+      'sample/root.md',
+      'sample/course/c.md',
+      'sample/literature/d.md',
+      'sample/research/a.md',
+      'sample/research/deep/b.md',
+    ]);
+
+    // folder='' → documents directly in the selected docs root (directory === repo).
+    const atRoot = await t.app.inject({ method: 'GET', url: '/api/v1/docs?repo=sample&folder=' });
+    expect(atRoot.statusCode).toBe(200);
+    expect(ids(atRoot)).toEqual(['sample/root.md']);
+    expect((json(atRoot) as { total: number }).total).toBe(1);
+
+    // non-empty folder → exact directory, NOT recursive: deep/b.md is excluded.
+    const research = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?repo=sample&folder=research',
+    });
+    expect(research.statusCode).toBe(200);
+    expect(ids(research)).toEqual(['sample/research/a.md']);
+    expect((json(research) as { total: number }).total).toBe(1);
+
+    const deep = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?repo=sample&folder=research/deep',
+    });
+    expect(deep.statusCode).toBe(200);
+    expect(ids(deep)).toEqual(['sample/research/deep/b.md']);
+
+    // unknown repo / unknown folder → empty page (not an error).
+    const unknownRepo = await t.app.inject({ method: 'GET', url: '/api/v1/docs?repo=nope' });
+    expect(unknownRepo.statusCode).toBe(200);
+    expect((json(unknownRepo) as { total: number }).total).toBe(0);
+    const unknownFolder = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?repo=sample&folder=missing',
+    });
+    expect(unknownFolder.statusCode).toBe(200);
+    expect((json(unknownFolder) as { total: number }).total).toBe(0);
+
+    // repo+folder combines with the existing category/tag filters.
+    const tagged = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?repo=sample&folder=research&category=research&tag=ai',
+    });
+    expect(tagged.statusCode).toBe(200);
+    expect(ids(tagged)).toEqual(['sample/research/a.md']);
+    const wrongTag = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?repo=sample&folder=research&tag=not-there',
+    });
+    expect((json(wrongTag) as { total: number }).total).toBe(0);
+  });
+
+  it('rejects folder without repo (and invalid folder/repo values) with 400 VALIDATION_ERROR', async () => {
+    const t = await createTestApp({ seed: FILTER_SEED });
+    current = t;
+    for (const url of [
+      '/api/v1/docs?folder=research',
+      '/api/v1/docs?folder=',
+      '/api/v1/docs?repo=sample&folder=../escape',
+      '/api/v1/docs?repo=sample&folder=/abs',
+      '/api/v1/docs?repo=sample&folder=a%5Cb',
+      '/api/v1/docs?repo=bad%20name',
+      '/api/v1/docs?repo=sample&folder=research&unknown=1',
+    ]) {
+      const response = await t.app.inject({ method: 'GET', url });
+      expect(response.statusCode, url).toBe(400);
+      const error = errorOf(response);
+      expect(error.code, url).toBe('VALIDATION_ERROR');
+      const details = error.details as { fields: string[]; issues: unknown[] };
+      expect(Array.isArray(details.issues) && details.issues.length > 0, url).toBe(true);
+    }
+  });
+});
+
+describe('GET /api/v1/search repo filter pass-through', () => {
+  it('validates the query and forwards repo/category/tag/directory/page to the search engine', async () => {
+    const t = await createTestApp();
+    current = t;
+    t.search.respond = (input) => ({
+      query: input.q,
+      mode: 'empty',
+      items: [],
+      total: 0,
+      page: input.page,
+      pageSize: input.pageSize,
+      totalPages: 0,
+      tookMs: 0,
+    });
+
+    const response = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/search?q=hello&repo=sample&category=research&tag=ai&directory=sample/research&page=2&pageSize=5',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(t.search.calls).toHaveLength(1);
+    expect(t.search.calls[0]).toMatchObject({
+      q: 'hello',
+      repo: 'sample',
+      category: 'research',
+      tag: 'ai',
+      directory: 'sample/research',
+      page: 2,
+      pageSize: 5,
+    });
+    const body = json(response);
+    expect(body).toMatchObject({ query: 'hello', mode: 'empty', page: 2, pageSize: 5, total: 0 });
+
+    // Without repo the optional field is simply absent.
+    const plain = await t.app.inject({ method: 'GET', url: '/api/v1/search?q=hello' });
+    expect(plain.statusCode).toBe(200);
+    expect(t.search.calls[1]?.repo).toBeUndefined();
+
+    // Invalid repo names are rejected before reaching the engine.
+    const invalid = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/search?q=hello&repo=bad%20name',
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(errorOf(invalid).code).toBe('VALIDATION_ERROR');
+    expect(t.search.calls).toHaveLength(2);
   });
 });
 
@@ -453,5 +608,33 @@ describe('GET /api/v1/assets/*', () => {
     const response = await t.app.inject({ method: 'GET', url: '/api/v1/assets/' });
     expect([400, 404]).toContain(response.statusCode);
     expect(response.headers['content-type']).toContain('application/json');
+  });
+
+  it('only serves files under imported repository roots: no imported repos means assets and detail are 404', async () => {
+    const t = await createTestApp({
+      seed: [makeDocRow({ id: 'sample/root.md', title: 'Root Doc' })],
+      // No repository is registered in doc_repos / exposed by the manager.
+      roots: [],
+    });
+    current = t;
+    const assets = join(t.ws.docsDir, 'assets');
+    mkdirSync(assets, { recursive: true });
+    writeFileSync(join(assets, 'pic.png'), PNG_BYTES);
+
+    // The file and the docs row physically exist, but without an imported
+    // repository the id is not an allowed source root.
+    const asset = await t.app.inject({
+      method: 'GET',
+      url: `/api/v1/assets/${encodeDocId('sample/assets/pic.png')}`,
+    });
+    expect(asset.statusCode).toBe(404);
+    expect(asset.headers['content-type']).toContain('application/json');
+    expect(errorOf(asset).code).toBe('ASSET_NOT_FOUND');
+    expect(asset.body).not.toContain(t.ws.dir);
+
+    const detail = await t.app.inject({ method: 'GET', url: '/api/v1/docs/sample/root.md' });
+    expect(detail.statusCode).toBe(404);
+    expect(errorOf(detail).code).toBe('DOC_NOT_FOUND');
+    expect(detail.body).not.toContain('Root Doc');
   });
 });

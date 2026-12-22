@@ -42,10 +42,23 @@ export class DocsRepository {
     this.db = db;
   }
 
-  private buildFilters(query: Pick<DocListQuery, 'directory' | 'tag' | 'category'>): SQL[] {
+  private buildFilters(
+    query: Pick<DocListQuery, 'directory' | 'tag' | 'category' | 'repo' | 'folder'>,
+  ): SQL[] {
     const filters: SQL[] = [];
     if (query.category !== undefined) {
       filters.push(eq(docs.category, query.category));
+    }
+    if (query.repo !== undefined) {
+      // A document's repository source is its root namespace (`docs.rootName`).
+      filters.push(eq(docs.rootName, query.repo));
+      if (query.folder !== undefined) {
+        // Exact directory: docs directly in the selected repo folder. `folder=''`
+        // means the docs root itself (`directory === repo`); nested folders are
+        // served by the repository folder tree, not by recursive matching.
+        const directory = query.folder === '' ? query.repo : `${query.repo}/${query.folder}`;
+        filters.push(eq(docs.directory, directory));
+      }
     }
     if (query.directory !== undefined) {
       const directory = query.directory;

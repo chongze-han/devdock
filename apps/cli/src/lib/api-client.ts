@@ -1,7 +1,19 @@
 import type { ZodType } from 'zod';
 import {
   apiErrorEnvelopeSchema,
+  docRepoDeleteResponseSchema,
+  docRepoDiscoverResponseSchema,
+  docRepoListResponseSchema,
+  docRepoSyncResponseSchema,
+  docRepoViewSchema,
   healthResponseSchema,
+  type DocRepoAddRequest,
+  type DocRepoDeleteResponse,
+  type DocRepoDiscoverRequest,
+  type DocRepoDiscoverResponse,
+  type DocRepoListResponse,
+  type DocRepoSyncResponse,
+  type DocRepoView,
   type DevdockConfig,
   type HealthResponse,
 } from '@devdock/shared';
@@ -46,6 +58,11 @@ export interface ApiRequestOptions<T> {
   schema?: ZodType<T>;
   timeoutMs?: number;
 }
+
+/** Timeouts for repo operations that invoke git / reindex on the server. */
+export const DOC_REPO_READ_TIMEOUT_MS = 15_000;
+export const DOC_REPO_DISCOVER_TIMEOUT_MS = 120_000;
+export const DOC_REPO_MUTATION_TIMEOUT_MS = 300_000;
 
 /** Base URL of the control API, e.g. http://127.0.0.1:3001/api/v1 */
 export function apiBaseUrl(config: Pick<DevdockConfig, 'server'>): string {
@@ -187,6 +204,71 @@ export class ControlApiClient {
       return null;
     }
   }
+
+  /* ----------------------- docs repositories (v0.4) ----------------------- */
+
+  /** GET /docs/repos → full DocRepoView list (folders/counts/sync info included). */
+  async listDocRepos(timeoutMs = DOC_REPO_READ_TIMEOUT_MS): Promise<DocRepoListResponse> {
+    return this.request('GET', '/docs/repos', { schema: docRepoListResponseSchema, timeoutMs });
+  }
+
+  /** GET /docs/repos/:name → a single repo view (404 → REPO_NOT_FOUND). */
+  async getDocRepo(name: string, timeoutMs = DOC_REPO_READ_TIMEOUT_MS): Promise<DocRepoView> {
+    return this.request('GET', `/docs/repos/${encodeURIComponent(name)}`, {
+      schema: docRepoViewSchema,
+      timeoutMs,
+    });
+  }
+
+  /** POST /docs/repos/discover → candidate folders for a GitHub/Gitea URL. */
+  async discoverDocRepo(
+    input: DocRepoDiscoverRequest,
+    timeoutMs = DOC_REPO_DISCOVER_TIMEOUT_MS,
+  ): Promise<DocRepoDiscoverResponse> {
+    return this.request('POST', '/docs/repos/discover', {
+      body: input,
+      schema: docRepoDiscoverResponseSchema,
+      timeoutMs,
+    });
+  }
+
+  /**
+   * POST /docs/repos → clone the selected folder, register the repo and index
+   * it (long operation: git clone + reindex). Returns the new DocRepoView.
+   */
+  async addDocRepo(
+    input: DocRepoAddRequest,
+    timeoutMs = DOC_REPO_MUTATION_TIMEOUT_MS,
+  ): Promise<DocRepoView> {
+    return this.request('POST', '/docs/repos', {
+      body: input,
+      schema: docRepoViewSchema,
+      timeoutMs,
+    });
+  }
+
+  /** POST /docs/repos/:name/sync → fetch/reset the checkout and reindex it. */
+  async syncDocRepo(
+    name: string,
+    timeoutMs = DOC_REPO_MUTATION_TIMEOUT_MS,
+  ): Promise<DocRepoSyncResponse> {
+    return this.request('POST', `/docs/repos/${encodeURIComponent(name)}/sync`, {
+      body: {},
+      schema: docRepoSyncResponseSchema,
+      timeoutMs,
+    });
+  }
+
+  /** DELETE /docs/repos/:name → remove the repo, its docs and its checkout. */
+  async removeDocRepo(
+    name: string,
+    timeoutMs = DOC_REPO_MUTATION_TIMEOUT_MS,
+  ): Promise<DocRepoDeleteResponse> {
+    return this.request('DELETE', `/docs/repos/${encodeURIComponent(name)}`, {
+      schema: docRepoDeleteResponseSchema,
+      timeoutMs,
+    });
+  }
 }
 
 export interface ClientFactoryOptions {
@@ -289,7 +371,8 @@ export async function isControlReachable(
   }
 }
 
-function detailsHint(details: unknown): string | undefined {
+/** Extract a server-provided actionable hint from an error `details` object. */
+export function extractErrorHint(details: unknown): string | undefined {
   if (typeof details !== 'object' || details === null) {
     return undefined;
   }
@@ -320,7 +403,7 @@ export function toCliError(error: unknown): CliError {
     } else if (error.status !== undefined && error.status >= 500) {
       hint = '控制服务内部错误：查看 daemon 日志 <dataDir>/logs/server.log 排查。';
     }
-    const serverHint = detailsHint(error.details);
+    const serverHint = extractErrorHint(error.details);
     return new CliError(error.message, {
       ...(hint !== undefined || serverHint !== undefined ? { hint: serverHint ?? hint } : {}),
       cause: error,

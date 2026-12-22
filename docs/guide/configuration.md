@@ -1,10 +1,10 @@
 # 配置参考
 
-> 适用于 devdock 0.3.x。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
+> 适用于 devdock 0.4.x。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
 
 devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，也可以手工编辑。**配置只在服务启动时读取**；修改后需要重启控制 API/网关（`pnpm devdock serve --stop` 后重新 `serve --daemon`，或重启前台 `serve`）。
 
-> **v0.3.0 变更**：配置中不再有 `gitea` / `runner` 段（含管理员、runner token、`gitea.database`、暴露模式等）。旧 v0.2.x 配置仍可加载：core loader 会自动忽略这两个顶层段；`init --yes` 保存时会把它们移除并发出提示。其它未知顶层键仍报错。详见 [从 v0.2.x 升级](#7-从-v02x-升级到-v030)。
+> **v0.4.0 变更**：文档来源改为 **GitHub / Gitea 仓库**，`docs` 只保留 `ignore` / `maxFileBytes`；**没有 `docs.roots` / `docs.watch`**（不再索引本地 Markdown 目录，也没有文件监听）。文档仓库通过 `docs add` / Web 添加并由服务端克隆到 `<dataDir>/repos/`、登记 `doc_repos` 表。旧 v0.2 的 `gitea`/`runner` 与 v0.3 的 `docs.roots`/`docs.watch` 会被自动剥离，详见 [从旧版升级](#7-从旧版升级到-v040)。
 
 ## 1. 配置文件位置与优先级
 
@@ -14,8 +14,8 @@ devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，
 
 - 默认路径：`~/.config/devdock/config.yaml`；`HOME` 决定默认路径（WSL/Linux 的 `~` 是 Linux 家目录，不是 `C:\Users\...`）；
 - `--config` 是全局参数，可放在命令前或后：`pnpm devdock --config /tmp/a.yaml status` 或 `pnpm devdock status --config /tmp/a.yaml`；
-- 配置中的相对路径（`dataDir`、`docs.roots[].path`、`server.tls.certFile/keyFile`）**相对配置文件所在目录**解析；`~` 展开为当前用户主目录；保存时统一写成绝对路径；
-- 配置是 YAML；未知字段会被拒绝（v0.2.x 遗留的顶层 `gitea`/`runner` 例外：加载时自动忽略并在保存后移除）；YAML 语法错误会报行列；校验失败会给出字段路径；
+- 配置中的相对路径（`dataDir`、`server.tls.certFile/keyFile`）**相对配置文件所在目录**解析；`~` 展开为当前用户主目录；保存时统一写成绝对路径；
+- 配置是 YAML；未知字段会被拒绝（旧版 `gitea`/`runner`、`docs.roots`/`docs.watch` 例外：加载时自动忽略并在保存后移除）；YAML 语法错误会报行列；校验失败会给出字段路径；
 - 写入由 devdock 完成时：递归创建父目录（0700），临时文件 + rename 原子替换，POSIX 下权限 **0600**（可能含 API token；不要提交或外传）；
 - `config.yaml` 与数据目录都在本机；没有 Docker/Gitea/runner 配置或 compose 文件。
 
@@ -24,28 +24,20 @@ devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，
 ```yaml
 version: 1
 dataDir: ~/.devdock
-docs:
-  roots:
-    - name: sample
-      path: ~/devdock/docs/sample
 ```
 
-其余字段都有默认值。`version` 可省略（默认 1），但推荐保留。
+其余字段都有默认值。`docs` 可省略（使用默认 `ignore`/`maxFileBytes`）；`docs` 下没有 `roots`/`watch`，文档仓库由 `docs add` / Web 添加。
 
 ## 3. 完整参考（含默认值）
 
 ```yaml
 version: 1
 
-# 数据目录：SQLite、日志、pid、repos/ 导入目录都在这里
+# 数据目录：SQLite、日志、pid、repos/ 文档仓库检出目录都在这里
 dataDir: ~/.devdock
 
 docs:
-  roots: # 必填，1–32 个
-    - name: sample # 文档 ID 第一段；[A-Za-z0-9][A-Za-z0-9._-]*，≤40，不区分大小写唯一
-      path: ~/devdock/docs/sample
-  watch: true # 监听文件变化并增量重建索引
-  ignore: # 按路径段忽略；默认值如下
+  ignore: # 在文档仓库检出目录内按路径段忽略；默认值如下
     - .git
     - .obsidian
     - .trash
@@ -91,26 +83,30 @@ security:
 
 ```text
 <dataDir>/
-  devdock.db                 # SQLite 主库（docs、index_errors、proxy_routes、meta、docs_fts 等）
+  devdock.db                 # SQLite 主库（docs、docs_fts、doc_repos、index_errors、proxy_routes、meta）
   devdock.db-wal             # WAL 模式运行时存在
   devdock.db-shm             # WAL 模式运行时存在
   logs/server.log            # serve --daemon 时服务端日志（pino JSON）
   devdock.pid                # serve --daemon 写入的进程号
-  repos/                     # docs add 导入的仓库与 <rootName>.source.json（仅导入后出现）
+  repos/                     # 服务端文档仓库检出目录（仅 docs add 后出现）
+    <name>/                  # git sparse checkout（只含所选 folder 与 .git/）
+      <folder>/              # 被索引的文档文件夹
 ```
 
-数据库在首次启动服务或 `index` 时自动创建并迁移，无需手工 `sqlite3` 操作。数据库是本地索引/路由配置，**删除它不会删除你的 Markdown 源文件**；重建即可（`pnpm devdock index`）。v0.3.0 不再有 `compose/`、`runner-config.yaml` 或 Docker 卷；旧 v0.2.x 的 `<dataDir>/compose/` 不再被读取，可自行确认后清理。
+数据库在首次启动服务或 `index` 时自动创建并迁移，无需手工 `sqlite3` 操作。数据库是本地索引/路由/仓库登记，**删除它不会删除你的 Markdown 源仓库**；但 `doc_repos` 登记也会丢失，需要重新 `docs add` 仓库（检出目录不自动重新登记）。v0.3.0 起没有 `compose/`、`runner-config.yaml` 或 Docker 卷；旧 v0.2.x 的 `<dataDir>/compose/` 不再被读取，可自行确认后清理。
 
 ### 4.2 `docs`
 
-| 字段           | 默认                                                              | 约束与行为                                                                                                     |
-| -------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `roots`        | 无（必填）                                                        | 1–32 个 `{name, path}`；`name` 见上，不能重复（不区分大小写）；`path` 不存在时记录 root 级索引错误但不阻止启动 |
-| `watch`        | `true`                                                            | 服务启动后 chokidar 监听全部根并增量重建索引；关闭后需手动 `pnpm devdock index` / 点击重建                     |
-| `ignore`       | `.git`、`.obsidian`、`.trash`、`node_modules`、`dist`、`coverage` | 最多 100 项；按路径段匹配；以 `.` 开头的段总会跳过                                                             |
-| `maxFileBytes` | `2097152`（2 MiB）                                                | 1024 – 52428800；超过的单文件不解析并记入 `index_errors`（移除旧索引）                                         |
+| 字段           | 默认                                                              | 约束与行为                                                               |
+| -------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `ignore`       | `.git`、`.obsidian`、`.trash`、`node_modules`、`dist`、`coverage` | 最多 100 项；在**仓库检出文件夹内**按路径段匹配；以 `.` 开头的段总会跳过 |
+| `maxFileBytes` | `2097152`（2 MiB）                                                | 1024 – 52428800；超过的单文件不解析并记入 `index_errors`（移除旧索引）   |
 
-`init` 默认把 `<cwd>/docs/sample`（存在时）登记为根 `sample`；否则登记 `<cwd>/docs` 为根 `docs`。多根场景下，每个根有独立名称，文档 ID 为 `<rootName>/<relPath>`。`devdock docs add <url>` 会把导入仓库的 docs 子目录登记为新根（`path` 为 `<dataDir>/repos/<rootName>/<subdir>`），并保留现有根与其他字段；`docs.roots` 在 server 启动时加载，变更后需重启 `serve`。详见 [从 GitHub / Gitea 导入 docs](./docs-import.md)。
+- 没有 `roots` / `watch`：v0.4.0 不再索引本地目录、不监听文件变化；文档全部来自 `doc_repos` 中登记的 GitHub / Gitea 仓库。
+- 文档仓库由 `devdock docs add <url>` 或 Web「添加仓库」创建：服务端克隆/检出到 `<dataDir>/repos/<name>/<folder>`，写入 `doc_repos`（name/title/来源/owner/repo/folder/ref/最近提交/同步时间/同步错误）并索引。文档 ID 为 `<name>/<相对检出文件夹路径>`。
+- `docs remove <name>` 删除该仓库文档、索引错误、检出目录与 `doc_repos` 记录（不改配置）；`docs sync` 重新 fetch+reset 并重索引。
+- 修改 `docs.ignore` / `docs.maxFileBytes` 后重启 `serve`，再 `pnpm devdock index`（或 Web `/index` 重建）使其生效。
+- 详见 [GitHub / Gitea 文档仓库导入](./docs-import.md) 与 [文档库、索引与搜索](./search.md)。
 
 ### 4.3 `server`
 
@@ -147,13 +143,14 @@ security:
 
 详见 [proxy.md 的 SSRF 章节](./proxy.md#10-ssrf-策略与白名单)。
 
-### 4.6 已移除的 v0.2.x 字段
+### 4.6 已移除的旧字段
 
-| 字段                                                                                              | 状态                                                                                                     |
-| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `gitea.*`（deploy / image / webPort / sshPort / bindHost / domain / admin / exposure / database） | **v0.3.0 起移除**；旧配置加载时忽略、保存后移除。Gitea 请自行部署，用 `routes add` 接入、`docs add` 导入 |
-| `runner.*`（deploy / image / name / labels / dockerJobs / registrationToken / autoGenerateToken） | **v0.3.0 起移除**；同上                                                                                  |
-| `DEVDOCK_GITEA_WEB_PORT` / `DEVDOCK_GITEA_SSH_PORT` / `DEVDOCK_COMPOSE_PROJECT`                   | 不再生效（忽略）                                                                                         |
+| 字段                                                                                              | 状态                                                                                                            |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `docs.roots` / `docs.watch`                                                                       | **v0.4.0 起移除**；旧配置加载时忽略、保存后移除。文档来源改为 GitHub/Gitea 仓库 + `doc_repos`；不再索引本地目录 |
+| `gitea.*`（deploy / image / webPort / sshPort / bindHost / domain / admin / exposure / database） | **v0.3.0 起移除**；旧配置加载时忽略、保存后移除。Gitea 请自行部署，用 `routes add` 接入、`docs add` 导入        |
+| `runner.*`（deploy / image / name / labels / dockerJobs / registrationToken / autoGenerateToken） | **v0.3.0 起移除**；同上                                                                                         |
+| `DEVDOCK_GITEA_WEB_PORT` / `DEVDOCK_GITEA_SSH_PORT` / `DEVDOCK_COMPOSE_PROJECT`                   | 不再生效（忽略）                                                                                                |
 
 其它未知顶层键不会被忽略，仍会触发 `CONFIG_INVALID`。
 
@@ -170,11 +167,11 @@ security:
 | `DEVDOCK_GATEWAY_HOST` / `DEVDOCK_GATEWAY_PORT` | 覆盖 `server.gatewayHost` / `server.gatewayPort`                |
 | `DEVDOCK_LOG_LEVEL`                             | 覆盖 `server.logLevel`（`fatal`…`silent`）                      |
 | `DEVDOCK_API_TOKEN`                             | 覆盖 `server.apiToken`（仅运行时，不写回配置）                  |
-| `DEVDOCK_WEB_DIST_DIR`                          | 静态 Web 构建产物目录（默认 `apps/web/dist`）；独立运行时选项   |
+| `DEVDOCK_WEB_DIST_DIR`                          | 静态 Web 构建产物目录（默认 `apps/web/dist`）                   |
 | `DEVDOCK_LOG_FILE`                              | 把 pino 日志写入指定文件（自动创建父目录）；设置后不再写 stdout |
 | `NODE_ENV`                                      | 标准 Node 环境（如 `production`）                               |
 
-> 无效值会启动失败（`ConfigError`，非 0 退出）。`DEVDOCK_API_TOKEN` 若用来覆盖，也需满足 16–256 字符。`DEVDOCK_COMPOSE_PROJECT` 已移除，不再读取。
+> 无效值会启动失败（`ConfigError`，非 0 退出）。`DEVDOCK_API_TOKEN` 若用来覆盖，也需满足 16–256 字符。
 
 ### 5.2 CLI / 开发相关
 
@@ -194,13 +191,13 @@ security:
 
 ```bash
 # 临时换端口 + token（不修改 config.yaml）
-DEVDOCK_PORT=13001 DEVDOCK_GATEWAY_PORT=18080 DEVDOCK_API_TOKEN="$(openssl rand -hex 24)" \
+DEVDOCK_PORT=13401 DEVDOCK_GATEWAY_PORT=18480 DEVDOCK_API_TOKEN="$(openssl rand -hex 24)" \
   pnpm devdock serve --daemon
 
 # init --yes 隔离 e2e：独立 HOME、dataDir、端口
 HOME=/tmp/devdock-e2e-home \
 DEVDOCK_DATA_DIR=/tmp/devdock-e2e-home/data \
-DEVDOCK_PORT=13201 DEVDOCK_GATEWAY_PORT=18280 \
+DEVDOCK_PORT=13401 DEVDOCK_GATEWAY_PORT=18480 \
 node apps/cli/dist/index.js init --yes
 # 配置写入 $HOME/.config/devdock/config.yaml（上例为 /tmp/devdock-e2e-home/.config/devdock/config.yaml）
 ```
@@ -225,15 +222,23 @@ server:
 - `certFile` / `keyFile` 必须存在且可读，否则启动失败；相对路径相对配置文件目录；
 - 不包含 ACME / 自动签发 / 自动续期；请使用你自己的证书（内部 CA、Let's Encrypt 的 certbot 等工具签发后指向文件），续期后重启服务；
 - 证书需覆盖你访问用的主机名（如 `devdock.local`）；自签证书浏览器会告警，需手动信任或使用内部 CA；
-- TLS 只是传输层加密，不会替代 `apiToken`；绑定非回环地址时务必同时配置 `apiToken`，并且不要随意放宽 CORS 来源；
+- TLS 只是传输层加密，不会替代 `apiToken`；绑定非回环地址时务必同时配置 `apiToken`；
 - 修改证书/端口后需重启；`devdock status` 打印的控制台 URL 仍使用 `http://` 字面量，HTTPS 下请手动改用 `https://`（见 [README 的已知限制](../../README.md#已知限制与下一步)）。
 
-## 7. 从 v0.2.x 升级到 v0.3.0
+## 7. 从旧版升级到 v0.4.0
 
-- 直接运行 `devdock serve` / `status` / `doctor` 等：旧配置里的 `gitea` / `runner` 段被自动忽略，其余字段/数据保留；
-- 运行 `devdock init --yes`：会输出警告（检测到旧版 gitea、runner 部署段），重写后的 `config.yaml` 不再包含 `gitea` / `runner`；旧管理员密码、runner token、Postgres 密码不残留；不清除旧 Docker 容器/卷/数据（需自行处理）；
-- `config.yaml` 中的其他未知顶层键仍然报错；`docs.roots` / `ignore` / `maxFileBytes` / `watch`、`server`（cors/logLevel/apiToken/tls）、`gateway`、`security` 均保留可用；
-- 旧命令 `up/down/restart/logs` 不可用；旧 `open gitea` 报用法错；Gitea 由你自行部署，用 `routes add` 接入、`docs add` 导入；
+### 7.1 从 v0.3.x 升级
+
+- 直接运行 `devdock serve` / `status` / `doctor`：旧配置里的 `docs.roots` / `docs.watch` 会被自动忽略，`docs.ignore` / `maxFileBytes`、`server`、`gateway`、`security`、`dataDir` 保留；
+- 运行 `devdock init --yes`：会警告检测到旧版 `docs.roots`/`docs.watch` 并在重写后移除；旧本地文档目录**不再被索引**；`<dataDir>/repos/` 与旧 DB 的 docs 表不会自动转换为仓库；
+- 添加文档仓库：`pnpm devdock docs discover <url>` → `pnpm devdock docs add <url> --path <folder>`（需 `serve --daemon`）；旧的 `docs add --name/--no-index`、`docs sync` 的 `source.json` 行为已移除；
+- `index --watch` 已移除（unknown option，rc=1）；用 `docs sync` 更新仓库，`docs index` 重建 DB 索引；
+- DB 自动 migration v2 只新增 `doc_repos`（`docs` / `docs_fts` / `proxy_routes` 等既有表保留）；旧本地 roots 下的索引不会迁移，旧 v0.3 CLI 导入的 sidecar（`repos/<rootName>.source.json`）也不会自动注册为卡片，需重新 `docs add` / Web 添加；旧本地文档不会自动出现在新文档库中。
+
+### 7.2 从 v0.2.x 升级
+
+- `gitea` / `runner` 段会被忽略，`init --yes` 重写后移除；旧管理员密码、runner token、Postgres 密码不残留；旧 Docker 容器/卷/数据不自动删除（自行评估清理）；
+- `up`/`down`/`restart`/`logs`、`open gitea`、`gitea.*`/`runner.*` 与自动 `gitea` 路由已移除；Gitea 自行部署，用 `routes add` 接入、`docs add` 导入；
 - `DEVDOCK_GITEA_*`、`DEVDOCK_COMPOSE_PROJECT` 等变量不再生效；`DEVDOCK_DATA_DIR`、`DEVDOCK_SERVE_TIMEOUT_MS` 等仍有效。
 
 ## 8. 修改配置的标准流程
@@ -251,9 +256,10 @@ curl -s http://127.0.0.1:3001/api/v1/health
 ```
 
 - 路由（`proxy_routes`）不写在 `config.yaml` 中，由 Web `/routes` 或 `devdock routes` 管理，修改后**热生效**，无需重启；
-- 文档目录变更后，watcher 可能自动感知；修改 `docs.roots` / `ignore` / `maxFileBytes` 需要重启服务；重启后首次扫描会做增量对账；
+- 文档仓库（`doc_repos`）不写在 `config.yaml` 中，通过 `docs discover/add/list/sync/remove` 或 Web 管理；`docs` 命令全部走 API（需服务在线），不要直接改 DB；
+- 修改 `docs.ignore` / `docs.maxFileBytes` 需要重启并重建索引（`pnpm devdock index` 或 Web `/index`）；
 - 改 `server.*` / `gateway.*` / `security.*` 后，重启 `serve`；
-- 不要直接改 SQLite 的 `proxy_routes` 表来绕过配置——服务下次 API/CLI 写入会覆盖或忽略它；需要离线写路由时请用 `devdock routes`（服务未运行会直写 DB 并提示启动后生效）。
+- 不要直接改 SQLite 的 `proxy_routes` / `doc_repos` 表来绕过 API/CLI——服务下次写入会覆盖或忽略；需要离线写路由时请用 `devdock routes`（服务未运行会直写 DB 并提示启动后生效）；文档仓库请等 `serve` 运行后用 `docs` 命令。
 
 ## 9. 相关阅读
 

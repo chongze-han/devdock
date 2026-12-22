@@ -5,10 +5,14 @@
  * Usage:
  *   E2E_CONTROL_URL=http://127.0.0.1:3001 \
  *   E2E_GATEWAY_URL=http://127.0.0.1:8080 \
+ *   E2E_REPO_URL=https://github.com/owner/repo \
+ *   E2E_REPO_FOLDER=docs \
  *   node tests/e2e/smoke.mjs
  *
- * The script starts its own local echo/SSE/WebSocket upstream, creates and
- * removes temporary proxy routes, and never touches pre-existing routes.
+ * The script imports E2E_REPO_URL's selected folder as a documentation repo,
+ * starts its own local echo/SSE/WebSocket upstream, creates and removes
+ * temporary proxy routes, and removes the repository again when done. Use a
+ * disposable devdock instance/data directory.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -18,8 +22,17 @@ import { WebSocket, WebSocketServer } from 'ws';
 const controlUrl = (process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3001').replace(/\/$/, '');
 const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
 const apiToken = process.env.E2E_API_TOKEN ?? '';
+const repoUrl = process.env.E2E_REPO_URL;
+const repoFolder = process.env.E2E_REPO_FOLDER;
+const repoRef = process.env.E2E_REPO_REF;
+
+assert.ok(
+  repoUrl,
+  'E2E_REPO_URL is required: the document library only accepts GitHub/Gitea repositories',
+);
 
 const createdRoutes = [];
+let createdRepoName = null;
 let passed = 0;
 
 function step(name, fn) {
@@ -193,6 +206,7 @@ const upstream = await startLocalUpstream();
 const upstreamUrl = `http://127.0.0.1:${upstream.port}`;
 const gatewayWsUrl = gatewayUrl.replace(/^http/, 'ws');
 const summary = [];
+let docRootName = '';
 
 try {
   await step('control API health', async () => {
@@ -232,6 +246,93 @@ try {
     );
   });
 
+  let repoCard;
+  await step('repository discovery finds the docs folders', async () => {
+    const { response, json, text } = await api('/docs/repos/discover', {
+      method: 'POST',
+      body: { url: repoUrl, ...(repoRef ? { ref: repoRef } : {}) },
+    });
+    assert.equal(response.status, 200, text);
+    assert.ok(Array.isArray(json?.candidates), 'discovery returns candidates');
+    assert.ok(json.candidates.length > 0, 'should discover at least one docs folder');
+    assert.ok(
+      json.candidates.every(
+        (candidate) =>
+          typeof candidate.path === 'string' &&
+          candidate.path.length > 0 &&
+          typeof candidate.markdownCount === 'number' &&
+          typeof candidate.recommended === 'boolean',
+      ),
+      'candidates carry path/markdownCount/recommended',
+    );
+    assert.ok(
+      json.candidates.filter((candidate) => candidate.recommended).length <= 1,
+      'at most one recommended candidate',
+    );
+  });
+
+  await step('import a repository folder as one documentation card', async () => {
+    const body = {
+      url: repoUrl,
+      ...(repoFolder ? { folder: repoFolder } : {}),
+      ...(repoRef ? { ref: repoRef } : {}),
+    };
+    const { response, json, text } = await api('/docs/repos', { method: 'POST', body });
+    assert.equal(response.status, 201, text);
+    assert.ok(json?.name, 'added repo has a slug name');
+    assert.ok(json?.folder, 'added repo has a selected folder');
+    assert.ok(json.counts.docs > 0, 'added repo has indexed docs');
+    assert.ok(Array.isArray(json.folders), 'added repo returns the folder hierarchy');
+    assert.equal(json.provider, repoUrl.startsWith('https://github.com') ? 'github' : 'gitea');
+    createdRepoName = json.name;
+    repoCard = json;
+    summary.push(`repo=${json.name} docs=${json.counts.docs}`);
+  });
+
+  await step('repository cards preserve docs folder hierarchy and filtering', async () => {
+    const list = await api('/docs/repos');
+    assert.equal(list.response.status, 200);
+    const card = list.json.items.find((item) => item.name === repoCard.name);
+    assert.ok(card, 'imported repository appears as a card');
+    assert.equal(card.counts.docs, repoCard.counts.docs);
+    assert.ok(
+      card.folders.some((folder) => folder.path === 'research' && folder.docCount >= 3),
+      'research folder is present in the tree',
+    );
+    assert.ok(
+      card.folders.some((folder) => folder.path === 'course/undergraduate'),
+      'nested docs folders are preserved',
+    );
+    assert.ok(
+      card.folders.some((folder) => folder.path === 'book/reading-notes'),
+      'deep book folders are preserved',
+    );
+    assert.ok(card.rootDocs >= 1, 'top-level README is counted as a root document');
+
+    const research = await api(
+      `/docs?repo=${encodeURIComponent(card.name)}&folder=research&pageSize=100`,
+    );
+    assert.equal(research.response.status, 200);
+    assert.ok(research.json.total >= 3, 'folder filter returns direct docs in research/');
+    assert.ok(
+      research.json.items.every(
+        (doc) => doc.id.startsWith(`${card.name}/research/`) && doc.path.startsWith('research/'),
+      ),
+      'folder query is an exact direct-folder filter',
+    );
+
+    const rootDocs = await api(`/docs?repo=${encodeURIComponent(card.name)}&folder=&pageSize=100`);
+    assert.equal(rootDocs.response.status, 200);
+    assert.ok(rootDocs.json.total >= 1, 'empty folder selects root docs');
+    assert.ok(
+      rootDocs.json.items.every((doc) => doc.path === 'README.md'),
+      'root folder lists only root-level docs',
+    );
+    // folder without repo must be rejected by validation.
+    const invalid = await api('/docs?folder=research');
+    assert.equal(invalid.response.status, 400);
+  });
+
   let docs = [];
   let stats;
   await step('docs index & statistics', async () => {
@@ -245,6 +346,12 @@ try {
     assert.ok(stats.byCategory.literature > 0, 'literature category present');
     assert.ok(stats.byCategory.book > 0, 'book category present');
     assert.equal(stats.errors.length, 0, `index errors: ${JSON.stringify(stats.errors)}`);
+    assert.ok(
+      Array.isArray(stats.repos) && stats.repos.some((repo) => repo.name === repoCard.name),
+      'stats list imported repositories',
+    );
+    assert.equal('watching' in stats, false, 'stats no longer expose a local watcher');
+    assert.equal('roots' in stats, false, 'stats no longer expose local roots');
     const list = await api('/docs?pageSize=100');
     assert.equal(list.response.status, 200);
     docs = list.json.items;
@@ -255,6 +362,7 @@ try {
   await step('doc detail, TOC and sanitized HTML', async () => {
     const target = docs.find((d) => d.path.endsWith('凸优化笔记.md')) ?? docs[0];
     assert.ok(target, 'at least one document');
+    docRootName = target.id.split('/')[0];
     const { response, json } = await api(`/docs/${encodeDocId(target.id)}`);
     assert.equal(response.status, 200);
     assert.equal(json.id, target.id);
@@ -275,16 +383,19 @@ try {
     summary.push(`toc=${json.toc.length} links=${links.length}`);
   });
 
-  await step('local assets with traversal protection', async () => {
-    const asset = await fetch(`${controlUrl}/api/v1/assets/sample/assets/research-loop.svg`);
+  await step('repository assets with traversal protection', async () => {
+    const docRoot = docRootName;
+    const asset = await fetch(
+      `${controlUrl}/api/v1/assets/${encodeURIComponent(docRoot)}/assets/research-loop.svg`,
+    );
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('content-type') ?? '', /image\/svg\+xml/);
     assert.match(asset.headers.get('x-content-type-options') ?? '', /nosniff/);
     assert.match(asset.headers.get('content-security-policy') ?? '', /sandbox/);
     for (const attack of [
-      '/api/v1/assets/sample/..%2F..%2F..%2Fpackage.json',
-      '/api/v1/assets/sample/%2e%2e/%2e%2e/etc/passwd',
-      '/api/v1/docs/sample/..%2F..%2Fpackage.json',
+      `/api/v1/assets/${encodeURIComponent(docRoot)}/..%2F..%2F..%2Fpackage.json`,
+      `/api/v1/assets/${encodeURIComponent(docRoot)}/%2e%2e/%2e%2e/etc/passwd`,
+      `/api/v1/docs/${encodeURIComponent(docRoot)}/..%2F..%2Fpackage.json`,
     ]) {
       const response = await fetch(`${controlUrl}${attack}`);
       assert.ok([400, 404].includes(response.status), `${attack} -> ${response.status}`);
@@ -306,6 +417,15 @@ try {
     assert.equal(short.json.mode, 'like');
     assert.ok(short.json.total > 0, '2-char LIKE fallback should match');
     assert.ok(short.json.items.some((item) => item.snippet.includes('<mark>')));
+    const inRepo = await api(
+      `/search?q=${encodeURIComponent('梯度下降')}&repo=${encodeURIComponent(repoCard.name)}`,
+    );
+    assert.equal(inRepo.response.status, 200);
+    assert.ok(inRepo.json.total > 0, 'repo-scoped search should match');
+    assert.ok(
+      inRepo.json.items.every((item) => item.id.startsWith(`${repoCard.name}/`)),
+      'repo filter restricts search results',
+    );
     for (const q of [
       'Transformer',
       'OR',
@@ -502,6 +622,13 @@ try {
   for (const id of createdRoutes.splice(0)) {
     try {
       await deleteRoute(id);
+    } catch {
+      // best-effort cleanup
+    }
+  }
+  if (createdRepoName) {
+    try {
+      await api(`/docs/repos/${encodeURIComponent(createdRepoName)}`, { method: 'DELETE' });
     } catch {
       // best-effort cleanup
     }

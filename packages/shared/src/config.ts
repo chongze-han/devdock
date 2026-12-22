@@ -6,8 +6,6 @@ import {
   DEFAULT_PORTS,
 } from './constants.js';
 
-const rootNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
 const portSchema = z.number().int().min(1).max(65535);
 
 export const configTlsSchema = z
@@ -17,22 +15,8 @@ export const configTlsSchema = z
   })
   .strict();
 
-export const configDocsRootSchema = z
-  .object({
-    name: z
-      .string()
-      .trim()
-      .min(1)
-      .max(40)
-      .regex(rootNamePattern, '文档根名称只能包含字母、数字、点、下划线和连字符'),
-    path: z.string().trim().min(1).max(4096),
-  })
-  .strict();
-
 export const configDocsSchema = z
   .object({
-    roots: z.array(configDocsRootSchema).min(1).max(32),
-    watch: z.boolean().default(true),
     ignore: z
       .array(z.string().trim().min(1).max(100))
       .max(100)
@@ -44,21 +28,7 @@ export const configDocsSchema = z
       .max(50 * 1024 * 1024)
       .default(2 * 1024 * 1024),
   })
-  .strict()
-  .superRefine((docs, ctx) => {
-    const seen = new Set<string>();
-    for (const [index, root] of docs.roots.entries()) {
-      const key = root.name.toLowerCase();
-      if (seen.has(key)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['roots', index, 'name'],
-          message: `文档根名称重复: ${root.name}`,
-        });
-      }
-      seen.add(key);
-    }
-  });
+  .strict();
 
 export const configServerSchema = z
   .object({
@@ -121,7 +91,10 @@ export const devdockConfigSchema = z
   .object({
     version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION),
     dataDir: z.string().trim().min(1).max(4096),
-    docs: configDocsSchema,
+    docs: configDocsSchema.default({
+      ignore: [...DEFAULT_IGNORED_DIRS],
+      maxFileBytes: 2 * 1024 * 1024,
+    }),
     server: configServerSchema.default({
       host: '127.0.0.1',
       port: DEFAULT_PORTS.control,
@@ -140,4 +113,3 @@ export const devdockConfigSchema = z
 
 export type DevdockConfig = z.output<typeof devdockConfigSchema>;
 export type DevdockConfigInput = z.input<typeof devdockConfigSchema>;
-export type DocsRootConfig = z.infer<typeof configDocsRootSchema>;

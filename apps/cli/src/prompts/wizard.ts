@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import {
   CONFIG_VERSION,
   DEFAULT_PORTS,
@@ -12,10 +11,11 @@ import { homeDirFromEnv } from '../lib/home.js';
 export { homeDirFromEnv };
 
 /**
- * Pure init-wizard logic (v0.3.0, no Docker/Gitea):
- * answers -> config, port suggestions, root-name slugging and default
- * answers. No prompt library or I/O is imported here so every function is
- * unit-testable.
+ * Pure init-wizard logic (v0.4.0 docs-repository model):
+ * answers -> config, port suggestions and default answers. There is no local
+ * docs-root / watch configuration anymore: document sources are GitHub/Gitea
+ * repositories registered through the control API. No prompt library or I/O is
+ * imported here so every function is unit-testable.
  */
 
 export const PORT_KEYS = ['control', 'gateway'] as const;
@@ -27,11 +27,6 @@ export const PORT_LABELS: Readonly<Record<PortKey, string>> = {
   gateway: '网关',
 };
 
-export interface DocsRootAnswer {
-  name: string;
-  path: string;
-}
-
 export interface ServerAnswers {
   host: string;
   port: number;
@@ -40,52 +35,21 @@ export interface ServerAnswers {
 }
 
 /**
- * Answers collected by the init wizard. v0.3.0 has no Docker/Gitea/runner
- * deployment: only the data dir, docs roots, two listen ports and whether to
- * start the server after writing the config.
+ * Answers collected by the init wizard (v0.4.0): only the data dir, the two
+ * listen ports and whether to start the server after writing the config.
  */
 export interface WizardAnswers {
   cwd: string;
   homeDir: string;
   dataDir: string;
-  docsRoots: DocsRootAnswer[];
-  docsWatch: boolean;
   server: ServerAnswers;
   start: boolean;
   existingConfig: boolean;
 }
 
 /* ------------------------------------------------------------------ */
-/* Names / validation                                                  */
+/* Validation                                                          */
 /* ------------------------------------------------------------------ */
-
-const ROOT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-export function slugifyRootName(input: string): string {
-  const normalized = input.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  const slug = normalized
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^[^a-z0-9]+/, '')
-    .replace(/[-._]+$/g, '')
-    .replace(/-{2,}/g, '-')
-    .slice(0, 40);
-  return slug.length > 0 ? slug : 'docs';
-}
-
-export function validateRootName(value: string): string | undefined {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return '文档根名称不能为空';
-  }
-  if (trimmed.length > 40) {
-    return '文档根名称最长 40 个字符';
-  }
-  if (!ROOT_NAME_PATTERN.test(trimmed)) {
-    return '文档根名称只能包含字母、数字、点、下划线和连字符，且必须以字母或数字开头';
-  }
-  return undefined;
-}
 
 export function validatePortNumber(value: number | string): string | undefined {
   const text = typeof value === 'number' ? String(value) : value.trim();
@@ -158,22 +122,11 @@ export function serverEnvOverrides(env: NodeJS.ProcessEnv = process.env): Server
 /* Defaults                                                            */
 /* ------------------------------------------------------------------ */
 
-export function defaultDocsRoot(
-  cwd: string,
-  exists: (path: string) => boolean = existsSync,
-): DocsRootAnswer {
-  const sampleDir = join(cwd, 'docs', 'sample');
-  const docsDir = join(cwd, 'docs');
-  const chosen = exists(sampleDir) ? sampleDir : docsDir;
-  return { name: slugifyRootName(basename(chosen)), path: chosen };
-}
-
 export interface CreateDefaultAnswersOptions {
   cwd: string;
   homeDir?: string;
   env?: NodeJS.ProcessEnv;
   existing?: DevdockConfig | null;
-  exists?: (path: string) => boolean;
 }
 
 /** `--yes` answers (and interactive defaults), optionally seeded from an existing config. */
@@ -181,7 +134,6 @@ export function createDefaultAnswers(options: CreateDefaultAnswersOptions): Wiza
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? homeDirFromEnv(env);
   const existing = options.existing ?? null;
-  const exists = options.exists ?? existsSync;
   const envServer = serverEnvOverrides(env);
 
   const envDataDir = env.DEVDOCK_DATA_DIR?.trim();
@@ -192,17 +144,10 @@ export function createDefaultAnswers(options: CreateDefaultAnswersOptions): Wiza
         ? existing.dataDir
         : join(homeDir, '.devdock');
 
-  const docsRoots: DocsRootAnswer[] =
-    existing !== null
-      ? existing.docs.roots.map((root) => ({ name: root.name, path: root.path }))
-      : [defaultDocsRoot(options.cwd, exists)];
-
   return {
     cwd: options.cwd,
     homeDir,
     dataDir,
-    docsRoots,
-    docsWatch: existing?.docs.watch ?? true,
     server: {
       host: envServer.host ?? existing?.server.host ?? '127.0.0.1',
       port: envServer.port ?? existing?.server.port ?? DEFAULT_PORTS.control,
@@ -220,11 +165,15 @@ export function createDefaultAnswers(options: CreateDefaultAnswersOptions): Wiza
 
 export interface BuildConfigOptions {
   homeDir?: string;
-  /** Existing config whose advanced fields (tls, apiToken, gateway limits, ignore...) are preserved. */
+  /** Existing config whose advanced fields (tls, apiToken, gateway limits, docs ignore...) are preserved. */
   base?: DevdockConfig | null;
 }
 
-/** Build a validated DevdockConfig from wizard answers. Throws on invalid input. */
+/**
+ * Build a validated DevdockConfig from wizard answers. `docs` only carries
+ * `ignore` / `maxFileBytes` (preserved from the base config, defaults
+ * otherwise); `docs.roots` / `docs.watch` are never written.
+ */
 export function buildConfigFromAnswers(
   answers: WizardAnswers,
   options: BuildConfigOptions = {},
@@ -232,19 +181,13 @@ export function buildConfigFromAnswers(
   const homeDir = options.homeDir ?? answers.homeDir;
   const base = options.base ?? null;
   const dataDir = resolveUserPath(answers.dataDir, answers.cwd, homeDir);
-  const roots = answers.docsRoots.map((root) => ({
-    name: root.name.trim(),
-    path: resolveUserPath(root.path, answers.cwd, homeDir),
-  }));
 
   const input: DevdockConfigInput = {
     version: CONFIG_VERSION,
     dataDir,
-    docs: {
-      roots,
-      watch: answers.docsWatch,
-      ...(base !== null ? { ignore: base.docs.ignore, maxFileBytes: base.docs.maxFileBytes } : {}),
-    },
+    ...(base !== null
+      ? { docs: { ignore: base.docs.ignore, maxFileBytes: base.docs.maxFileBytes } }
+      : {}),
     server: {
       host: answers.server.host.trim(),
       port: answers.server.port,
@@ -401,7 +344,7 @@ export function portsFromAnswers(answers: Pick<WizardAnswers, 'server'>): PortMa
   };
 }
 
-/** v0.3.0 only has the control and gateway ports. */
+/** v0.4.0 only has the control and gateway ports. */
 export function activePortKeys(): PortKey[] {
   return [...PORT_KEYS];
 }

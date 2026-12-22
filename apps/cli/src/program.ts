@@ -12,7 +12,13 @@ import type {
 } from './commands/routes.js';
 import type { IndexOptions } from './commands/index.js';
 import type { DoctorOptions } from './commands/doctor.js';
-import type { DocsAddOptions, DocsListOptions, DocsSyncOptions } from './commands/docs.js';
+import type {
+  DocsAddOptions,
+  DocsDiscoverOptions,
+  DocsListOptions,
+  DocsRemoveOptions,
+  DocsSyncOptions,
+} from './commands/docs.js';
 
 // Read from apps/cli/package.json (bundled by tsup) so `--version` stays in
 // sync with the release version without loading zod/shared at startup.
@@ -47,7 +53,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .name('devdock')
     .description(
-      'devdock — 本地开发坞：Markdown 文档库、中文全文搜索、通用热更新反向代理与 GitHub / Gitea 文档导入',
+      'devdock — 本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索与通用热更新反向代理',
     )
     .usage('<command> [options]')
     .version(CLI_VERSION, '-V, --version', '显示版本号')
@@ -78,9 +84,9 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - 非 TTY 环境（CI / 管道）必须加 --yes，否则以退出码 2 报错。',
-        '  - 仅检查 Node.js（>= 20）；git 可用性只做提示（仅 `devdock docs add/sync` 需要 git），不会阻止初始化。',
-        '  - 交互向导：数据目录 → 文档目录/根名 → 控制台与网关端口（冲突时建议空闲端口，已运行的本项目服务则沿用）→ 是否启动服务（默认是）。',
-        '  - 不写任何 Docker / Gitea / runner / 管理员 / token 配置；v0.2 旧配置中的 gitea/runner 段会被忽略并在保存后消失（其余配置与数据保留）。',
+        '  - 仅检查 Node.js（>= 20）；git 可用性只做提示（服务端 `docs add/sync` 需要 git），不会阻止初始化。',
+        '  - 交互向导：数据目录 → 控制台与网关端口（冲突时建议空闲端口，已运行的本项目服务则沿用）→ 是否启动服务（默认是）；**不再询问/创建本地文档目录**，文档来源仅支持 GitHub/Gitea 仓库。',
+        '  - 不写任何 Docker / Gitea / runner / 管理员 / token 配置，也不写 docs.roots / docs.watch；v0.2 的 gitea/runner 与 v0.3 的 docs.roots/docs.watch 会被忽略并在保存后消失（其余配置与数据保留）。',
         '  - 启动时若 apps/web/dist 缺失会自动尝试 `pnpm --filter @devdock/web build`（DEVDOCK_SKIP_WEB_BUILD=1 可跳过）；daemon 默认最多等待健康检查 120 秒（DEVDOCK_SERVE_TIMEOUT_MS 可调）。',
         '  - 可用 DEVDOCK_DATA_DIR 预设数据目录；DEVDOCK_PORT / DEVDOCK_GATEWAY_PORT / DEVDOCK_HOST / DEVDOCK_GATEWAY_HOST 预设监听；DEVDOCK_CONFIG 指定配置路径。',
         '示例：',
@@ -254,25 +260,24 @@ export function buildProgram(runtime: CliRuntime): Command {
   const docs = program
     .command('docs')
     .description(
-      '从 GitHub / Gitea 仓库导入 docs 文件夹（git sparse-checkout）并同步、列出文档根：add / sync / list',
+      '管理 GitHub / Gitea 文档仓库：discover / add / list / sync / remove（纯控制 API 客户端；需先启动 serve）',
     )
     .addHelpText(
       'after',
       [
         '',
         '说明：',
-        '  - `docs add <url>` 用系统 git 浅克隆 + sparse-checkout 只检出仓库内的 docs 子目录到 <dataDir>/repos/<rootName>，把 {name, path} 加入 config.docs.roots（保留其他字段、0600）并索引。',
-        '  - `docs sync [name]` 按 <dataDir>/repos/<rootName>.source.json 的来源元数据更新仓库（固定 ref 用 fetch + reset，默认分支跟随远端 HEAD）并重索引；省略 name 同步所有导入根（手动根跳过），指定手动根会报错说明。',
-        '  - `docs list` 显示已配置根与导入来源（只读配置与来源元数据，不需要控制服务运行）。',
-        '  - 仅接受 http/https 链接；拒绝 URL 内用户名/密码与查询串/片段；私有仓库请用 git credential helper 或 git url.<ssh>.insteadOf 改写为 SSH，不要把 token 写进 URL。',
-        '  - 需要系统 git（建议 ≥ 2.25）；网络与 git 失败会映射为中文提示并非 0 退出；不自动定期同步；Web UI 暂未提供导入按钮。',
+        '  - v0.4.0 起文档来源仅支持 GitHub / Gitea 仓库：由服务端克隆/检出所选文件夹到 <dataDir>/repos/<name>、登记 doc_repos 并索引；CLI 不再本地克隆、不写配置、不直接读写数据库。',
+        '  - 所有 docs 子命令都通过控制 API：需先 `devdock serve --daemon`（或前台 `devdock serve`）；服务未运行时清晰报错并返回 1。',
+        '  - 省略 --path <folder> 时服务端自动发现/选择 docs 文件夹；多候选/0 候选时返回 REPO_FOLDER_REQUIRED 并列出候选，请用 `devdock docs discover <url>` 查看后用 --path 指定。',
+        '  - 常见错误码：REPO_FOLDER_REQUIRED（需 --path）、REPO_FOLDER_NOT_FOUND、REPO_ALREADY_EXISTS、REPO_NOT_FOUND、REPO_CLONE_FAILED/REPO_SYNC_FAILED、GIT_NOT_FOUND/GIT_TIMEOUT；中文消息来自服务端。',
         '示例：',
+        '  $ devdock docs discover https://github.com/owner/repo',
         '  $ devdock docs add https://github.com/owner/repo',
-        '  $ devdock docs add https://github.com/owner/repo/tree/main/docs/guide --name guide --no-index',
-        '  $ devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs',
+        '  $ devdock docs add https://github.com/owner/repo --path docs --title "团队手册"',
+        '  $ devdock docs list',
         '  $ devdock docs sync',
-        '  $ devdock docs sync guide --json',
-        '  $ devdock docs list --json',
+        '  $ devdock docs remove handbook',
       ].join('\n'),
     );
   docs.action(function docsRootAction(this: Command): void {
@@ -280,39 +285,56 @@ export function buildProgram(runtime: CliRuntime): Command {
   });
 
   docs
-    .command('add <url>')
+    .command('discover <url>')
     .description(
-      '从 GitHub / Gitea 链接导入仓库内的 docs 文件夹（sparse checkout → docs.roots → 索引）',
-    )
-    .option(
-      '--name <name>',
-      '文档根名称（默认由仓库名 slug 化；与现有根冲突自动加 -2/-3；[A-Za-z0-9][A-Za-z0-9._-]*，≤40，不能重复）',
-    )
-    .option(
-      '--path <subdir>',
-      '仓库内的文档子目录（默认 docs；覆盖链接中的子目录；POSIX 相对路径，禁止 .. / 绝对路径 / 反斜杠）',
+      '发现 GitHub / Gitea 仓库中可作为文档来源的候选文件夹（path/title/markdownCount/recommended）',
     )
     .option('--ref <ref>', '固定分支或 tag（默认使用远端默认分支；覆盖链接中的 ref）')
-    .option('--no-index', '只导入并写入配置，不立即索引（稍后用 devdock index 或 docs sync）')
-    .option('--json', '以 JSON 输出 { root, metadata, dataDir, repoDir, metadataPath, index, ... }')
+    .option('--json', '以 JSON 输出 DocRepoDiscoverResponse（stdout 仅 JSON）')
     .addHelpText(
       'after',
       [
         '',
-        '支持的链接：',
-        '  - GitHub：https://github.com/<owner>/<repo>[.git]',
-        '            https://github.com/<owner>/<repo>/tree/<ref>[/<subdir>]',
-        '  - Gitea ：http(s)://<host>[/<部署前缀>]/<owner>/<repo>[.git]',
-        '            http(s)://<host>[/<部署前缀>]/<owner>/<repo>/src/branch/<ref>[/<subdir>]',
-        '            http(s)://<host>[/<部署前缀>]/<owner>/<repo>/src/tag/<ref>[/<subdir>]',
-        '  - 默认 ref=远端默认分支，默认 subdir=docs；tree/src 链接给出的 ref/子目录会被采用，--path / --ref 可覆盖。',
-        '  - 例如自建 Gitea：https://gitea.example.com/team/handbook 或 http://localhost:8080/gitea/team/handbook（clone URL 保留部署前缀）。',
         '说明：',
-        '  - 仅支持 http/https；拒绝 URL 中的用户名/密码、查询串与片段；不会把凭据/查询串写入日志或来源元数据。',
-        '  - 私有仓库：配置 git credential helper，或在 git 配置中用 url.<ssh>.insteadOf 把 https 地址改写为 SSH（不要把 token 放进 URL）。',
-        '  - 目标目录已存在/根名重复/仓库内不存在该子目录/克隆失败时返回非 0，并清理残留的半成品目录，不修改配置。',
-        '  - 不会检出仓库其他目录（如 src/）；示例：devdock docs add https://github.com/owner/repo --path docs --no-index',
-        '  - 若控制服务正在运行且启动时未加载新根，本次用本地 DocIndexer 写入 DB；请重启 serve 以监听新根（命令会提示）。',
+        '  - POST /api/v1/docs/repos/discover，请求体 {url, ref?}；由服务端探测仓库中的 docs 候选目录（不写入数据库、不改动配置）。',
+        '  - 输出候选表格：文件夹 path、标题、Markdown 数、是否推荐；推荐项可直接用于 `devdock docs add <url> --path <path>`。',
+        '  - 仅接受 GitHub / Gitea 仓库链接（http/https，不含账号密码/查询串/片段）；私有仓库的凭据由服务端 git 配置处理。',
+        '示例：',
+        '  $ devdock docs discover https://github.com/owner/repo',
+        '  $ devdock docs discover https://github.com/owner/repo --ref main --json',
+      ].join('\n'),
+    )
+    .action(async (url: string, options: DocsDiscoverOptions, command: Command) => {
+      await invoke(command, async (ctx) => {
+        const { runDocsDiscover } = await import('./commands/docs.js');
+        return runDocsDiscover(ctx, url, options);
+      });
+    });
+
+  docs
+    .command('add <url>')
+    .description('添加 GitHub / Gitea 文档仓库：服务端克隆所选文件夹、登记 doc_repos 并索引')
+    .option(
+      '--path <folder>',
+      '仓库内的文件夹（映射 API folder；省略时由服务端自动发现/选择；多候选会报错并列出候选）',
+    )
+    .option('--ref <ref>', '固定分支或 tag（默认使用远端默认分支；覆盖链接中的 ref）')
+    .option('--title <title>', '展示标题（可选，≤80 字符；默认由服务端生成）')
+    .option('--json', '以 JSON 输出新添加的 DocRepoView（stdout 仅 JSON）')
+    .addHelpText(
+      'after',
+      [
+        '',
+        '说明：',
+        '  - POST /api/v1/docs/repos，请求体 {url, folder?, ref?, title?}（folder 来自 --path）；成功后返回 DocRepoView（name/title/provider/owner/repo/folder/ref/counts/folders/lastSyncedAt/syncError...）。',
+        '  - 省略 --path 时：服务端自动发现候选；若只有唯一候选或根 docs 优先则自动选择；多候选/0 候选返回 400 REPO_FOLDER_REQUIRED（details.candidates），本命令会列出候选并提示 `devdock docs add <url> --path <folder>`。',
+        '  - 同一 (cloneUrl, folder, ref) 已存在返回 409 REPO_ALREADY_EXISTS；可用 `devdock docs sync <name>` 同步或 `devdock docs remove <name>` 后重新添加。',
+        '  - 克隆/检出/索引由服务端执行，可能较慢（CLI 等待至多约 5 分钟；超时后可用 `devdock docs list` 查看是否已登记）。',
+        '  - 需要服务端环境有 git（建议 ≥ 2.25）；私有仓库用服务端 git 的 credential helper / insteadOf 配置。',
+        '示例：',
+        '  $ devdock docs add https://github.com/owner/repo',
+        '  $ devdock docs add https://github.com/owner/repo --path docs --title "团队手册"',
+        '  $ devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs --json',
       ].join('\n'),
     )
     .action(async (url: string, options: DocsAddOptions, command: Command) => {
@@ -323,20 +345,48 @@ export function buildProgram(runtime: CliRuntime): Command {
     });
 
   docs
-    .command('sync [name]')
+    .command('list')
     .description(
-      '同步导入的文档根：按来源元数据更新仓库并重索引（省略 name 同步全部导入根；手动根跳过）',
+      '列出已添加的 GitHub / Gitea 文档仓库（名称/标题/来源/文件夹/ref/文档数/文件夹数/最近同步/同步错误）',
     )
-    .option('--json', '以 JSON 输出 { synced, skipped, index, indexSource, serverStale }')
+    .option('--json', '以 JSON 输出 DocRepoListResponse {items}（stdout 仅 JSON）')
     .addHelpText(
       'after',
       [
         '',
         '说明：',
-        '  - 只同步通过 `docs add` 导入、在 <dataDir>/repos/<rootName>.source.json 有来源元数据的根；手动配置的根在省略 name 时跳过并提示，指定 name 时报错说明。',
-        '  - 固定 ref（tree 链接或 --ref）：git fetch --depth 1 origin <ref> + git reset --hard FETCH_HEAD；默认分支：git fetch --depth 1 origin HEAD + git reset --hard FETCH_HEAD。',
-        '  - 同步后验证 <repoDir>/<subdir> 仍存在且为目录，然后 API 优先/本地回退重索引；失败返回非 0（不会丢配置或半成品）。',
-        '  - 不会自动定期同步；需要最新内容时手动执行本命令；Web UI 暂未提供导入/同步按钮。',
+        '  - GET /api/v1/docs/repos（需控制 API 在线）；不直接读取数据库/配置文件。',
+        '  - 表格列：名称、标题、来源（provider · owner/repo）、文件夹 folder、Ref、文档数、文件夹数、最近同步、同步错误。',
+        '  - --json 直接返回 {items: DocRepoView[]}，可直接用于脚本（含 folders 树、counts、lastCommit、lastSyncedAt、syncError、sourceUrl 等完整字段）。',
+        '示例：',
+        '  $ devdock docs list',
+        '  $ devdock docs list --json',
+      ].join('\n'),
+    )
+    .action(async (options: DocsListOptions, command: Command) => {
+      await invoke(command, async (ctx) => {
+        const { runDocsList } = await import('./commands/docs.js');
+        return runDocsList(ctx, options);
+      });
+    });
+
+  docs
+    .command('sync [name]')
+    .description('同步文档仓库：指定 name 同步单个；省略 name 逐个同步全部仓库（部分失败返回非 0）')
+    .option(
+      '--json',
+      '以 JSON 输出汇总 {synced:[{name,repo,reindex}], failed:[{name,error}], indexSource:"api"}（stdout 仅 JSON）',
+    )
+    .addHelpText(
+      'after',
+      [
+        '',
+        '说明：',
+        '  - 指定 name：POST /api/v1/docs/repos/:name/sync → {repo, reindex}；成功输出同步卡片 + 索引用量（indexed/unchanged/removed/errors/total/durationMs）。',
+        '  - 省略 name：GET /api/v1/docs/repos 后逐个 POST .../:name/sync（串行）；汇总成功/失败，**只要有一个失败退出码即为 1**（部分成功仍会打印/输出各仓库结果）。',
+        '  - 失败判定：HTTP 非 2xx（错误 envelope 的 message/code/hint 汇总到 failed[].error）或响应 repo.syncError 非空；服务端失败时不会返回 200。',
+        '  - --json 对单仓与全量统一输出：{synced:[{name,repo,reindex}], failed:[{name,error}], indexSource:"api"}；失败时仍输出该 JSON 并 rc=1。',
+        '  - 仓库同步由服务端 fetch+reset 并重索引；本地修改会被远端覆盖；无自动定期同步。',
         '示例：',
         '  $ devdock docs sync',
         '  $ devdock docs sync handbook',
@@ -351,26 +401,26 @@ export function buildProgram(runtime: CliRuntime): Command {
     });
 
   docs
-    .command('list')
-    .description('列出已配置的文档根与导入来源信息（只读配置/来源元数据，不需要服务运行）')
-    .option('--json', '以 JSON 输出 { configPath, dataDir, reposDir, items }')
+    .command('remove <name>')
+    .description('移除文档仓库：删除其文档索引/错误记录/本地检出目录并删除 doc_repos 记录')
+    .option('--json', '以 JSON 输出删除结果 {name, deleted:true, removedDocs}（stdout 仅 JSON）')
     .addHelpText(
       'after',
       [
         '',
         '说明：',
-        '  - 显示每个根的 kind（imported/manual）、本地路径、来源 URL、cloneUrl、ref、子目录、来源元数据与目录状态。',
-        '  - 来源元数据约定：<dataDir>/repos/<rootName>.source.json（非敏感信息：来源 URL、ref、subdir、cloneUrl 等）。',
-        '  - 不连接控制服务、不打开 SQLite；服务未运行时同样可用。',
+        '  - DELETE /api/v1/docs/repos/:name → {name, deleted:true, removedDocs}；会删除该仓库的文档、索引错误、检出目录（<dataDir>/repos/<name>）与 doc_repos 记录；不改配置文件。',
+        '  - 删除不可恢复（如仍需该仓库请重新 `devdock docs add <url>` 并等待克隆/索引）；仓库不存在时 404 REPO_NOT_FOUND + 提示 `devdock docs list`。',
+        '  - 直接执行删除（与 `devdock routes remove` 一致，不做交互确认）；脚本中请先用 `docs list --json` 确认 name。',
         '示例：',
-        '  $ devdock docs list',
-        '  $ devdock docs list --json',
+        '  $ devdock docs remove handbook',
+        '  $ devdock docs remove handbook --json',
       ].join('\n'),
     )
-    .action(async (options: DocsListOptions, command: Command) => {
+    .action(async (name: string, options: DocsRemoveOptions, command: Command) => {
       await invoke(command, async (ctx) => {
-        const { runDocsList } = await import('./commands/docs.js');
-        return runDocsList(ctx, options);
+        const { runDocsRemove } = await import('./commands/docs.js');
+        return runDocsRemove(ctx, name, options);
       });
     });
 
@@ -378,11 +428,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('index')
     .description(
-      '重建文档索引（API 优先；服务未运行时本地 DocIndexer 回退；--watch 本地监听文档目录）',
-    )
-    .option(
-      '--watch',
-      '本地监听文档目录：先全量索引，然后持续监听直到 Ctrl+C（始终本地 DocIndexer）',
+      '重建全部文档仓库索引（API 优先：POST /api/v1/docs/reindex；服务未运行时本地 DocIndexer 按 DB doc_repos 回退）',
     )
     .option('--json', '以 JSON 输出索引结果（stdout 仅 JSON）')
     .addHelpText(
@@ -390,14 +436,13 @@ export function buildProgram(runtime: CliRuntime): Command {
       [
         '',
         '说明：',
-        '  - 默认：控制 API 可达时调用 POST /api/v1/docs/reindex；不可达时打开 <dataDir>/devdock.db 并用本地 DocIndexer 增量索引。',
+        '  - 默认：控制 API 可达时调用 POST /api/v1/docs/reindex；不可达时打开 <dataDir>/devdock.db 并用本地 DocIndexer 增量索引（新 indexer 只读取 DB 中的 doc_repos 仓库，不再有本地文档目录/监听）。',
         '  - API 可达性使用约 0.9 秒的快速预检（WSL 上未监听的回环端口可能被丢包，不会等待长超时）。',
-        '  - --watch：始终本地启动 DocIndexer.startWatching()；Ctrl+C/SIGTERM 时优雅停止并返回 0。',
+        '  - v0.4.0 起不再提供本地文件监听（watch）；仓库内容更新请用 `devdock docs sync [name]`，服务端自动增量索引由 `devdock serve` 负责。',
         '  - 输出字段：indexed（已索引）/ unchanged（未变化）/ removed（已移除）/ errors（错误列表）/ total / durationMs。',
         '  - 单个文件解析失败不会中断整体索引；错误会列出，退出码仍为 0。',
         '示例：',
         '  $ devdock index',
-        '  $ devdock index --watch',
         '  $ devdock index --json',
       ].join('\n'),
     )

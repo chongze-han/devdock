@@ -5,14 +5,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { stringify as stringifyYaml } from 'yaml';
 import { loadConfig } from '@devdock/core/config';
 import { ConfigError } from '@devdock/core/errors';
-import { devdockConfigSchema } from '@devdock/shared';
+import { DEFAULT_IGNORED_DIRS, devdockConfigSchema } from '@devdock/shared';
 import {
   PORT_KEYS,
   activePortKeys,
   applyPorts,
   buildConfigFromAnswers,
   createDefaultAnswers,
-  defaultDocsRoot,
   deriveEndpoints,
   formatHostForUrl,
   buildHttpUrl,
@@ -20,10 +19,8 @@ import {
   publicHost,
   resolveUserPath,
   serverEnvOverrides,
-  slugifyRootName,
   suggestPorts,
   validatePortNumber,
-  validateRootName,
   type PortMap,
   type WizardAnswers,
 } from '../src/prompts/wizard.js';
@@ -48,20 +45,8 @@ function defaultAnswers(dir: string): WizardAnswers {
   return createDefaultAnswers({ cwd: dir, homeDir: join(dir, 'home'), env: {} });
 }
 
-describe('default answers (v0.3.0: no Docker / Gitea / runner)', () => {
-  it('picks docs/sample when it exists, otherwise docs', () => {
-    const dir = newDir();
-    mkdirSync(join(dir, 'docs', 'sample'), { recursive: true });
-    const withSample = defaultAnswers(dir);
-    expect(withSample.docsRoots).toEqual([{ name: 'sample', path: join(dir, 'docs', 'sample') }]);
-
-    const dir2 = newDir();
-    mkdirSync(join(dir2, 'docs'), { recursive: true });
-    expect(defaultDocsRoot(dir2)).toEqual({ name: 'docs', path: join(dir2, 'docs') });
-    expect(defaultAnswers(dir2).docsRoots).toEqual([{ name: 'docs', path: join(dir2, 'docs') }]);
-  });
-
-  it('uses ~/.devdock, two ports and no deployment sections', () => {
+describe('default answers (v0.4.0: no docs roots/watch, no Docker)', () => {
+  it('uses ~/.devdock, two ports, start=true and only the minimal answer keys', () => {
     const dir = newDir();
     const answers = createDefaultAnswers({ cwd: dir, homeDir: join(dir, 'home'), env: {} });
     expect(answers.dataDir).toBe(join(dir, 'home', '.devdock'));
@@ -71,24 +56,15 @@ describe('default answers (v0.3.0: no Docker / Gitea / runner)', () => {
       gatewayHost: '127.0.0.1',
       gatewayPort: 8080,
     });
-    expect(answers.docsWatch).toBe(true);
     expect(answers.start).toBe(true);
     expect(answers.existingConfig).toBe(false);
     expect(Object.keys(answers).sort()).toEqual(
-      [
-        'cwd',
-        'dataDir',
-        'docsRoots',
-        'docsWatch',
-        'existingConfig',
-        'homeDir',
-        'server',
-        'start',
-      ].sort(),
+      ['cwd', 'dataDir', 'existingConfig', 'homeDir', 'server', 'start'].sort(),
     );
+    expect('docsRoots' in answers).toBe(false);
+    expect('docsWatch' in answers).toBe(false);
     expect('gitea' in answers).toBe(false);
     expect('runner' in answers).toBe(false);
-    expect('admin' in answers).toBe(false);
   });
 
   it('applies data-dir and server env overrides; ignores removed Gitea env vars', () => {
@@ -98,7 +74,6 @@ describe('default answers (v0.3.0: no Docker / Gitea / runner)', () => {
       DEVDOCK_HOST: '127.0.0.1',
       DEVDOCK_PORT: '13001',
       DEVDOCK_GATEWAY_PORT: '18080',
-      // removed in v0.3.0 — must be ignored (not throw, no gitea section)
       DEVDOCK_GITEA_WEB_PORT: '13000',
       DEVDOCK_GITEA_SSH_PORT: '12222',
       DEVDOCK_COMPOSE_PROJECT: 'devdock-e2e',
@@ -115,14 +90,11 @@ describe('default answers (v0.3.0: no Docker / Gitea / runner)', () => {
     );
   });
 
-  it('reuses existing config values (dataDir, ports, docs roots/watch)', () => {
+  it('reuses existing config values (dataDir, ports)', () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'notes'), { recursive: true });
     const existing = makeTestConfig({
       dir,
       dataDir: join(dir, 'existing-data'),
-      docs: [{ name: 'notes', path: join(dir, 'notes') }],
-      docsWatch: false,
       server: { port: 43001, gatewayPort: 48080 },
     });
     const answers = createDefaultAnswers({
@@ -134,46 +106,27 @@ describe('default answers (v0.3.0: no Docker / Gitea / runner)', () => {
     expect(answers.dataDir).toBe(join(dir, 'existing-data'));
     expect(answers.server.port).toBe(43001);
     expect(answers.server.gatewayPort).toBe(48080);
-    expect(answers.docsRoots).toEqual([{ name: 'notes', path: join(dir, 'notes') }]);
-    expect(answers.docsWatch).toBe(false);
     expect(answers.existingConfig).toBe(true);
   });
 });
 
-describe('names, ports and paths', () => {
-  it('slugs root names and validates names/ports', () => {
-    expect(slugifyRootName('sample')).toBe('sample');
-    expect(slugifyRootName('My Docs')).toBe('my-docs');
-    expect(slugifyRootName('笔记')).toBe('docs');
-    expect(slugifyRootName('...foo')).toBe('foo');
-    expect(slugifyRootName('A_B.c')).toBe('a_b.c');
-    expect(validateRootName('sample')).toBeUndefined();
-    expect(validateRootName('my-notes_1.2')).toBeUndefined();
-    expect(validateRootName('中文')).toBeDefined();
-    expect(validateRootName('-bad')).toBeDefined();
-    expect(validateRootName('a'.repeat(41))).toBeDefined();
+describe('ports and paths', () => {
+  it('validates ports and resolves user paths', () => {
     expect(validatePortNumber('3001')).toBeUndefined();
     expect(validatePortNumber('0')).toBeDefined();
     expect(validatePortNumber('65536')).toBeDefined();
     expect(validatePortNumber('abc')).toBeDefined();
-  });
-
-  it('resolves user paths with ~ and relative paths', () => {
     expect(resolveUserPath('~/data', '/work', '/home/u')).toBe('/home/u/data');
     expect(resolveUserPath('rel/dir', '/work', '/home/u')).toBe('/work/rel/dir');
     expect(resolveUserPath('/abs/dir', '/work', '/home/u')).toBe('/abs/dir');
-  });
-
-  it('has exactly the control and gateway port keys', () => {
     expect(PORT_KEYS).toEqual(['control', 'gateway']);
     expect(activePortKeys()).toEqual(['control', 'gateway']);
   });
 });
 
-describe('answers -> config', () => {
-  it('builds a valid config without gitea/runner/admin/token fields', () => {
+describe('answers -> config (v0.4.0 docs: ignore/maxFileBytes only)', () => {
+  it('builds a valid config with default docs settings and no roots/watch/gitea/runner', () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs', 'sample'), { recursive: true });
     const answers = defaultAnswers(dir);
     const config = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home') });
     expect(() => devdockConfigSchema.parse(config)).not.toThrow();
@@ -183,8 +136,14 @@ describe('answers -> config', () => {
     expect('gitea' in config).toBe(false);
     expect('runner' in config).toBe(false);
     expect(config.dataDir).toBe(join(dir, 'home', '.devdock'));
-    expect(config.docs.roots).toEqual([{ name: 'sample', path: join(dir, 'docs', 'sample') }]);
-    expect(config.docs.watch).toBe(true);
+    expect(config.docs).toEqual({
+      ignore: [...DEFAULT_IGNORED_DIRS],
+      maxFileBytes: 2 * 1024 * 1024,
+    });
+    expect(Object.keys(config.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect('roots' in config.docs).toBe(false);
+    expect('watch' in config.docs).toBe(false);
+    expect(JSON.stringify(config.docs)).not.toMatch(/roots|watch/);
     expect(config.server).toMatchObject({
       host: '127.0.0.1',
       port: 3001,
@@ -192,33 +151,21 @@ describe('answers -> config', () => {
       gatewayPort: 8080,
     });
     expect(config.server.apiToken).toBeUndefined();
-    expect(config.server.tls).toBeUndefined();
     expect(config.gateway).toEqual({ upstreamTimeoutMs: 30000, maxBodyBytes: 10 * 1024 * 1024 });
     expect(config.security).toEqual({ allowedUpstreamHosts: [] });
   });
 
-  it('respects docsWatch=false and custom docs roots', () => {
-    const dir = newDir();
-    const answers = defaultAnswers(dir);
-    answers.docsWatch = false;
-    answers.docsRoots = [{ name: 'notes', path: join(dir, 'notes') }];
-    const config = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home') });
-    expect(config.docs.watch).toBe(false);
-    expect(config.docs.roots).toEqual([{ name: 'notes', path: join(dir, 'notes') }]);
-  });
-
-  it('preserves advanced fields from the base config (apiToken, tls, gateway limits, security, ignore, cors)', () => {
+  it('preserves advanced fields from the base config (docs ignore/maxFileBytes, apiToken, tls, gateway, security, cors)', () => {
     const dir = newDir();
     const base = makeTestConfig({
       dir,
       apiToken: '0123456789abcdef0123456789abcdef',
       server: { port: 44001, gatewayPort: 44808 },
+      docs: { ignore: ['.git', 'custom-dir'], maxFileBytes: 4096 },
     });
     base.gateway.upstreamTimeoutMs = 12345;
     base.gateway.maxBodyBytes = 4096;
     base.security.allowedUpstreamHosts = ['internal.example'];
-    base.docs.maxFileBytes = 4096;
-    base.docs.ignore = ['.git', 'custom-dir'];
     base.server.corsOrigins = ['http://localhost:9999'];
     base.server.logLevel = 'debug';
     base.server.tls = { certFile: '/tmp/cert.pem', keyFile: '/tmp/key.pem' };
@@ -235,24 +182,18 @@ describe('answers -> config', () => {
     expect(config.security.allowedUpstreamHosts).toEqual(['internal.example']);
     expect(config.server.apiToken).toBe('0123456789abcdef0123456789abcdef');
     expect(config.server.tls).toEqual({ certFile: '/tmp/cert.pem', keyFile: '/tmp/key.pem' });
-    expect(config.docs.maxFileBytes).toBe(4096);
-    expect(config.docs.ignore).toEqual(['.git', 'custom-dir']);
+    expect(config.docs).toEqual({ ignore: ['.git', 'custom-dir'], maxFileBytes: 4096 });
+    expect(Object.keys(config.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect('roots' in config.docs).toBe(false);
+    expect('watch' in config.docs).toBe(false);
     expect(config.server.corsOrigins).toEqual(['http://localhost:9999']);
     expect(config.server.logLevel).toBe('debug');
     expect(config.server.port).toBe(45001);
     expect(config.server.gatewayPort).toBe(44808);
-    expect(config.docs.watch).toBe(true);
   });
 
-  it('rejects invalid answers (duplicate roots, non-loopback without token)', () => {
+  it('rejects non-loopback bindings without an apiToken and resolves ~ dataDir', () => {
     const dir = newDir();
-    const duplicate = defaultAnswers(dir);
-    duplicate.docsRoots = [
-      { name: 'docs', path: join(dir, 'a') },
-      { name: 'Docs', path: join(dir, 'b') },
-    ];
-    expect(() => buildConfigFromAnswers(duplicate, { homeDir: join(dir, 'home') })).toThrow();
-
     const exposed = defaultAnswers(dir);
     exposed.server.host = '0.0.0.0';
     expect(() => buildConfigFromAnswers(exposed, { homeDir: join(dir, 'home') })).toThrow(
@@ -266,16 +207,11 @@ describe('answers -> config', () => {
     expect(() =>
       buildConfigFromAnswers(withToken, { homeDir: join(dir, 'home'), base }),
     ).not.toThrow();
-  });
 
-  it('resolves relative docs paths and ~ dataDir against cwd/home', () => {
-    const dir = newDir();
-    const answers = defaultAnswers(dir);
-    answers.dataDir = '~/dock-data';
-    answers.docsRoots = [{ name: 'notes', path: './notes' }];
-    const config = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home') });
+    const tilde = defaultAnswers(dir);
+    tilde.dataDir = '~/dock-data';
+    const config = buildConfigFromAnswers(tilde, { homeDir: join(dir, 'home') });
     expect(config.dataDir).toBe(join(dir, 'home', 'dock-data'));
-    expect(config.docs.roots[0]?.path).toBe(join(dir, 'notes'));
   });
 });
 
@@ -315,7 +251,6 @@ describe('suggestPorts (control + gateway only)', () => {
     expect(plan.conflicts).toEqual([
       { key: 'control', label: '控制台 / API', from: 3001, to: 3002, reason: 'in-use' },
     ]);
-
     const gw = suggestPorts(base, [8080]);
     expect(gw.ports).toEqual({ control: 3001, gateway: 8081 });
     expect(gw.conflicts[0]).toMatchObject({
@@ -394,8 +329,6 @@ describe('resolvePortPlan (probe + reuse + refinement)', () => {
   it('shifts suggestions that are actually occupied', async () => {
     const dir = newDir();
     const answers = answersWithPorts(dir, { control: 43101, gateway: 43102 });
-    // 43103 is not a desired port so it is not in the probed busy set, but it is
-    // occupied in reality; the refinement step must shift the suggestion.
     const busy = new Set([43101, 43103, 43104]);
     const plan = await resolvePortPlan({
       answers,
@@ -403,7 +336,6 @@ describe('resolvePortPlan (probe + reuse + refinement)', () => {
       check: async (port) => !busy.has(port),
       running: async () => false,
     });
-    // gateway was free and stays 43102; control shifts 43103 → 43105
     expect(plan.ports).toEqual({ control: 43105, gateway: 43102 });
     expect(plan.conflicts.find((item) => item.key === 'control')).toMatchObject({
       from: 43101,
@@ -486,13 +418,16 @@ describe('resolvePortPlan (probe + reuse + refinement)', () => {
   });
 });
 
-describe('legacy v0.2 config migration (gitea/runner stripped by core loader)', () => {
+describe('legacy config migration (v0.2 gitea/runner + v0.3 docs.roots/watch stripped by core loader)', () => {
   function legacyObject(dir: string): Record<string, unknown> {
     return {
       version: 1,
       dataDir: join(dir, 'legacy-data'),
       docs: {
-        roots: [{ name: 'docs', path: join(dir, 'docs') }],
+        roots: [
+          { name: 'notes', path: join(dir, 'notes') },
+          { name: 'sample', path: join(dir, 'sample') },
+        ],
         watch: false,
         ignore: ['.git', 'custom-ignore'],
         maxFileBytes: 8192,
@@ -534,12 +469,17 @@ describe('legacy v0.2 config migration (gitea/runner stripped by core loader)', 
     };
   }
 
-  it('loads a legacy config without throwing, strips only gitea/runner, and keeps every other field', () => {
+  it('loads a v0.2+v0.3 legacy config: drops gitea/runner and docs.roots/watch, keeps ignore/maxFileBytes and other fields', () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
+    mkdirSync(join(dir, 'notes'), { recursive: true });
     const configPath = join(dir, 'legacy.yaml');
     writeFileSync(configPath, stringifyYaml(legacyObject(dir)));
-    expect(detectLegacyConfigKeys(configPath)).toEqual(['gitea', 'runner']);
+    expect(detectLegacyConfigKeys(configPath)).toEqual([
+      'gitea',
+      'runner',
+      'docs.roots',
+      'docs.watch',
+    ]);
 
     const loaded = loadConfig({ configPath });
     expect('gitea' in loaded).toBe(false);
@@ -548,9 +488,10 @@ describe('legacy v0.2 config migration (gitea/runner stripped by core loader)', 
       ['dataDir', 'docs', 'gateway', 'security', 'server', 'version'].sort(),
     );
     expect(loaded.dataDir).toBe(join(dir, 'legacy-data'));
-    expect(loaded.docs.watch).toBe(false);
-    expect(loaded.docs.ignore).toEqual(['.git', 'custom-ignore']);
-    expect(loaded.docs.maxFileBytes).toBe(8192);
+    expect(loaded.docs).toEqual({ ignore: ['.git', 'custom-ignore'], maxFileBytes: 8192 });
+    expect(Object.keys(loaded.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect('roots' in loaded.docs).toBe(false);
+    expect('watch' in loaded.docs).toBe(false);
     expect(loaded.server).toMatchObject({
       port: 43111,
       gatewayPort: 43112,
@@ -559,14 +500,14 @@ describe('legacy v0.2 config migration (gitea/runner stripped by core loader)', 
     });
     expect(loaded.gateway).toEqual({ upstreamTimeoutMs: 12345, maxBodyBytes: 4096 });
     expect(loaded.security.allowedUpstreamHosts).toEqual(['internal.example']);
-    // secrets from removed deployment sections never survive into the loaded config
     expect(JSON.stringify(loaded)).not.toContain('legacy-password-123');
     expect(JSON.stringify(loaded)).not.toContain('legacy-runner-token-123');
+    expect(JSON.stringify(loaded)).not.toContain('"roots"');
+    expect(JSON.stringify(loaded)).not.toContain('"watch"');
   });
 
-  it('re-running init on a legacy config writes a new config without gitea/runner and preserves the rest', async () => {
+  it('re-running init logic (answers + buildConfigFromAnswers) drops legacy keys and preserves the rest', () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const configPath = join(dir, 'legacy.yaml');
     writeFileSync(configPath, stringifyYaml(legacyObject(dir)));
 
@@ -580,7 +521,8 @@ describe('legacy v0.2 config migration (gitea/runner stripped by core loader)', 
     expect(answers.dataDir).toBe(join(dir, 'legacy-data'));
     expect(answers.server.port).toBe(43111);
     expect(answers.server.gatewayPort).toBe(43112);
-    expect(answers.docsWatch).toBe(false);
+    expect('docsRoots' in answers).toBe(false);
+    expect('docsWatch' in answers).toBe(false);
 
     const rebuilt = buildConfigFromAnswers(answers, {
       homeDir: join(dir, 'home'),
@@ -589,24 +531,77 @@ describe('legacy v0.2 config migration (gitea/runner stripped by core loader)', 
     const text = stringifyYaml(rebuilt);
     expect(text).not.toMatch(/^gitea:/m);
     expect(text).not.toMatch(/^runner:/m);
+    expect(text).not.toMatch(/^\s+roots:/m);
+    expect(text).not.toMatch(/^\s+watch:/m);
     expect(text).not.toContain('legacy-password-123');
     expect(text).not.toContain('legacy-runner-token-123');
     expect(rebuilt).toEqual(loaded);
-    expect(detectLegacyConfigKeys(configPath)).toEqual(['gitea', 'runner']);
+    expect(detectLegacyConfigKeys(configPath)).toEqual([
+      'gitea',
+      'runner',
+      'docs.roots',
+      'docs.watch',
+    ]);
   });
 
-  it('still rejects other unknown top-level keys (only gitea/runner are stripped)', () => {
+  it('v0.3 docs with only roots/watch (no ignore/maxFileBytes) falls back to v0.4 docs defaults', () => {
     const dir = newDir();
-    const configPath = join(dir, 'bad.yaml');
+    const configPath = join(dir, 'v03.yaml');
     writeFileSync(
       configPath,
       stringifyYaml({
+        version: 1,
         dataDir: join(dir, 'data'),
-        docs: { roots: [{ name: 'docs', path: join(dir, 'docs') }] },
+        docs: {
+          roots: [{ name: 'notes', path: join(dir, 'notes') }],
+          watch: true,
+        },
+        server: { host: '127.0.0.1', port: 43201, gatewayHost: '127.0.0.1', gatewayPort: 43202 },
+      }),
+    );
+    expect(detectLegacyConfigKeys(configPath)).toEqual(['docs.roots', 'docs.watch']);
+    const loaded = loadConfig({ configPath });
+    expect(loaded.docs).toEqual({
+      ignore: [...DEFAULT_IGNORED_DIRS],
+      maxFileBytes: 2 * 1024 * 1024,
+    });
+    expect(Object.keys(loaded.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect(loaded.server.port).toBe(43201);
+
+    const answers = createDefaultAnswers({
+      cwd: dir,
+      homeDir: join(dir, 'home'),
+      env: {},
+      existing: loaded,
+    });
+    const rebuilt = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home'), base: loaded });
+    expect(rebuilt).toEqual(loaded);
+    expect(rebuilt.docs).toEqual(loaded.docs);
+  });
+
+  it('still rejects other unknown top-level keys and unknown docs keys (only legacy keys are stripped)', () => {
+    const dir = newDir();
+    const badTop = join(dir, 'bad-top.yaml');
+    writeFileSync(
+      badTop,
+      stringifyYaml({
+        dataDir: join(dir, 'data'),
+        docs: { ignore: ['.git'] },
         unexpectedSection: { enabled: true },
       }),
     );
-    expect(() => loadConfig({ configPath })).toThrow(ConfigError);
-    expect(detectLegacyConfigKeys(configPath)).toEqual([]);
+    expect(() => loadConfig({ configPath: badTop })).toThrow(ConfigError);
+    expect(detectLegacyConfigKeys(badTop)).toEqual([]);
+
+    const badDocs = join(dir, 'bad-docs.yaml');
+    writeFileSync(
+      badDocs,
+      stringifyYaml({
+        dataDir: join(dir, 'data'),
+        docs: { ignore: ['.git'], unexpectedDocsKey: true },
+      }),
+    );
+    expect(() => loadConfig({ configPath: badDocs })).toThrow(ConfigError);
+    expect(detectLegacyConfigKeys(badDocs)).toEqual([]);
   });
 });

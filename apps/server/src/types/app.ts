@@ -1,6 +1,12 @@
 import type { DatabaseHandle, DevdockDb } from '@devdock/core/db';
 import type {
   DevdockConfig,
+  DocRepoAddRequest,
+  DocRepoDeleteResponse,
+  DocRepoDiscoverRequest,
+  DocRepoDiscoverResponse,
+  DocRepoView,
+  DocRepoSyncResponse,
   DocStats,
   ProxyRoute,
   ProxyRouteCreate,
@@ -17,15 +23,38 @@ import type { Logger } from 'pino';
  * implementations satisfy these shapes structurally.
  */
 
+/** A document source root: one imported repository's selected docs folder. */
+export interface RepoSourceRoot {
+  name: string;
+  path: string;
+}
+
 export interface IndexerLike {
+  /** Full rebuild over every imported repository in `doc_repos`. */
   reindex(): Promise<ReindexResponse>;
-  startWatching(): Promise<void>;
-  stopWatching(): Promise<void>;
+  /** Rebuild a single repository; core throws a 404 AppError when unknown. */
+  reindexRepo(name: string): Promise<ReindexResponse>;
   getStats(): Promise<DocStats>;
 }
 
 export interface SearchEngineLike {
   search(input: SearchQuery): SearchResponse;
+}
+
+/**
+ * Port over the core DocRepoManager: GitHub/Gitea repository document sources
+ * (discover / add / list / get / sync / remove) plus the dynamic list of source
+ * roots used to validate doc details and assets. Read methods may be sync or
+ * async in core; the server awaits them through Promise.resolve.
+ */
+export interface RepoManagerLike {
+  discover(input: DocRepoDiscoverRequest): Promise<DocRepoDiscoverResponse>;
+  add(input: DocRepoAddRequest): Promise<DocRepoView>;
+  list(): DocRepoView[] | Promise<DocRepoView[]>;
+  get(name: string): DocRepoView | undefined | Promise<DocRepoView | undefined>;
+  sync(name: string): Promise<DocRepoSyncResponse>;
+  remove(name: string): Promise<DocRepoDeleteResponse>;
+  listSourceRoots(): RepoSourceRoot[] | Promise<RepoSourceRoot[]>;
 }
 
 export interface ResolvedProxyTarget {
@@ -68,6 +97,7 @@ export interface AppDeps {
   config: DevdockConfig;
   db: DevdockDb;
   indexer: IndexerLike;
+  repoManager: RepoManagerLike;
   searchService: SearchEngineLike;
   proxyRepository: ProxyRepositoryLike;
   registry: ProxyRegistryLike;

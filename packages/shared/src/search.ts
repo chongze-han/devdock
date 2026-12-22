@@ -15,6 +15,13 @@ export const searchQuerySchema = z
       .min(1)
       .max(LIMITS.pageSizeMax)
       .default(LIMITS.pageSizeDefault),
+    repo: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, '仓库名称非法')
+      .optional(),
     directory: docDirectorySchema.optional(),
     tag: docTagSchema.optional(),
     category: docCategorySchema.optional(),

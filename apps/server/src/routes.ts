@@ -9,11 +9,14 @@ import { SearchService } from './features/search/search.service.js';
 import { registerSearchRoutes } from './features/search/search.routes.js';
 import { ProxyService } from './features/proxy/proxy.service.js';
 import { registerProxyRoutes } from './features/proxy/proxy.routes.js';
+import { RepoRepository } from './features/repos/repos.repository.js';
+import { ReposService } from './features/repos/repos.service.js';
+import { registerReposRoutes } from './features/repos/repos.routes.js';
 import { registerLocalOnlyGuard } from './middlewares/local-only-guard.js';
 
 export type ApiRouteDeps = Pick<
   AppDeps,
-  'config' | 'db' | 'indexer' | 'searchService' | 'proxyRepository' | 'registry'
+  'config' | 'db' | 'indexer' | 'repoManager' | 'searchService' | 'proxyRepository' | 'registry'
 > & {
   startedAt: number;
 };
@@ -38,7 +41,10 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
   const docsService = new DocsService({
     repository: new DocsRepository(deps.db),
     indexer: deps.indexer,
-    roots: deps.config.docs.roots,
+    repoManager: deps.repoManager,
+  });
+  const reposService = new ReposService({
+    repository: new RepoRepository(deps.repoManager),
   });
   const searchService = new SearchService({
     repository: new SearchRepository(deps.searchService),
@@ -70,6 +76,9 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
         },
       );
 
+      // `/docs/repos*` MUST be registered before the `/docs/*` wildcard so a
+      // repository path is never interpreted as a document id.
+      registerReposRoutes(api, { service: reposService });
       registerDocsRoutes(api, { service: docsService });
       registerSearchRoutes(api, { service: searchService });
       registerProxyRoutes(api, { service: proxyService });

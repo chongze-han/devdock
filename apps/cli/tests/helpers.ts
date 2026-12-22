@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/require-await -- test fakes intentionally model async APIs with synchronous bodies */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   APP_VERSION,
   type DocStats,
+  type DocRepoView,
   type DevdockConfig,
   type ProxyHealthCheck,
   type ProxyRouteView,
@@ -13,7 +14,7 @@ import {
 import { saveConfig as saveCoreConfig } from '@devdock/core/config';
 import { createMemoryIO, type MemoryIO } from '../src/ui/io.js';
 import { createRuntime, type CliDeps, type CliRuntime } from '../src/lib/context.js';
-import type { GitExec } from '../src/lib/docs-import.js';
+import type { GitExec } from '../src/lib/git-probe.js';
 import type { BackgroundServerResult } from '../src/lib/server-control.js';
 import { getDevdockPaths } from '../src/lib/runtime.js';
 import {
@@ -37,36 +38,35 @@ export function cleanupDir(dir: string | undefined): void {
 export interface TestConfigOptions {
   dir: string;
   dataDir?: string;
-  docs?: Array<{ name: string; path: string }>;
   server?: Partial<WizardAnswers['server']>;
-  docsWatch?: boolean;
+  /** Optional docs tuning (v0.4: only ignore/maxFileBytes; no roots/watch). */
+  docs?: { ignore?: string[]; maxFileBytes?: number };
   start?: boolean;
   apiToken?: string;
 }
 
-/** Build a valid v0.3.0 config backed by temp dirs (no Docker, no server). */
+/** Build a valid v0.4.0 config backed by temp dirs (no docs roots/watch). */
 export function makeTestConfig(options: TestConfigOptions): DevdockConfig {
   const homeDir = join(options.dir, 'home');
-  const docsDir = join(options.dir, 'docs');
-  mkdirSync(docsDir, { recursive: true });
   const answers = createDefaultAnswers({
     cwd: options.dir,
     homeDir,
     env: {},
-    exists: (path) => existsSync(path),
   });
   answers.dataDir = options.dataDir ?? join(options.dir, 'data');
-  answers.docsRoots = options.docs ?? [{ name: 'docs', path: docsDir }];
   answers.start = options.start ?? false;
-  if (options.docsWatch !== undefined) {
-    answers.docsWatch = options.docsWatch;
-  }
   if (options.server !== undefined) {
     Object.assign(answers.server, options.server);
   }
   const config = buildConfigFromAnswers(answers, { homeDir });
   if (options.apiToken !== undefined) {
     config.server.apiToken = options.apiToken;
+  }
+  if (options.docs?.ignore !== undefined) {
+    config.docs.ignore = [...options.docs.ignore];
+  }
+  if (options.docs?.maxFileBytes !== undefined) {
+    config.docs.maxFileBytes = options.docs.maxFileBytes;
   }
   return config;
 }
@@ -84,7 +84,6 @@ export function makeTestAnswers(overrides: {
     homeDir: overrides.homeDir ?? join(overrides.dir, 'home'),
     env: overrides.env ?? {},
     existing: overrides.existing ?? null,
-    exists: (path) => existsSync(path),
   });
 }
 
@@ -217,12 +216,51 @@ export function makeDocStats(overrides: Partial<DocStats> = {}): DocStats {
       { value: 'cli', count: 1 },
     ],
     lastIndexedAt: 1_700_000_000_000,
-    watching: true,
     indexing: false,
     errors: [],
-    roots: [{ name: 'docs', path: '/tmp/docs' }],
+    repos: [
+      { name: 'handbook', title: '团队手册', docCount: 3 },
+      { name: 'notes', title: '课程笔记', docCount: 0 },
+    ],
     dbSizeBytes: 4096,
     fts: { tokenizer: 'trigram', minMatchLength: 3, fallback: 'like' },
+    ...overrides,
+  };
+}
+
+/** A DocRepoView fixture for docs API / status tests (v0.4 repository model). */
+export function makeDocRepoView(overrides: Partial<DocRepoView> = {}): DocRepoView {
+  const name = overrides.name ?? 'handbook';
+  const title = overrides.title ?? '团队手册';
+  const folder = overrides.folder ?? 'docs';
+  const owner = overrides.owner ?? 'acme';
+  return {
+    name,
+    title,
+    description: '',
+    provider: 'github',
+    host: 'github.com',
+    owner,
+    repo: overrides.repo ?? name,
+    folder,
+    sourceUrl: `https://github.com/${owner}/${overrides.repo ?? name}`,
+    ref: null,
+    addedAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_100_000,
+    lastSyncedAt: 1_700_000_200_000,
+    lastCommit: 'abcdef1234567890abcdef1234567890abcdef12',
+    syncError: null,
+    counts: {
+      docs: 3,
+      folders: 2,
+      tags: 4,
+      categories: { research: 0, course: 0, literature: 0, book: 0, other: 3 },
+    },
+    folders: [
+      { path: 'guide', name: 'guide', parent: null, docCount: 1, directDocs: 1 },
+      { path: 'guide/advanced', name: 'advanced', parent: 'guide', docCount: 1, directDocs: 1 },
+    ],
+    rootDocs: 1,
     ...overrides,
   };
 }

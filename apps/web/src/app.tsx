@@ -5,6 +5,7 @@ import { DocDetailPage } from './pages/doc-detail-page';
 import { DocsPage } from './pages/docs-page';
 import { IndexPage } from './pages/index-page';
 import { NotFoundPage } from './pages/not-found-page';
+import { RepoDetailPage } from './pages/repo-detail-page';
 import { RoutesPage } from './pages/routes-page';
 
 export function App() {
@@ -15,6 +16,8 @@ export function App() {
           <Route index element={<DocsPage />} />
           <Route path="docs" element={<Navigate to="/" replace />} />
           <Route path="docs/*" element={<DocDetailPage />} />
+          <Route path="repos" element={<Navigate to="/" replace />} />
+          <Route path="repos/:name" element={<RepoDetailPage />} />
           <Route path="routes" element={<RoutesPage />} />
           <Route path="index" element={<IndexPage />} />
           <Route path="*" element={<NotFoundPage />} />

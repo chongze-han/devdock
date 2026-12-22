@@ -43,6 +43,30 @@ function stripLegacyDeploymentKeys(raw: unknown): unknown {
   return copy;
 }
 
+/**
+ * v0.3.x configurations described local document sources with `docs.roots`
+ * and a file watcher flag `docs.watch`. v0.4.0 replaces local roots with
+ * repository sources, so strip only these two legacy keys from a shallow copy
+ * of `docs`. `docs.ignore` / `docs.maxFileBytes` are kept; an empty docs
+ * object receives the new schema defaults. Other unknown docs keys still fail.
+ */
+function stripLegacyDocsKeys(raw: unknown): unknown {
+  if (!isPlainRecord(raw)) {
+    return raw;
+  }
+  const docs = raw['docs'];
+  if (!isPlainRecord(docs)) {
+    return raw;
+  }
+  if (!('roots' in docs) && !('watch' in docs)) {
+    return raw;
+  }
+  const docsCopy: Record<string, unknown> = { ...docs };
+  delete docsCopy.roots;
+  delete docsCopy.watch;
+  return { ...raw, docs: docsCopy };
+}
+
 function zodIssuesToSafeDetails(error: ZodError): ConfigIssue[] {
   return error.issues.map((issue) => ({
     path: issue.path
@@ -57,14 +81,16 @@ function zodIssuesToSafeDetails(error: ZodError): ConfigIssue[] {
  * relative filesystem paths against `baseDir` (defaults to the cwd).
  * Legacy top-level `gitea`/`runner` sections from v0.2.x are ignored (the
  * returned config no longer has them, so saving drops them from disk); all
- * other unknown keys remain validation errors.
+ * other unknown keys remain validation errors. The v0.3.x local-source keys
+ * `docs.roots` and `docs.watch` are likewise ignored; `docs.ignore` and
+ * `docs.maxFileBytes` are preserved.
  * Invalid input raises a sanitized `ConfigError` (never echoing values, so
  * passwords/tokens cannot leak through validation messages).
  */
 export function parseConfig(raw: unknown, options: ParseConfigOptions = {}): DevdockConfig {
   let parsed: DevdockConfig;
   try {
-    parsed = devdockConfigSchema.parse(stripLegacyDeploymentKeys(raw));
+    parsed = devdockConfigSchema.parse(stripLegacyDeploymentKeys(stripLegacyDocsKeys(raw)));
   } catch (error) {
     if (error instanceof ZodError) {
       const issues = zodIssuesToSafeDetails(error);

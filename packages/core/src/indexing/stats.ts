@@ -4,7 +4,6 @@ import {
   FTS_MIN_MATCH_LENGTH,
   FTS_TOKENIZER,
   docStatsSchema,
-  type DevdockConfig,
   type DocCategory,
   type DocStats,
 } from '@devdock/shared';
@@ -13,9 +12,7 @@ import { getSqliteClient } from './sqlite.js';
 
 export interface CollectDocStatsInput {
   db: DevdockDb;
-  config: DevdockConfig;
   lastIndexedAt: number | null;
-  watching: boolean;
   indexing: boolean;
 }
 
@@ -37,6 +34,12 @@ interface ErrorRow {
   id?: string;
   error?: string;
   failed_at?: number;
+}
+
+interface RepoCountRow {
+  name?: unknown;
+  title?: unknown;
+  doc_count?: unknown;
 }
 
 function isDocCategory(value: string): value is DocCategory {
@@ -137,6 +140,26 @@ export function collectDocStats(input: CollectDocStatsInput): DocStats {
   const lastIndexedAt =
     input.lastIndexedAt === null ? null : Math.max(0, Math.floor(input.lastIndexedAt));
 
+  const repoRows = sqlite
+    .prepare(
+      `SELECT r.name AS name, r.title AS title,
+              (SELECT COUNT(*) FROM docs d WHERE d.root_name = r.name) AS doc_count
+       FROM doc_repos r
+       ORDER BY r.added_at ASC, r.name ASC`,
+    )
+    .all() as RepoCountRow[];
+  const repos: Array<{ name: string; title: string; docCount: number }> = [];
+  for (const row of repoRows) {
+    if (typeof row.name !== 'string' || row.name === '') {
+      continue;
+    }
+    repos.push({
+      name: row.name,
+      title: typeof row.title === 'string' && row.title.trim() !== '' ? row.title : row.name,
+      docCount: toNonNegativeInt(row.doc_count),
+    });
+  }
+
   return docStatsSchema.parse({
     totalDocs,
     totalTags,
@@ -144,10 +167,9 @@ export function collectDocStats(input: CollectDocStatsInput): DocStats {
     byDirectory,
     tags,
     lastIndexedAt,
-    watching: input.watching,
     indexing: input.indexing,
     errors,
-    roots: input.config.docs.roots.map((root) => ({ name: root.name, path: root.path })),
+    repos,
     dbSizeBytes,
     fts: {
       tokenizer: FTS_TOKENIZER,

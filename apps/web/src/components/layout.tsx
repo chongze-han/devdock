@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useHealth } from '../api/health';
 import { AUTH_REQUIRED_EVENT, OPEN_TOKEN_DIALOG_EVENT, getStoredApiToken } from '../lib/api';
 import { APP_NAME, APP_VERSION } from '../lib/app-meta';
@@ -15,18 +15,28 @@ interface NavItem {
   to: string;
   label: string;
   icon: IconName;
-  end?: boolean;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { to: '/', label: '文档库', icon: 'docs', end: true },
+  { to: '/', label: '文档库', icon: 'docs' },
   { to: '/routes', label: '代理路由', icon: 'route' },
   { to: '/index', label: '索引', icon: 'database' },
 ];
 
+/** `/repos/:name` belongs to the 文档库 section, so its nav item stays active. */
+function isNavActive(item: NavItem, pathname: string): boolean {
+  if (item.to === '/') {
+    return pathname === '/' || pathname === '/repos' || pathname.startsWith('/repos/');
+  }
+  return pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
+
 function sectionTitle(pathname: string): string {
   if (pathname === '/') {
     return '文档库';
+  }
+  if (pathname === '/repos' || pathname.startsWith('/repos/')) {
+    return '仓库详情';
   }
   if (pathname.startsWith('/docs')) {
     return '文档详情';
@@ -130,17 +140,20 @@ export function Layout() {
           </NavLink>
           <div className="sidebar-section-label">工作台</div>
           <nav className="sidebar-nav">
-            {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => cx('nav-item', isActive && 'active')}
-              >
-                <Icon name={item.icon} size={18} />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              const active = isNavActive(item, location.pathname);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cx('nav-item', active && 'active')}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <Icon name={item.icon} size={18} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
           </nav>
           <div className="sidebar-spacer" />
           <div className="sidebar-status">
@@ -256,19 +269,22 @@ export function Layout() {
           </main>
 
           <nav className="mobile-nav" aria-label="移动端导航">
-            {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) => cx('mobile-nav-item', isActive && 'active')}
-              >
-                <span className="mobile-nav-icon">
-                  <Icon name={item.icon} size={20} />
-                </span>
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              const active = isNavActive(item, location.pathname);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cx('mobile-nav-item', active && 'active')}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <span className="mobile-nav-icon">
+                    <Icon name={item.icon} size={20} />
+                  </span>
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
           </nav>
         </div>
       </div>

@@ -125,6 +125,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       tags: [
         { name: 'system', description: '健康检查' },
         { name: 'docs', description: 'Markdown 文档库与资源' },
+        { name: 'repos', description: 'GitHub / Gitea 文档仓库来源管理' },
         { name: 'search', description: '中文全文搜索（FTS5 trigram + LIKE 回退）' },
         { name: 'proxy', description: '动态反向代理路由管理（热生效）' },
       ],
@@ -157,6 +158,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     config,
     db: deps.db,
     indexer: deps.indexer,
+    repoManager: deps.repoManager,
     searchService: deps.searchService,
     proxyRepository: deps.proxyRepository,
     registry: deps.registry,

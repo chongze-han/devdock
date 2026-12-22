@@ -750,6 +750,162 @@ describe('SearchService: short-token LIKE fallback', () => {
   });
 });
 
+describe('SearchService: repository filter (repo)', () => {
+  it('filters FTS results by repo and combines with category/tag/directory filters', () => {
+    const { insert, service } = createHarness();
+    insert({
+      id: 'alpha/research/a.md',
+      title: '共享词 深度学习',
+      tags: ['AI'],
+      category: 'research',
+      body: '共享词 深度学习 正文 alpha',
+    });
+    insert({
+      id: 'alpha/course/b.md',
+      title: '共享词 课程',
+      tags: ['AI', '课程'],
+      category: 'course',
+      body: '共享词 深度学习 正文 alpha course',
+    });
+    insert({
+      id: 'beta/research/c.md',
+      title: '共享词 深度学习',
+      tags: ['AI'],
+      category: 'research',
+      body: '共享词 深度学习 正文 beta',
+    });
+    insert({
+      id: 'beta/literature/d.md',
+      title: '共享词 论文',
+      tags: ['论文'],
+      category: 'literature',
+      body: '共享词 深度学习 正文 beta paper',
+    });
+    const ids = (response: SearchResponse): string[] =>
+      response.items.map((item) => item.id).sort();
+
+    const all = assertValidResponse(service.search(query('深度学习')));
+    expect(all.mode).toBe('fts');
+    expect(all.total).toBe(4);
+
+    const alpha = assertValidResponse(service.search(query('深度学习', { repo: 'alpha' })));
+    expect(alpha.mode).toBe('fts');
+    expect(alpha.total).toBe(2);
+    expect(ids(alpha)).toEqual(['alpha/course/b.md', 'alpha/research/a.md']);
+
+    const beta = assertValidResponse(service.search(query('深度学习', { repo: 'beta' })));
+    expect(beta.mode).toBe('fts');
+    expect(beta.total).toBe(2);
+    expect(ids(beta)).toEqual(['beta/literature/d.md', 'beta/research/c.md']);
+
+    expect(
+      ids(
+        assertValidResponse(
+          service.search(query('深度学习', { repo: 'alpha', category: 'research' })),
+        ),
+      ),
+    ).toEqual(['alpha/research/a.md']);
+    expect(
+      ids(assertValidResponse(service.search(query('深度学习', { repo: 'beta', tag: 'AI' })))),
+    ).toEqual(['beta/research/c.md']);
+    expect(
+      ids(
+        assertValidResponse(
+          service.search(query('深度学习', { repo: 'alpha', directory: 'alpha/research' })),
+        ),
+      ),
+    ).toEqual(['alpha/research/a.md']);
+    expect(
+      assertValidResponse(service.search(query('深度学习', { repo: 'alpha', tag: '论文' }))).total,
+    ).toBe(0);
+    expect(assertValidResponse(service.search(query('深度学习', { repo: 'gamma' }))).total).toBe(0);
+  });
+
+  it('filters LIKE fallback results by repo and combines with other filters', () => {
+    const { insert, service } = createHarness();
+    insert({
+      id: 'alpha/research/a.md',
+      title: '共享短词 深度学习',
+      tags: ['AI'],
+      category: 'research',
+      body: '共享短词 深度学习 正文 alpha',
+    });
+    insert({
+      id: 'alpha/course/b.md',
+      title: '共享短词 课程',
+      tags: ['AI', '课程'],
+      category: 'course',
+      body: '共享短词 深度学习 正文 alpha course',
+    });
+    insert({
+      id: 'beta/research/c.md',
+      title: '共享短词 深度学习',
+      tags: ['AI'],
+      category: 'research',
+      body: '共享短词 深度学习 正文 beta',
+    });
+    const ids = (response: SearchResponse): string[] =>
+      response.items.map((item) => item.id).sort();
+
+    // '共享' is a 2-char token, so the whole query takes the LIKE path.
+    const all = assertValidResponse(service.search(query('共享')));
+    expect(all.mode).toBe('like');
+    expect(all.total).toBe(3);
+
+    const alpha = assertValidResponse(service.search(query('共享', { repo: 'alpha' })));
+    expect(alpha.mode).toBe('like');
+    expect(alpha.total).toBe(2);
+    expect(ids(alpha)).toEqual(['alpha/course/b.md', 'alpha/research/a.md']);
+
+    const beta = assertValidResponse(service.search(query('共享', { repo: 'beta' })));
+    expect(beta.mode).toBe('like');
+    expect(beta.total).toBe(1);
+    expect(ids(beta)).toEqual(['beta/research/c.md']);
+
+    expect(
+      ids(assertValidResponse(service.search(query('共享', { repo: 'alpha', tag: '课程' })))),
+    ).toEqual(['alpha/course/b.md']);
+    expect(
+      ids(
+        assertValidResponse(service.search(query('共享', { repo: 'alpha', category: 'course' }))),
+      ),
+    ).toEqual(['alpha/course/b.md']);
+    expect(
+      ids(
+        assertValidResponse(
+          service.search(query('共享', { repo: 'beta', directory: 'beta/research' })),
+        ),
+      ),
+    ).toEqual(['beta/research/c.md']);
+    expect(assertValidResponse(service.search(query('共享', { repo: 'gamma' }))).total).toBe(0);
+    expect(
+      assertValidResponse(service.search(query('共享', { repo: 'beta', tag: '课程' }))).total,
+    ).toBe(0);
+  });
+
+  it('validates repo names and trims them through the shared schema', () => {
+    const { insert, service } = createHarness();
+    insert({ id: 'alpha/doc.md', title: '文档', body: '深度学习 测试内容' });
+    insert({ id: 'beta/doc.md', title: '文档', body: '深度学习 测试内容' });
+
+    const trimmed = assertValidResponse(service.search(query('深度学习', { repo: ' alpha ' })));
+    expect(trimmed.mode).toBe('fts');
+    expect(trimmed.total).toBe(1);
+    expect(trimmed.items[0]!.id).toBe('alpha/doc.md');
+
+    for (const repo of ['../alpha', 'alpha/beta', 'bad repo', '', 'a'.repeat(41)]) {
+      let caught: unknown;
+      try {
+        service.search(query('深度学习', { repo }));
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ValidationError);
+      expect((caught as AppError).status).toBe(400);
+    }
+  });
+});
+
 describe('SearchService: validation, empty queries, timing and edge cases', () => {
   it('returns an empty response for blank/missing queries without touching the index', () => {
     const { service } = createHarness();
@@ -793,6 +949,8 @@ describe('SearchService: validation, empty queries, timing and edge cases', () =
       { q: 'ok', page: 1, pageSize: 101 },
       { q: 'ok', page: 1, pageSize: 10, category: 'nope' },
       { q: 'ok', page: 1, pageSize: 10, directory: '../etc' },
+      { q: 'ok', page: 1, pageSize: 10, repo: '../etc' },
+      { q: 'ok', page: 1, pageSize: 10, repo: 'bad/name' },
       { q: 'ok', page: 1, pageSize: 10, unknown: true },
     ];
     for (const input of invalidInputs) {

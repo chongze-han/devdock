@@ -12,12 +12,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { createDefaultConfig } from '@devdock/core/config';
-import { openDatabase, docs, type DatabaseHandle, type DocsInsert } from '@devdock/core/db';
+import {
+  openDatabase,
+  docs,
+  docRepos,
+  type DatabaseHandle,
+  type DocRepoInsert,
+  type DocsInsert,
+} from '@devdock/core/db';
+import { NotFoundError } from '@devdock/core/errors';
 import { ProxyRegistry, ProxyRouteRepository, type ProxyProbe } from '@devdock/core/proxy';
 import {
   devdockConfigSchema,
   type DevdockConfig,
   type DocCategory,
+  type DocRepoAddRequest,
+  type DocRepoDeleteResponse,
+  type DocRepoDiscoverRequest,
+  type DocRepoDiscoverResponse,
+  type DocRepoView,
+  type DocRepoSyncResponse,
   type DocStats,
   type ReindexResponse,
   type SearchQuery,
@@ -27,7 +41,12 @@ import type { FastifyInstance } from 'fastify';
 import pino, { type Logger } from 'pino';
 import { buildApp } from '../src/app.js';
 import { buildGateway } from '../src/gateway/index.js';
-import type { IndexerLike, SearchEngineLike } from '../src/types/app.js';
+import type {
+  IndexerLike,
+  RepoManagerLike,
+  RepoSourceRoot,
+  SearchEngineLike,
+} from '../src/types/app.js';
 
 export interface TestWorkspace {
   dir: string;
@@ -40,8 +59,11 @@ export interface TestWorkspace {
 
 export function createWorkspace(prefix = 'devdock-server-test-'): TestWorkspace {
   const dir = mkdtempSync(join(tmpdir(), prefix));
-  const docsDir = join(dir, 'docs', 'sample');
   const dataDir = join(dir, 'data');
+  // v0.4: repositories live at `<dataDir>/repos/<name>`; the selected docs
+  // folder of the seeded `sample` repository is `docs`, so its source root (and
+  // the doc-id namespace) is `<dataDir>/repos/sample/docs` → id `sample/<rel>`.
+  const docsDir = join(dataDir, 'repos', 'sample', 'docs');
   const webDir = join(dir, 'web-dist');
   const homeDir = join(dir, 'home');
   mkdirSync(docsDir, { recursive: true });
@@ -61,7 +83,6 @@ export function createWorkspace(prefix = 'devdock-server-test-'): TestWorkspace 
 }
 
 export interface ConfigOptions {
-  rootName?: string;
   apiToken?: string;
   host?: string;
   port?: number;
@@ -71,7 +92,6 @@ export interface ConfigOptions {
   maxBodyBytes?: number;
   upstreamTimeoutMs?: number;
   allowedUpstreamHosts?: string[];
-  watch?: boolean;
 }
 
 export function makeConfig(ws: TestWorkspace, options: ConfigOptions = {}): DevdockConfig {
@@ -81,8 +101,6 @@ export function makeConfig(ws: TestWorkspace, options: ConfigOptions = {}): Devd
     dataDir: ws.dataDir,
     docs: {
       ...base.docs,
-      roots: [{ name: options.rootName ?? 'sample', path: ws.docsDir }],
-      watch: options.watch ?? false,
       ignore: [...base.docs.ignore],
     },
     server: {
@@ -152,10 +170,9 @@ export const EMPTY_STATS: DocStats = {
   byDirectory: [],
   tags: [],
   lastIndexedAt: null,
-  watching: false,
   indexing: false,
   errors: [],
-  roots: [],
+  repos: [],
   dbSizeBytes: 0,
   fts: { tokenizer: 'trigram', minMatchLength: 3, fallback: 'like' },
 };
@@ -176,9 +193,6 @@ export interface FakeIndexer extends IndexerLike {
   stats: DocStats;
   failReindex: Error | undefined;
   failStats: Error | undefined;
-  watching: boolean;
-  watchStarted: boolean;
-  watchStopped: boolean;
 }
 
 export function createFakeIndexer(
@@ -190,9 +204,6 @@ export function createFakeIndexer(
     stats: overrides.stats ?? EMPTY_STATS,
     failReindex: undefined,
     failStats: undefined,
-    watching: false,
-    watchStarted: false,
-    watchStopped: false,
     reindex() {
       fake.calls.push('reindex');
       if (fake.failReindex !== undefined) {
@@ -200,17 +211,12 @@ export function createFakeIndexer(
       }
       return Promise.resolve(fake.reindexResult);
     },
-    startWatching() {
-      fake.calls.push('startWatching');
-      fake.watchStarted = true;
-      fake.watching = true;
-      return Promise.resolve();
-    },
-    stopWatching() {
-      fake.calls.push('stopWatching');
-      fake.watchStopped = true;
-      fake.watching = false;
-      return Promise.resolve();
+    reindexRepo(name: string) {
+      fake.calls.push(`reindexRepo:${name}`);
+      if (fake.failReindex !== undefined) {
+        return Promise.reject(fake.failReindex);
+      }
+      return Promise.resolve(fake.reindexResult);
     },
     getStats() {
       fake.calls.push('getStats');
@@ -304,6 +310,216 @@ export function seedDocs(handle: DatabaseHandle, rows: DocsInsert[]): void {
 }
 
 // ---------------------------------------------------------------------------
+// Repository document-source fixtures
+// ---------------------------------------------------------------------------
+
+/** Insertable `doc_repos` row for a seeded repository (checkout at <dataDir>/repos/<name>). */
+export function makeDocRepoRow(
+  overrides: Partial<DocRepoInsert> & { name: string },
+): DocRepoInsert {
+  const name = overrides.name;
+  const folder = overrides.folder ?? 'docs';
+  return {
+    name,
+    title: overrides.title ?? `Repo ${name}`,
+    description: overrides.description ?? '',
+    provider: overrides.provider ?? 'github',
+    host: overrides.host ?? 'github.com',
+    owner: overrides.owner ?? 'octo',
+    repo: overrides.repo ?? name,
+    prefix: overrides.prefix ?? '',
+    cloneUrl: overrides.cloneUrl ?? `https://github.com/octo/${name}.git`,
+    sourceUrl: overrides.sourceUrl ?? `https://github.com/octo/${name}/tree/main/${folder}`,
+    ref: overrides.ref ?? null,
+    folder,
+    addedAt: overrides.addedAt ?? 1700000000000,
+    updatedAt: overrides.updatedAt ?? 1700000000000,
+    lastSyncedAt: overrides.lastSyncedAt ?? 1700000000000,
+    lastCommit: overrides.lastCommit ?? 'abcdef1234567890',
+    syncError: overrides.syncError ?? null,
+  };
+}
+
+export function seedDocRepos(handle: DatabaseHandle, rows: DocRepoInsert[]): void {
+  if (rows.length > 0) {
+    handle.db.insert(docRepos).values(rows).run();
+  }
+}
+
+/**
+ * Register the workspace's `sample` repository in the persistent SQLite DB at
+ * `<dataDir>/devdock.db` (before a real server process starts). Its checkout is
+ * `<dataDir>/repos/sample` and docs root `ws.docsDir` (`.../docs`), so the real
+ * indexer indexes files written under `ws.docsDir` as `sample/<rel>`.
+ */
+export function seedWorkspaceRepo(ws: TestWorkspace): void {
+  const handle = openDatabase({ path: join(ws.dataDir, 'devdock.db') });
+  try {
+    seedDocRepos(handle, [
+      makeDocRepoRow({ name: 'sample', title: 'Sample Docs', folder: 'docs' }),
+    ]);
+  } finally {
+    handle.close();
+  }
+}
+
+/** Build a schema-valid DocRepoView for manager fakes and API assertions. */
+export function makeRepoView(
+  overrides: Partial<DocRepoView> & Pick<DocRepoView, 'name'>,
+): DocRepoView {
+  const name = overrides.name;
+  return {
+    name,
+    title: overrides.title ?? `Repo ${name}`,
+    description: overrides.description ?? '',
+    provider: overrides.provider ?? 'github',
+    host: overrides.host ?? 'github.com',
+    owner: overrides.owner ?? 'octo',
+    repo: overrides.repo ?? name,
+    folder: overrides.folder ?? 'docs',
+    sourceUrl: overrides.sourceUrl ?? `https://github.com/octo/${name}`,
+    ref: overrides.ref ?? null,
+    addedAt: overrides.addedAt ?? 1700000000000,
+    updatedAt: overrides.updatedAt ?? 1700000000000,
+    lastSyncedAt: overrides.lastSyncedAt ?? 1700000000000,
+    lastCommit: overrides.lastCommit ?? 'abcdef1234567890',
+    syncError: overrides.syncError ?? null,
+    counts: overrides.counts ?? {
+      docs: 0,
+      folders: 0,
+      tags: 0,
+      categories: { research: 0, course: 0, literature: 0, book: 0, other: 0 },
+    },
+    folders: overrides.folders ?? [],
+    rootDocs: overrides.rootDocs ?? 0,
+  };
+}
+
+export const EMPTY_DISCOVER: DocRepoDiscoverResponse = {
+  provider: 'github',
+  host: 'github.com',
+  owner: 'octo',
+  repo: 'notes',
+  sourceUrl: 'https://github.com/octo/notes',
+  ref: null,
+  candidates: [],
+};
+
+export interface FakeRepoManager extends RepoManagerLike {
+  calls: Array<{ method: string; args: unknown[] }>;
+  repos: DocRepoView[];
+  roots: RepoSourceRoot[];
+  discoverResult: DocRepoDiscoverResponse;
+  discoverHandler:
+    ((input: DocRepoDiscoverRequest) => Promise<DocRepoDiscoverResponse>) | undefined;
+  addHandler: ((input: DocRepoAddRequest) => Promise<DocRepoView>) | undefined;
+  syncHandler: ((name: string) => Promise<DocRepoSyncResponse>) | undefined;
+  removeHandler: ((name: string) => Promise<DocRepoDeleteResponse>) | undefined;
+  getHandler:
+    ((name: string) => DocRepoView | undefined | Promise<DocRepoView | undefined>) | undefined;
+}
+
+export interface FakeRepoManagerOptions {
+  repos?: DocRepoView[];
+  roots?: RepoSourceRoot[];
+  discoverResult?: DocRepoDiscoverResponse;
+}
+
+/**
+ * In-memory DocRepoManager fake. It mirrors core's sync/async shapes and error
+ * codes where it matters (404 REPO_NOT_FOUND for unknown sync/remove), while
+ * handlers can be overridden per test to simulate AppError failures.
+ */
+export function createFakeRepoManager(options: FakeRepoManagerOptions = {}): FakeRepoManager {
+  const fake: FakeRepoManager = {
+    calls: [],
+    repos: options.repos ?? [],
+    roots: options.roots ?? [],
+    discoverResult: options.discoverResult ?? EMPTY_DISCOVER,
+    discoverHandler: undefined,
+    addHandler: undefined,
+    syncHandler: undefined,
+    removeHandler: undefined,
+    getHandler: undefined,
+    list() {
+      fake.calls.push({ method: 'list', args: [] });
+      return fake.repos;
+    },
+    get(name: string) {
+      fake.calls.push({ method: 'get', args: [name] });
+      if (fake.getHandler !== undefined) {
+        return fake.getHandler(name);
+      }
+      return fake.repos.find((view) => view.name === name);
+    },
+    discover(input: DocRepoDiscoverRequest) {
+      fake.calls.push({ method: 'discover', args: [input] });
+      if (fake.discoverHandler !== undefined) {
+        return fake.discoverHandler(input);
+      }
+      return Promise.resolve(fake.discoverResult);
+    },
+    add(input: DocRepoAddRequest) {
+      fake.calls.push({ method: 'add', args: [input] });
+      if (fake.addHandler !== undefined) {
+        return fake.addHandler(input);
+      }
+      const name =
+        input.title !== undefined
+          ? input.title
+              .toLowerCase()
+              .replace(/[^a-z0-9._-]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 40) || 'repo'
+          : (input.url.split('/').filter(Boolean).at(-1) ?? 'repo')
+              .replace(/\.git$/, '')
+              .slice(0, 40);
+      const view = makeRepoView({
+        name,
+        title: input.title ?? `Repo ${name}`,
+        description: input.description ?? '',
+        folder: input.folder ?? 'docs',
+        sourceUrl: input.url,
+        ref: input.ref ?? null,
+      });
+      fake.repos.push(view);
+      return Promise.resolve(view);
+    },
+    sync(name: string) {
+      fake.calls.push({ method: 'sync', args: [name] });
+      if (fake.syncHandler !== undefined) {
+        return fake.syncHandler(name);
+      }
+      const repo = fake.repos.find((view) => view.name === name);
+      if (repo === undefined) {
+        return Promise.reject(
+          new NotFoundError('文档仓库不存在', { code: 'REPO_NOT_FOUND', details: { name } }),
+        );
+      }
+      return Promise.resolve({ repo, reindex: EMPTY_REINDEX });
+    },
+    remove(name: string) {
+      fake.calls.push({ method: 'remove', args: [name] });
+      if (fake.removeHandler !== undefined) {
+        return fake.removeHandler(name);
+      }
+      const index = fake.repos.findIndex((view) => view.name === name);
+      if (index < 0) {
+        return Promise.reject(
+          new NotFoundError('文档仓库不存在', { code: 'REPO_NOT_FOUND', details: { name } }),
+        );
+      }
+      fake.repos.splice(index, 1);
+      return Promise.resolve({ name, deleted: true, removedDocs: 0 });
+    },
+    listSourceRoots() {
+      return fake.roots;
+    },
+  };
+  return fake;
+}
+
+// ---------------------------------------------------------------------------
 // App / gateway fixtures
 // ---------------------------------------------------------------------------
 
@@ -314,6 +530,12 @@ export interface CreateTestAppOptions extends ConfigOptions {
   probe?: ProxyProbe;
   indexer?: FakeIndexer;
   search?: FakeSearch;
+  /** Custom repository manager fake (defaults to one exposing the `sample` docs root). */
+  repoManager?: FakeRepoManager;
+  /** Source roots returned by the default fake manager (default: `sample` → ws.docsDir). */
+  roots?: RepoSourceRoot[];
+  /** Explicit doc_repos rows; by default a row is derived per seeded docs root that is a real source root. */
+  seedRepos?: DocRepoInsert[];
   seed?: DocsInsert[];
   logFile?: string;
 }
@@ -324,6 +546,7 @@ export interface TestApp {
   handle: DatabaseHandle;
   repo: ProxyRouteRepository;
   registry: ProxyRegistry;
+  repoManager: FakeRepoManager;
   indexer: FakeIndexer;
   search: FakeSearch;
   logs: LogCapture;
@@ -335,8 +558,22 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
   const ws = createWorkspace();
   const config = makeConfig(ws, options);
   const handle = openDatabase({ path: ':memory:' });
-  if (options.seed !== undefined) {
-    seedDocs(handle, options.seed);
+  const seedRows = options.seed ?? [];
+  const defaultRoots: RepoSourceRoot[] = options.roots ?? [{ name: 'sample', path: ws.docsDir }];
+  const repoManager = options.repoManager ?? createFakeRepoManager({ roots: defaultRoots });
+  const roots = options.repoManager !== undefined ? repoManager.roots : defaultRoots;
+
+  // Document fixtures always come with their repository registration so a
+  // seeded doc's root is a real imported source root (unless a test explicitly
+  // passes `seedRepos` to model an inconsistent/legacy database).
+  const repoRows: DocRepoInsert[] =
+    options.seedRepos ??
+    Array.from(new Set(seedRows.map((row) => row.rootName ?? row.id.split('/')[0] ?? '')))
+      .filter((name) => name.length > 0 && roots.some((root) => root.name === name))
+      .map((name) => makeDocRepoRow({ name }));
+  seedDocRepos(handle, repoRows);
+  if (seedRows.length > 0) {
+    seedDocs(handle, seedRows);
   }
   const repo = new ProxyRouteRepository(handle.db);
   const registry = new ProxyRegistry({
@@ -359,6 +596,7 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     config,
     db: handle.db,
     indexer,
+    repoManager,
     searchService: search,
     proxyRepository: repo,
     registry,
@@ -374,6 +612,7 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     handle,
     repo,
     registry,
+    repoManager,
     indexer,
     search,
     logs,

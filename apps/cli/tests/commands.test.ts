@@ -80,7 +80,7 @@ function apiFetch(handlers: ApiHandlers = {}, seenTokens: string[] = []): typeof
 }
 
 describe('help, version and removed commands', () => {
-  it('prints global help with the v0.3.0 command set (no up/down/restart/logs) and no Docker', async () => {
+  it('prints global help with the v0.4.0 command set (no up/down/restart/logs) and no Docker', async () => {
     const dir = newDir();
     const io = createMemoryIO({ color: false, columns: 200 });
     const code = await runCli(argv('--help'), depsFor(dir, { io }));
@@ -103,7 +103,7 @@ describe('help, version and removed commands', () => {
     }
     expect(io.outText).toContain('--config');
     expect(io.outText).not.toContain('Docker');
-    expect(io.outText).toContain('GitHub / Gitea 文档导入');
+    expect(io.outText).toContain('GitHub / Gitea 仓库文档库');
   });
 
   it('removed Docker commands are rejected as unknown commands', async () => {
@@ -146,11 +146,16 @@ describe('help, version and removed commands', () => {
       'DEVDOCK_DATA_DIR',
       'DEVDOCK_SERVE_TIMEOUT_MS',
       'v0.2',
+      'v0.3',
       'gitea/runner',
+      'docs.roots / docs.watch',
+      'GitHub/Gitea 仓库',
     ]) {
       expect(initHelp.text).toContain(word);
     }
     expect(initHelp.text).not.toContain('Docker 环境不可用');
+    expect(initHelp.text).not.toContain('文档目录/根名');
+    expect(initHelp.text).not.toContain('选择文档目录');
 
     const serveHelp = await help(['serve', '--help']);
     expect(serveHelp.code).toBe(0);
@@ -192,9 +197,11 @@ describe('help, version and removed commands', () => {
 
     const docsHelp = await help(['docs', '--help']);
     expect(docsHelp.code).toBe(0);
-    for (const word of ['add', 'sync', 'list']) {
+    for (const word of ['discover', 'add', 'sync', 'list', 'remove']) {
       expect(docsHelp.text).toContain(word);
     }
+    expect(docsHelp.text).not.toContain('--no-index');
+    expect(docsHelp.text).toContain('控制 API');
 
     const openHelp = await help(['open', '--help']);
     expect(openHelp.code).toBe(0);
@@ -219,9 +226,10 @@ describe('help, version and removed commands', () => {
 
     const indexHelp = await help(['index', '--help']);
     expect(indexHelp.code).toBe(0);
-    for (const word of ['--watch', '--json', 'POST /api/v1/docs/reindex']) {
+    for (const word of ['--json', 'POST /api/v1/docs/reindex', 'doc_repos']) {
       expect(indexHelp.text).toContain(word);
     }
+    expect(indexHelp.text).not.toContain('--watch');
   });
 
   it('returns non-zero for unknown commands/options and missing args; bare routes prints help to stderr', async () => {
@@ -450,10 +458,10 @@ describe('status command (no Docker)', () => {
       docs: {
         totalDocs: number;
         totalTags: number;
-        watching: boolean;
         lastIndexedAt: number;
         errors: unknown[];
         fts: { tokenizer: string };
+        repos: Array<{ name: string; title: string; docCount: number }>;
       };
       routes: {
         count: number;
@@ -465,7 +473,8 @@ describe('status command (no Docker)', () => {
     expect(payload.gateway.url).toBe('http://127.0.0.1:45074/');
     expect(payload.docs.totalDocs).toBe(3);
     expect(payload.docs.totalTags).toBe(2);
-    expect(payload.docs.watching).toBe(true);
+    expect(payload.docs.repos).toHaveLength(2);
+    expect(payload.docs.repos[0]).toEqual({ name: 'handbook', title: '团队手册', docCount: 3 });
     expect(payload.docs.fts.tokenizer).toBe('trigram');
     expect(payload.routes.count).toBe(1);
     expect(payload.routes.items[0]?.name).toBe('docs');
@@ -484,7 +493,9 @@ describe('status command (no Docker)', () => {
       '文档数',
       '3',
       '标签数',
-      '监听中',
+      '文档仓库',
+      'handbook',
+      '2 个',
       '代理路由',
       '路由数量',
       '1',

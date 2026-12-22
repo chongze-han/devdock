@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { ReindexResponse } from '@devdock/shared';
+import { Link } from 'react-router-dom';
 import { useDocStats, useReindex } from '../api/docs';
 import { ApiErrorBanner, Banner } from '../components/banner';
 import { Icon, type IconName } from '../components/icon';
@@ -15,6 +16,7 @@ import {
   formatNumber,
   formatPercent,
 } from '../lib/format';
+import { repoPath } from '../lib/repos';
 
 type StatTone = 'teal' | 'blue' | 'amber' | 'purple' | 'green' | 'slate';
 
@@ -77,9 +79,9 @@ function IndexSkeleton() {
 }
 
 /**
- * `/index` — index statistics, watcher state, roots, indexing errors, the
+ * `/index` — index statistics, repository sources, indexing errors, the
  * FTS5 trigram + LIKE fallback explainer and the rebuild action. A successful
- * rebuild invalidates document lists, search results and stats.
+ * rebuild invalidates repository cards, document lists, search results and stats.
  */
 export function IndexPage() {
   useDocumentTitle('索引与检索');
@@ -116,7 +118,7 @@ export function IndexPage() {
           </div>
           <h1 className="page-title">索引与检索</h1>
           <p className="page-sub">
-            查看文档索引统计、监听状态与错误，并随时触发增量重建；重建完成后文档库与搜索结果会自动刷新。
+            查看文档索引统计、仓库来源与错误，并随时触发增量重建；重建完成后仓库卡片、文档库与搜索结果会自动刷新。
           </p>
         </div>
         <div className="page-actions">
@@ -169,7 +171,7 @@ export function IndexPage() {
       <p className="reindex-note">
         <Icon name="info" size={14} /> 重建为增量扫描：mtime / size
         未变化的文件会跳过；内容变化、新增或删除的文件会被同步到索引，
-        并刷新文档库、搜索结果与统计。重建期间仍可正常浏览文档。
+        并刷新仓库卡片、文档库、搜索结果与统计。重建期间仍可正常浏览文档。
       </p>
 
       {reindex.isError ? (
@@ -339,69 +341,69 @@ export function IndexPage() {
           </div>
 
           <div className="index-grid">
-            <section className="card watcher-card">
+            <section className="card repo-sources-card">
               <div className="panel-head">
                 <div>
                   <h2 className="panel-title">
                     <span className="panel-icon">
-                      <Icon name="server" size={17} />
+                      <Icon name="git" size={17} />
                     </span>
-                    监听与根目录
+                    仓库来源
                   </h2>
                   <p className="panel-desc">
-                    文件监听开启时，文档变更会去抖后自动增量重建；关闭时可手动重建。
+                    文档库由已添加的 GitHub / Gitea 仓库提供；重建索引会同步这些仓库的全部文档。
                   </p>
                 </div>
-                <Badge tone={stats.watching ? 'green' : 'slate'} dot>
-                  {stats.watching ? '监听中' : '未监听'}
+                <Badge tone={stats.repos.length > 0 ? 'green' : 'slate'} dot>
+                  {stats.repos.length} 个仓库
                 </Badge>
               </div>
-              <div className="watcher-status-grid">
-                <div className="watcher-status-item">
-                  <span className="watcher-status-label">文件监听</span>
-                  <span className="watcher-status-value">
-                    <span
-                      className={cx(
-                        'status-dot',
-                        stats.watching ? 'status-dot--ok' : 'status-dot--idle',
-                      )}
-                    />
-                    {stats.watching ? '运行中 · 变更自动重建' : '未启用 · 需手动重建'}
-                  </span>
-                </div>
-                <div className="watcher-status-item">
-                  <span className="watcher-status-label">索引任务</span>
-                  <span className="watcher-status-value">
-                    <span
-                      className={cx(
-                        'status-dot',
-                        stats.indexing ? 'status-dot--checking' : 'status-dot--ok',
-                      )}
-                    />
-                    {stats.indexing ? '正在索引…' : '空闲'}
-                  </span>
-                </div>
+              <div className="repo-source-status">
+                <span className="repo-source-status-label">索引任务</span>
+                <span className="repo-source-status-value">
+                  <span
+                    className={cx(
+                      'status-dot',
+                      stats.indexing ? 'status-dot--checking' : 'status-dot--ok',
+                    )}
+                  />
+                  {stats.indexing ? '正在索引…' : '空闲'}
+                </span>
               </div>
-              <div className="roots-block">
-                <div className="roots-head">
-                  <span className="route-detail-label">文档根目录</span>
-                  <span className="count-pill">{stats.roots.length} 个</span>
-                </div>
-                {stats.roots.length > 0 ? (
-                  <ul className="roots-list">
-                    {stats.roots.map((root) => (
-                      <li key={root.name}>
-                        <span className="root-name">
-                          <Icon name="folder" size={15} />
-                          {root.name}
+              {stats.repos.length > 0 ? (
+                <ul className="repo-source-list">
+                  {stats.repos.map((repo) => (
+                    <li key={repo.name}>
+                      <Link to={repoPath(repo.name)} className="repo-source-link">
+                        <span className="repo-source-icon" aria-hidden="true">
+                          <Icon name="git" size={16} />
                         </span>
-                        <code className="root-path">{root.path}</code>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="muted">尚未配置文档根目录，请在配置文件中添加 docs.roots。</p>
-                )}
+                        <span className="repo-source-main">
+                          <span className="repo-source-title">{repo.title}</span>
+                          <code className="repo-source-name">{repo.name}</code>
+                        </span>
+                        <span className="repo-source-count">{formatNumber(repo.docCount)} 篇</span>
+                        <Icon name="arrow-right" size={15} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="errors-empty repo-sources-empty">
+                  <span className="state-icon state-icon--success">
+                    <Icon name="git" size={22} />
+                  </span>
+                  <div>
+                    <strong>还没有文档仓库</strong>
+                    <p>到文档库添加一个 GitHub / Gitea 仓库后，这里会显示仓库来源与文档数量。</p>
+                  </div>
+                </div>
+              )}
+              <div className="repo-source-foot">
+                <Link to="/" className="link-btn">
+                  <Icon name="plus" size={14} /> 管理仓库
+                </Link>
+                <span className="muted">在文档库中添加、同步或移除仓库。</span>
               </div>
             </section>
 

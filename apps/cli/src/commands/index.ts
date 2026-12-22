@@ -1,19 +1,10 @@
-import type { DevdockConfig, ReindexResponse } from '@devdock/shared';
+import type { ReindexResponse } from '@devdock/shared';
 import type { CliRuntime } from '../lib/context.js';
 import { loadCliConfig } from '../lib/config.js';
-import { isDevdockRunning } from '../lib/api-client.js';
-import { CliError } from '../lib/errors.js';
 import { formatDuration } from '../lib/format.js';
-import {
-  openLocalIndexer,
-  reindexViaApiOrLocal,
-  type LocalIndexerSession,
-} from '../lib/index-service.js';
-import { waitForTerminationSignal } from '../lib/signals.js';
-import { connectHost } from '../prompts/wizard.js';
+import { reindexViaApiOrLocal } from '../lib/index-service.js';
 
 export interface IndexOptions {
-  watch?: boolean;
   json?: boolean;
 }
 
@@ -58,102 +49,26 @@ function printResult(
       const message = item.error.length > 400 ? `${item.error.slice(0, 400)}…` : item.error;
       ctx.ui.warn(`  - ${item.id}: ${message.replace(/\s+/g, ' ')}`);
     }
-    ctx.ui.dim('  修复对应 Markdown/frontmatter 后重新运行 `devdock index` 即可。');
-  }
-}
-
-function watchLog(ctx: CliRuntime, json: boolean, message: string): void {
-  if (json) {
-    ctx.ui.warn(message);
-  } else {
-    ctx.ui.info(message);
-  }
-}
-
-async function runWatch(ctx: CliRuntime, config: DevdockConfig, json: boolean): Promise<number> {
-  const host = connectHost(config.server.host);
-  const online = await isDevdockRunning(host, config.server.port, { fetch: ctx.fetch });
-  if (online) {
-    ctx.ui.warn(
-      '检测到 devdock 服务正在运行：服务端自身也在 watch 文档目录；--watch 仍会使用本地 DocIndexer 监听同一数据目录（重复索引但结果幂等）。',
+    ctx.ui.dim(
+      '  修复对应 Markdown/frontmatter 后可运行 `devdock docs sync <name>` 或再次 `devdock index`。',
     );
-  }
-  let session: LocalIndexerSession;
-  try {
-    session = await openLocalIndexer(ctx, config);
-  } catch (error) {
-    if (error instanceof CliError) {
-      throw error;
-    }
-    throw new CliError(
-      `本地索引器初始化失败：${error instanceof Error ? error.message : String(error)}`,
-      {
-        hint: '检查数据目录与文档根目录是否有效，或运行 `devdock doctor` 自检。',
-        cause: error,
-      },
-    );
-  }
-  try {
-    let initial: ReindexResponse;
-    try {
-      initial = await session.indexer.reindex();
-    } catch (error) {
-      throw new CliError(
-        `本地索引失败：${error instanceof Error ? error.message : String(error)}`,
-        {
-          hint: '确认文档根目录存在且可读、数据目录可写；详情可设置 DEVDOCK_DEBUG=1 查看。',
-          cause: error,
-        },
-      );
-    }
-    printResult(ctx, initial, 'local', json, '首次索引完成');
-    try {
-      await session.indexer.startWatching();
-    } catch (error) {
-      throw new CliError(
-        `启动文件监听失败：${error instanceof Error ? error.message : String(error)}`,
-        {
-          hint: '检查文档根目录是否存在且可读；可运行 `devdock index` 做一次手动索引。',
-          cause: error,
-        },
-      );
-    }
-    watchLog(
-      ctx,
-      json,
-      `正在监听文档目录（Ctrl+C 停止）：${config.docs.roots.map((root) => `${root.name} → ${root.path}`).join('；')}`,
-    );
-    const signal = await waitForTerminationSignal();
-    watchLog(ctx, json, `收到 ${signal}，正在停止监听并等待索引任务结束…`);
-    try {
-      await session.indexer.stopWatching();
-    } catch (error) {
-      ctx.ui.warn(`停止监听时出错：${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (!json) {
-      ctx.ui.success('已停止监听。');
-    }
-    return 0;
-  } finally {
-    session.close();
   }
 }
 
 /**
- * `devdock index [--watch] [--json]`:
- * - normal: API-first reindex (POST /api/v1/docs/reindex), local DocIndexer fallback;
- * - --watch: always local DocIndexer: initial reindex, then watch until SIGINT/SIGTERM.
+ * `devdock index [--json]` (v0.4.0, no local watch):
+ * API-first `POST /api/v1/docs/reindex` (all DB-registered GitHub/Gitea docs
+ * repositories); when the server is unreachable, run the local DocIndexer
+ * against `<dataDir>/devdock.db` — the new indexer reads `doc_repos` rows, so
+ * no config roots / watcher are involved.
  */
 export async function runIndex(ctx: CliRuntime, options: IndexOptions = {}): Promise<number> {
   const { config } = loadCliConfig(ctx);
   const json = options.json === true;
-  if (options.watch === true) {
-    return runWatch(ctx, config, json);
-  }
   const outcome = await reindexViaApiOrLocal(ctx, config);
   if (outcome.source === 'local') {
     ctx.ui.warn(
-      '控制服务未运行，已直接使用本地 DocIndexer 索引到 <dataDir>/devdock.db；启动服务后即可查询（或在运行中的服务上重新执行以走 API）。',
+      '控制服务未运行，已直接使用本地 DocIndexer 按数据库中的 doc_repos 索引到 <dataDir>/devdock.db；启动服务后即可查询（或在运行中的服务上重新执行以走 API）。',
     );
   } else if (!json) {
     ctx.ui.dim('  来源：控制 API（POST /api/v1/docs/reindex）');

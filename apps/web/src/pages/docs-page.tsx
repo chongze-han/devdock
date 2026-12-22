@@ -1,39 +1,37 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DocCategory, DocSummary, SearchResult } from '@devdock/shared';
-import { Link } from 'react-router-dom';
-import { useDocList, useDocStats, useSearchDocs } from '../api/docs';
-import { DocCard, type DocCardModel } from '../components/doc-card';
+import type { DocRepoView, SearchResult } from '@devdock/shared';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useDocRepos, useDocStats, useRemoveRepo, useSearchDocs, useSyncRepo } from '../api/docs';
+import { AddRepoModal } from '../components/add-repo-modal';
+import { ApiErrorBanner, Banner } from '../components/banner';
+import { ConfirmDialog } from '../components/confirm-dialog';
+import { DocRow, type DocRowModel } from '../components/doc-row';
 import { Icon } from '../components/icon';
 import { Pagination } from '../components/pagination';
+import { RepoCard } from '../components/repo-card';
 import { EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui';
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { useDocumentTitle } from '../hooks/use-document-title';
 import { DEFAULT_PAGE_SIZE } from '../lib/api-url';
-import { CATEGORY_LABELS, CATEGORY_ORDER } from '../lib/categories';
 import { cx } from '../lib/class-names';
 import { getErrorMessage } from '../lib/errors';
 import { formatDateTime, formatNumber } from '../lib/format';
+import { repoNameFromDocId, repoPath } from '../lib/repos';
 
 export const SEARCH_DEBOUNCE_MS = 250;
-const DIRECTORY_PREVIEW_LIMIT = 8;
-const TAG_PREVIEW_LIMIT = 14;
-const SKELETON_COUNT = 6;
+const REPO_SKELETON_COUNT = 4;
 
-function toListCard(doc: DocSummary): DocCardModel {
-  return {
-    id: doc.id,
-    title: doc.title,
-    category: doc.category,
-    tags: doc.tags,
-    date: doc.date,
-    directory: doc.directory,
-    description: doc.description,
-    excerpt: doc.excerpt,
-    snippet: null,
-  };
+function noticeFromLocationState(state: unknown): string | null {
+  if (state && typeof state === 'object' && 'notice' in state) {
+    const value = (state as { notice?: unknown }).notice;
+    return typeof value === 'string' && value.trim() ? value : null;
+  }
+  return null;
 }
 
-function toSearchCard(result: SearchResult): DocCardModel {
+function toSearchDocRow(result: SearchResult, repos: Map<string, DocRepoView>): DocRowModel {
+  const repoName = repoNameFromDocId(result.id);
+  const repo = repos.get(repoName);
   return {
     id: result.id,
     title: result.title,
@@ -41,73 +39,100 @@ function toSearchCard(result: SearchResult): DocCardModel {
     tags: result.tags,
     date: result.date,
     directory: result.directory,
-    description: null,
-    excerpt: '',
     snippet: result.snippet,
+    repo: {
+      name: repoName,
+      title: repo?.title ?? repoName,
+      provider: repo?.provider,
+    },
   };
 }
 
-function DocCardSkeleton() {
+function RepoCardSkeleton() {
   return (
-    <div className="doc-card doc-card--skeleton" aria-hidden="true">
-      <div className="skeleton-card-top">
-        <Skeleton width={72} height={22} radius={999} />
-        <Skeleton width={80} height={14} />
+    <div className="repo-card card repo-card--skeleton" aria-hidden="true">
+      <div className="repo-card-head">
+        <Skeleton width={42} height={42} radius={12} />
+        <div className="repo-card-heading">
+          <Skeleton width={124} height={20} radius={999} />
+          <Skeleton width="62%" height={22} />
+          <Skeleton width="48%" height={13} />
+        </div>
       </div>
-      <Skeleton width="72%" height={22} />
       <div className="skeleton-card-lines">
-        <Skeleton width="100%" height={14} />
-        <Skeleton width="92%" height={14} />
-        <Skeleton width="58%" height={14} />
+        <Skeleton width="94%" height={14} />
+        <Skeleton width="72%" height={14} />
       </div>
-      <div className="skeleton-card-foot">
-        <Skeleton width={118} height={14} />
-        <Skeleton width={68} height={14} />
+      <div className="repo-card-stats">
+        <Skeleton width={76} height={16} />
+        <Skeleton width={92} height={16} />
+        <Skeleton width={70} height={16} />
+      </div>
+      <div className="skeleton-card-lines">
+        <Skeleton width="100%" height={28} radius={999} />
+      </div>
+      <div className="repo-card-foot">
+        <Skeleton width={180} height={14} />
+        <Skeleton width={200} height={32} radius={10} />
+      </div>
+    </div>
+  );
+}
+
+function SearchRowSkeleton() {
+  return (
+    <div className="doc-row card" aria-hidden="true">
+      <div className="skeleton-card-lines">
+        <Skeleton width={160} height={18} radius={999} />
+        <Skeleton width="48%" height={22} />
+        <Skeleton width="92%" height={14} />
+        <Skeleton width="66%" height={14} />
       </div>
     </div>
   );
 }
 
 /**
- * `/` — document library.
+ * `/` — repository-first document library.
  *
- * Empty search input shows the paginated `/docs` list and never calls
- * `/search`; a non-empty (trimmed) query after a 250ms debounce switches to
- * `/search` with server-highlighted snippets and FTS/LIKE mode metadata.
- * Category / directory / tag filters are shared by both modes.
+ * Empty search input shows one card per configured GitHub/Gitea repository and
+ * never calls `/search`. A non-empty trimmed query (after a 250ms debounce)
+ * switches to server-highlighted, document-level search result rows; clearing
+ * the query restores the repository cards.
  */
 export function DocsPage() {
   useDocumentTitle('文档库');
+  const navigate = useNavigate();
+  const location = useLocation();
   const [searchInput, setSearchInput] = useState('');
   const debouncedValue = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS);
   const trimmedQuery = debouncedValue.trim();
   const isSearching = trimmedQuery.length > 0;
-  const [category, setCategory] = useState<DocCategory | undefined>(undefined);
-  const [directory, setDirectory] = useState<string | undefined>(undefined);
-  const [tag, setTag] = useState<string | undefined>(undefined);
-  const [page, setPage] = useState(1);
-  const [showAllDirectories, setShowAllDirectories] = useState(false);
-  const [showAllTags, setShowAllTags] = useState(false);
+  const [searchPage, setSearchPage] = useState(1);
+  const [addOpen, setAddOpen] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<DocRepoView | null>(null);
+  const [notice, setNotice] = useState<string | null>(() =>
+    noticeFromLocationState(location.state),
+  );
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const reposQuery = useDocRepos();
   const statsQuery = useDocStats({ refetchInterval: 30_000 });
-  const stats = statsQuery.data;
-  const params = { page, pageSize: DEFAULT_PAGE_SIZE, category, directory, tag };
-  const listQuery = useDocList(params, { enabled: !isSearching });
-  const searchQuery = useSearchDocs(debouncedValue, params);
+  const searchQuery = useSearchDocs(debouncedValue, {
+    page: searchPage,
+    pageSize: DEFAULT_PAGE_SIZE,
+  });
+  const syncRepo = useSyncRepo();
+  const removeRepo = useRemoveRepo();
 
-  const listData = listQuery.data;
+  const repos = reposQuery.data?.items ?? [];
+  const repoBySlug = new Map(repos.map((repo) => [repo.name, repo]));
+  const stats = statsQuery.data;
   const searchData = searchQuery.data;
-  const resultsMeta = isSearching ? searchData : listData;
-  const cards: DocCardModel[] = isSearching
-    ? (searchData?.items ?? []).map(toSearchCard)
-    : (listData?.items ?? []).map(toListCard);
-  const loadingInitial = isSearching ? searchQuery.isPending : listQuery.isPending;
-  const fetching = isSearching ? searchQuery.isFetching : listQuery.isFetching;
-  const isError = isSearching ? searchQuery.isError : listQuery.isError;
-  const error = isSearching ? searchQuery.error : listQuery.error;
+  const syncingName = syncRepo.isPending ? syncRepo.variables : null;
   const typingNotSettled = searchInput.trim() !== trimmedQuery;
-  const showSearchSpinner = isSearching && (fetching || typingNotSettled);
+  const showSearchSpinner = isSearching && (searchQuery.isFetching || typingNotSettled);
+  const searchRows = (searchData?.items ?? []).map((result) => toSearchDocRow(result, repoBySlug));
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -135,167 +160,65 @@ export function DocsPage() {
     };
   }, []);
 
-  const hasFilters = category !== undefined || directory !== undefined || tag !== undefined;
-
   function handleSearchChange(value: string): void {
     setSearchInput(value);
-    setPage(1);
+    setSearchPage(1);
   }
 
   function clearSearch(): void {
     setSearchInput('');
-    setPage(1);
+    setSearchPage(1);
     searchInputRef.current?.focus();
   }
 
-  function selectCategory(next: DocCategory | undefined): void {
-    setCategory(next);
-    setPage(1);
+  function changeSearchPage(nextPage: number): void {
+    setSearchPage(nextPage);
+    window.requestAnimationFrame?.(() => {
+      document.getElementById('docs-results')?.scrollIntoView({ block: 'start' });
+    });
   }
 
-  function selectDirectory(next: string | undefined): void {
-    setDirectory(next);
-    setPage(1);
+  function openAddModal(): void {
+    setNotice(null);
+    setAddOpen(true);
   }
 
-  function selectTag(next: string | undefined): void {
-    setTag(next);
-    setPage(1);
+  function handleAdded(repo: DocRepoView): void {
+    setAddOpen(false);
+    void navigate(repoPath(repo.name));
   }
 
-  function clearFilters(): void {
-    setCategory(undefined);
-    setDirectory(undefined);
-    setTag(undefined);
-    setPage(1);
-  }
-
-  function resetEverything(): void {
-    setSearchInput('');
-    setCategory(undefined);
-    setDirectory(undefined);
-    setTag(undefined);
-    setPage(1);
-  }
-
-  function changePage(next: number): void {
-    setPage(next);
-    const anchor = document.getElementById('docs-results');
-    if (anchor) {
-      anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  async function handleSync(repo: DocRepoView): Promise<void> {
+    if (syncingName) {
+      return;
     }
-  }
-
-  function retryActive(): void {
-    if (isSearching) {
-      void searchQuery.refetch();
-    } else {
-      void listQuery.refetch();
-    }
-  }
-
-  const directories = (stats?.byDirectory ?? [])
-    .slice()
-    .sort(
-      (left, right) => right.count - left.count || left.value.localeCompare(right.value, 'zh-CN'),
-    );
-  const tags = (stats?.tags ?? [])
-    .slice()
-    .sort(
-      (left, right) => right.count - left.count || left.value.localeCompare(right.value, 'zh-CN'),
-    );
-  const visibleDirectories = showAllDirectories
-    ? directories
-    : directories.filter(
-        (entry, index) => index < DIRECTORY_PREVIEW_LIMIT || entry.value === directory,
+    setNotice(null);
+    try {
+      const result = await syncRepo.mutateAsync(repo.name);
+      const { reindex } = result;
+      const errors = reindex.errors.length > 0 ? `，${reindex.errors.length} 篇存在解析错误` : '';
+      setNotice(
+        `仓库「${result.repo.title || repo.title}」同步完成：新增/更新 ${formatNumber(reindex.indexed)} 篇，未变化 ${formatNumber(reindex.unchanged)} 篇，移除 ${formatNumber(reindex.removed)} 篇${errors}。`,
       );
-  const visibleTags = showAllTags
-    ? tags
-    : tags.filter((entry, index) => index < TAG_PREVIEW_LIMIT || entry.value === tag);
-  const selectedTagOutsideList =
-    tag !== undefined && !visibleTags.some((entry) => entry.value === tag);
-
-  function renderEmptyState() {
-    if (isSearching) {
-      return (
-        <EmptyState
-          icon="search"
-          title="没有找到匹配的文档"
-          description={
-            <>
-              没有与「{searchData?.query ?? trimmedQuery}」匹配的文档
-              {hasFilters ? '（已应用分类 / 目录 / 标签筛选）' : ''}
-              。可以尝试更换关键词、缩短查询，或清空筛选后再试。
-            </>
-          }
-          action={
-            <>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  resetEverything();
-                }}
-              >
-                <Icon name="x" size={15} /> 清除搜索与筛选
-              </button>
-              {hasFilters ? (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={clearFilters}>
-                  仅清空过滤
-                </button>
-              ) : null}
-            </>
-          }
-        />
-      );
+    } catch {
+      // `syncRepo.error` is rendered by the ApiErrorBanner above; the card also
+      // shows the server-side `syncError` after the repos query is invalidated.
     }
-    if (resultsMeta && resultsMeta.total > 0 && page > resultsMeta.totalPages) {
-      return (
-        <EmptyState
-          icon="file-text"
-          title="这一页没有内容"
-          description="文档数量可能已发生变化，请回到第一页继续浏览。"
-          action={
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                changePage(1);
-              }}
-            >
-              回到第一页
-            </button>
-          }
-        />
-      );
-    }
-    if (hasFilters) {
-      return (
-        <EmptyState
-          icon="folder"
-          title="当前筛选下没有文档"
-          description="试试调整分类、目录或标签，或清空筛选查看全部文档。"
-          action={
-            <button type="button" className="btn btn-primary btn-sm" onClick={clearFilters}>
-              <Icon name="x" size={15} /> 清空过滤
-            </button>
-          }
-        />
-      );
-    }
-    return (
-      <EmptyState
-        icon="docs"
-        title="文档库还是空的"
-        description="把 Markdown 文档放入已配置的文档根目录，然后到「索引」页面重建索引，文档就会出现在这里。"
-        action={
-          <Link to="/index" className="btn btn-primary btn-sm">
-            <Icon name="database" size={15} /> 前往索引管理
-          </Link>
-        }
-      />
-    );
   }
+
+  async function handleRemoveConfirm(): Promise<void> {
+    if (!removeTarget) {
+      return;
+    }
+    const target = removeTarget;
+    await removeRepo.mutateAsync(target.name);
+    setRemoveTarget(null);
+    setNotice(`仓库「${target.title}」已移除。`);
+  }
+
+  const reposSummary = stats
+    ? `共 ${formatNumber(stats.repos.length)} 个仓库 · ${formatNumber(stats.totalDocs)} 篇文档`
+    : `共 ${formatNumber(repos.length)} 个仓库`;
 
   return (
     <div className="docs-page">
@@ -307,16 +230,22 @@ export function DocsPage() {
             <div>
               <div className="eyebrow">
                 <span className="eyebrow-dot" aria-hidden="true" />
-                本地知识库
+                REPOSITORY LIBRARY
               </div>
               <h1 className="docs-hero-title">文档库</h1>
               <p className="docs-hero-sub">
-                浏览本地 Markdown 笔记，或输入关键词在标题、标签与正文中即时检索。
+                按 GitHub / Gitea
+                仓库浏览文档：进入仓库查看文件夹与文档，或输入关键词在全部文档中即时检索。
               </p>
             </div>
-            <Link to="/index" className="hero-index-link">
-              <Icon name="database" size={16} /> 索引管理 <Icon name="arrow-right" size={14} />
-            </Link>
+            <div className="hero-actions">
+              <button type="button" className="btn btn-primary docs-add-btn" onClick={openAddModal}>
+                <Icon name="plus" size={16} /> 添加仓库
+              </button>
+              <Link to="/index" className="hero-index-link">
+                <Icon name="database" size={16} /> 索引管理 <Icon name="arrow-right" size={14} />
+              </Link>
+            </div>
           </div>
 
           <form
@@ -341,7 +270,7 @@ export function DocsPage() {
               onChange={(event) => {
                 handleSearchChange(event.target.value);
               }}
-              placeholder="搜索标题、正文、标签… 试试「机器学习」或「实验」"
+              placeholder="搜索文档标题、正文、标签… 试试「机器学习」或「实验」"
               autoComplete="off"
               spellCheck={false}
               enterKeyHint="search"
@@ -366,11 +295,18 @@ export function DocsPage() {
             </span>
           </form>
           <p id="search-hint" className="search-hint">
-            <Icon name="info" size={13} /> 输入即搜（250ms 防抖）：全部词 ≥ 3 个字符走 FTS5 trigram
-            索引，短词自动回退 LIKE 扫描；空查询不请求搜索。
+            <Icon name="info" size={13} /> 输入即搜（250ms
+            防抖）：空查询不请求搜索，仅显示仓库卡片； 非空查询进入文档级搜索结果，全部词 ≥ 3
+            个字符走 FTS5 trigram 索引，短词自动回退 LIKE 扫描。
           </p>
 
           <div className="hero-meta">
+            {reposQuery.data ? (
+              <span className="hero-meta-item">
+                <Icon name="git" size={14} />
+                <strong>{formatNumber(repos.length)}</strong> 个仓库
+              </span>
+            ) : null}
             {stats ? (
               <>
                 <span className="hero-meta-item">
@@ -387,238 +323,43 @@ export function DocsPage() {
                     ? `上次索引 ${formatDateTime(stats.lastIndexedAt)}`
                     : '尚未建立索引'}
                 </span>
-                <span
-                  className={cx(
-                    'hero-meta-item',
-                    'hero-watch',
-                    stats.watching ? 'is-on' : 'is-off',
-                  )}
-                >
-                  <span
-                    className={cx(
-                      'status-dot',
-                      stats.watching ? 'status-dot--ok' : 'status-dot--idle',
-                    )}
-                  />
-                  {stats.watching ? '文件监听中' : '文件监听未启用'}
-                </span>
               </>
             ) : statsQuery.isError ? (
               <span className="hero-meta-item hero-meta-warn">
-                <Icon name="alert" size={14} /> 统计信息暂不可用（不影响文档列表）
+                <Icon name="alert" size={14} /> 统计信息暂不可用（不影响仓库列表）
               </span>
-            ) : (
-              <>
-                <Skeleton width={112} height={14} />
-                <Skeleton width={100} height={14} />
-                <Skeleton width={170} height={14} />
-              </>
-            )}
+            ) : null}
           </div>
         </div>
-      </section>
-
-      <section className="filter-card" aria-label="筛选文档">
-        <div className="filter-top">
-          <div className="category-tabs" role="tablist" aria-label="文档分类">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={category === undefined}
-              className={cx('cat-tab', category === undefined && 'active')}
-              onClick={() => {
-                selectCategory(undefined);
-              }}
-            >
-              全部
-              {stats ? <span className="cat-count">{formatNumber(stats.totalDocs)}</span> : null}
-            </button>
-            {CATEGORY_ORDER.map((item) => (
-              <button
-                type="button"
-                role="tab"
-                key={item}
-                aria-selected={category === item}
-                className={cx('cat-tab', category === item && 'active')}
-                onClick={() => {
-                  selectCategory(category === item ? undefined : item);
-                }}
-              >
-                {CATEGORY_LABELS[item]}
-                {stats ? (
-                  <span className="cat-count">{formatNumber(stats.byCategory[item])}</span>
-                ) : null}
-              </button>
-            ))}
-          </div>
-          {hasFilters ? (
-            <button type="button" className="filter-clear" onClick={clearFilters}>
-              <Icon name="x" size={14} /> 清空过滤
-            </button>
-          ) : null}
-        </div>
-
-        <div className="filter-rows">
-          <div className="filter-row">
-            <span className="filter-label">
-              <Icon name="folder" size={15} /> 目录
-            </span>
-            <div className="chips">
-              <button
-                type="button"
-                className={cx('chip', directory === undefined && 'active')}
-                onClick={() => {
-                  selectDirectory(undefined);
-                }}
-              >
-                全部目录
-              </button>
-              {visibleDirectories.map((entry) => (
-                <button
-                  type="button"
-                  key={entry.value}
-                  className={cx('chip', directory === entry.value && 'active')}
-                  onClick={() => {
-                    selectDirectory(directory === entry.value ? undefined : entry.value);
-                  }}
-                >
-                  <span className="chip-text">{entry.value}</span>
-                  <span className="chip-count">{entry.count}</span>
-                </button>
-              ))}
-              {!stats && statsQuery.isPending ? (
-                <>
-                  <Skeleton width={88} height={26} radius={999} />
-                  <Skeleton width={68} height={26} radius={999} />
-                </>
-              ) : null}
-              {stats && stats.byDirectory.length === 0 ? (
-                <span className="chips-empty">暂无目录</span>
-              ) : null}
-              {directories.length > DIRECTORY_PREVIEW_LIMIT ? (
-                <button
-                  type="button"
-                  className="chip-toggle"
-                  onClick={() => {
-                    setShowAllDirectories((prev) => !prev);
-                  }}
-                >
-                  {showAllDirectories ? '收起' : `展开全部 ${directories.length} 个`}
-                  <Icon
-                    name="chevron-down"
-                    size={13}
-                    className={showAllDirectories ? 'flip-y' : undefined}
-                  />
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="filter-row">
-            <span className="filter-label">
-              <Icon name="tag" size={15} /> 标签
-            </span>
-            <div className="chips">
-              <button
-                type="button"
-                className={cx('chip', tag === undefined && 'active')}
-                onClick={() => {
-                  selectTag(undefined);
-                }}
-              >
-                全部标签
-              </button>
-              {selectedTagOutsideList ? (
-                <button
-                  type="button"
-                  className="chip active"
-                  onClick={() => {
-                    selectTag(undefined);
-                  }}
-                >
-                  <span className="chip-text">#{tag}</span>
-                  <span className="chip-count">
-                    <Icon name="x" size={11} />
-                  </span>
-                </button>
-              ) : null}
-              {visibleTags.map((entry) => (
-                <button
-                  type="button"
-                  key={entry.value}
-                  className={cx('chip', 'chip--tag', tag === entry.value && 'active')}
-                  onClick={() => {
-                    selectTag(tag === entry.value ? undefined : entry.value);
-                  }}
-                >
-                  <span className="chip-text">#{entry.value}</span>
-                  <span className="chip-count">{entry.count}</span>
-                </button>
-              ))}
-              {!stats && statsQuery.isPending ? (
-                <>
-                  <Skeleton width={62} height={26} radius={999} />
-                  <Skeleton width={84} height={26} radius={999} />
-                  <Skeleton width={72} height={26} radius={999} />
-                </>
-              ) : null}
-              {stats && stats.tags.length === 0 ? (
-                <span className="chips-empty">暂无标签</span>
-              ) : null}
-              {tags.length > TAG_PREVIEW_LIMIT ? (
-                <button
-                  type="button"
-                  className="chip-toggle"
-                  onClick={() => {
-                    setShowAllTags((prev) => !prev);
-                  }}
-                >
-                  {showAllTags ? '收起' : `展开全部 ${tags.length} 个`}
-                  <Icon
-                    name="chevron-down"
-                    size={13}
-                    className={showAllTags ? 'flip-y' : undefined}
-                  />
-                </button>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        {statsQuery.isError ? (
-          <div className="filter-warning">
-            <Icon name="alert" size={14} /> 分类计数与筛选项加载失败：
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => {
-                void statsQuery.refetch();
-              }}
-            >
-              重试
-            </button>
-          </div>
-        ) : null}
       </section>
 
       <div id="docs-results" className="docs-results">
-        {loadingInitial ? (
-          <div className="docs-grid" aria-busy="true" aria-label="正在加载文档">
-            {Array.from({ length: SKELETON_COUNT }, (_, index) => (
-              <DocCardSkeleton key={index} />
-            ))}
-          </div>
-        ) : isError && !resultsMeta ? (
-          <ErrorState
-            error={error}
-            onRetry={retryActive}
-            title={isSearching ? '搜索失败' : '文档列表加载失败'}
+        {notice ? (
+          <Banner
+            tone="success"
+            title="操作完成"
+            onClose={() => {
+              setNotice(null);
+            }}
+          >
+            <p>{notice}</p>
+          </Banner>
+        ) : null}
+        {syncRepo.isError ? (
+          <ApiErrorBanner
+            error={syncRepo.error}
+            title="同步仓库失败"
+            onClose={() => {
+              syncRepo.reset();
+            }}
           />
-        ) : (
+        ) : null}
+
+        {isSearching ? (
           <>
             <div className="results-head">
               <div className="results-summary">
-                {isSearching && searchData ? (
+                {searchData ? (
                   <>
                     <span className="results-count">
                       找到 <strong>{formatNumber(searchData.total)}</strong> 条与{' '}
@@ -641,62 +382,221 @@ export function DocsPage() {
                     </span>
                     <span className="results-took">耗时 {searchData.tookMs} ms</span>
                   </>
-                ) : resultsMeta ? (
-                  <span className="results-count">
-                    共 <strong>{formatNumber(resultsMeta.total)}</strong> 篇文档
-                    {hasFilters ? '（已筛选）' : ''}
-                  </span>
-                ) : null}
-                {fetching && resultsMeta ? (
+                ) : (
+                  <span className="results-count">正在搜索文档…</span>
+                )}
+                {searchQuery.isFetching && searchData ? (
                   <span className="fetching-hint">
                     <Spinner size="sm" label="更新中" /> 更新中…
                   </span>
                 ) : null}
               </div>
               <div className="results-actions">
-                {isSearching && searchData?.mode === 'like' ? (
-                  <span className="results-note">
-                    <Icon name="info" size={13} /> 查询含短词，已回退 LIKE 扫描
-                  </span>
-                ) : null}
-                {hasFilters ? (
-                  <button type="button" className="link-btn" onClick={clearFilters}>
-                    <Icon name="x" size={13} /> 清空过滤
-                  </button>
-                ) : null}
+                <button type="button" className="link-btn" onClick={clearSearch}>
+                  <Icon name="x" size={13} /> 清空搜索，返回仓库
+                </button>
               </div>
             </div>
 
-            {isError && resultsMeta ? (
+            {searchQuery.isError && searchData ? (
               <div className="results-inline-error" role="alert">
-                <Icon name="alert" size={15} /> 刷新失败：{getErrorMessage(error)}
-                <button type="button" className="link-btn" onClick={retryActive}>
+                <Icon name="alert" size={15} /> 搜索刷新失败：{getErrorMessage(searchQuery.error)}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    void searchQuery.refetch();
+                  }}
+                >
                   重试
                 </button>
               </div>
             ) : null}
 
-            {cards.length > 0 ? (
+            {searchQuery.isPending ? (
+              <div className="doc-list" aria-busy="true" aria-label="正在搜索文档">
+                {Array.from({ length: 3 }, (_, index) => (
+                  <SearchRowSkeleton key={index} />
+                ))}
+              </div>
+            ) : searchQuery.isError && !searchData ? (
+              <ErrorState
+                error={searchQuery.error}
+                title="搜索失败"
+                onRetry={() => {
+                  void searchQuery.refetch();
+                }}
+              />
+            ) : searchRows.length > 0 ? (
               <>
-                <div className="docs-grid" aria-busy={fetching}>
-                  {cards.map((card) => (
-                    <DocCard key={card.id} doc={card} />
+                <div className="doc-list" aria-busy={searchQuery.isFetching}>
+                  {searchRows.map((row) => (
+                    <DocRow key={row.id} doc={row} />
                   ))}
                 </div>
                 <Pagination
-                  page={resultsMeta?.page ?? page}
-                  totalPages={resultsMeta?.totalPages ?? 0}
-                  total={resultsMeta?.total ?? 0}
-                  unit={isSearching ? '条结果' : '篇文档'}
-                  onPageChange={changePage}
+                  page={searchData?.page ?? searchPage}
+                  totalPages={searchData?.totalPages ?? 0}
+                  total={searchData?.total ?? 0}
+                  unit="条结果"
+                  onPageChange={changeSearchPage}
                 />
               </>
             ) : (
-              renderEmptyState()
+              <div className="card repo-empty">
+                <EmptyState
+                  icon="search"
+                  title="没有找到相关文档"
+                  description={
+                    <>
+                      没有与「{trimmedQuery}」匹配的文档。可以换一个关键词，或清空搜索返回仓库卡片。
+                    </>
+                  }
+                  action={
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={clearSearch}
+                    >
+                      <Icon name="x" size={15} /> 清空搜索
+                    </button>
+                  }
+                />
+              </div>
             )}
+          </>
+        ) : reposQuery.isPending ? (
+          <>
+            <div className="results-head">
+              <div className="results-summary">
+                <span className="results-count">正在加载文档仓库…</span>
+              </div>
+            </div>
+            <div className="repo-grid" aria-busy="true" aria-label="正在加载文档仓库">
+              {Array.from({ length: REPO_SKELETON_COUNT }, (_, index) => (
+                <RepoCardSkeleton key={index} />
+              ))}
+            </div>
+          </>
+        ) : reposQuery.isError && repos.length === 0 ? (
+          <ErrorState
+            error={reposQuery.error}
+            title="仓库列表加载失败"
+            onRetry={() => {
+              void reposQuery.refetch();
+            }}
+          />
+        ) : repos.length === 0 ? (
+          <div className="card repo-empty">
+            <EmptyState
+              icon="git"
+              title="还没有文档仓库"
+              description={
+                <>
+                  文档库现在只支持 GitHub / Gitea 仓库来源：添加一个仓库后，DevDock 会自动发现其中的
+                  docs 目录并建立索引。
+                </>
+              }
+              action={
+                <button type="button" className="btn btn-primary" onClick={openAddModal}>
+                  <Icon name="plus" size={16} /> 添加第一个仓库
+                </button>
+              }
+            />
+            <div className="repo-empty-cli">
+              <span>也可以在终端运行：</span>
+              <code>devdock docs add &lt;url&gt;</code>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="results-head">
+              <div className="results-summary">
+                <span className="results-count">{reposSummary}</span>
+                {reposQuery.isFetching ? (
+                  <span className="fetching-hint">
+                    <Spinner size="sm" label="刷新中" /> 更新中…
+                  </span>
+                ) : null}
+              </div>
+              <div className="results-actions">
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    void reposQuery.refetch();
+                  }}
+                >
+                  <Icon name="refresh" size={14} /> 刷新仓库
+                </button>
+              </div>
+            </div>
+
+            {reposQuery.isError ? (
+              <div className="results-inline-error" role="alert">
+                <Icon name="alert" size={15} /> 仓库刷新失败：{getErrorMessage(reposQuery.error)}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    void reposQuery.refetch();
+                  }}
+                >
+                  重试
+                </button>
+              </div>
+            ) : null}
+
+            <div className="repo-grid" aria-busy={reposQuery.isFetching}>
+              {repos.map((repo) => (
+                <RepoCard
+                  key={repo.name}
+                  repo={repo}
+                  syncing={syncingName === repo.name}
+                  onSync={(target) => {
+                    void handleSync(target);
+                  }}
+                  onRemove={(target) => {
+                    setNotice(null);
+                    setRemoveTarget(target);
+                  }}
+                />
+              ))}
+            </div>
           </>
         )}
       </div>
+
+      {addOpen ? (
+        <AddRepoModal
+          onClose={() => {
+            setAddOpen(false);
+          }}
+          onAdded={handleAdded}
+        />
+      ) : null}
+
+      {removeTarget ? (
+        <ConfirmDialog
+          title={`移除仓库「${removeTarget.title}」？`}
+          description={
+            <>
+              <p>
+                将从文档库移除该仓库及其 {formatNumber(removeTarget.counts.docs)} 篇文档索引；
+                GitHub/Gitea 上的源仓库不会被删除，之后仍可重新添加。
+              </p>
+              <p>该仓库的文件夹与文档链接将失效。</p>
+            </>
+          }
+          confirmLabel="确认移除"
+          tone="danger"
+          icon="trash"
+          onClose={() => {
+            setRemoveTarget(null);
+          }}
+          onConfirm={handleRemoveConfirm}
+        />
+      ) : null}
     </div>
   );
 }

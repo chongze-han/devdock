@@ -46,8 +46,9 @@ export function createIndexerLogger(ctx: CliRuntime): IndexerLogger {
 }
 
 /**
- * Open the local DB and create a DocIndexer for API-unavailable fallback /
- * --watch. `core/db` and `core/indexing` are imported lazily so API-first
+ * Open the local DB and create the repository-based DocIndexer for the
+ * API-unavailable fallback (it reads `doc_repos` rows itself). `core/db` and
+ * `core/indexing` are imported lazily so API-first
  * `devdock index` does not pay their (cold-start) cost.
  */
 export async function openLocalIndexer(
@@ -101,7 +102,7 @@ async function reindexLocally(ctx: CliRuntime, config: DevdockConfig): Promise<R
       throw error;
     }
     throw new CliError(`本地索引失败：${error instanceof Error ? error.message : String(error)}`, {
-      hint: '确认文档根目录存在且可读、数据目录可写；详情可设置 DEVDOCK_DEBUG=1 查看。',
+      hint: '确认数据目录可写且 doc_repos 对应的仓库检出目录存在（<dataDir>/repos/<name>/<folder>）；详情可设置 DEVDOCK_DEBUG=1 查看。',
       cause: error,
     });
   } finally {
@@ -113,7 +114,7 @@ async function reindexLocally(ctx: CliRuntime, config: DevdockConfig): Promise<R
  * Reindex through the running control API when possible (single writer, no DB
  * contention). A short preflight probe avoids a long hang on WSL when the
  * server is not listening; when unreachable, run DocIndexer directly against
- * `<dataDir>/devdock.db`.
+ * `<dataDir>/devdock.db` (v0.4 indexer reads only DB `doc_repos` rows).
  */
 export async function reindexViaApiOrLocal(
   ctx: CliRuntime,

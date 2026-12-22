@@ -77,11 +77,13 @@ function formatFailure(error: unknown): string {
  *
  * Responsibilities kept here (and not in app.ts/buildGateway):
  *  - validate env + load config, create the pino logger (optional DEVDOCK_LOG_FILE);
- *  - build the dependency graph, run the initial reindex, start the watcher and
- *    the proxy registry health timer;
+ *  - build the dependency graph, run the initial reindex (repository sources
+ *    from `doc_repos`) and start the proxy registry health timer;
  *  - listen on the control API port and the separate gateway port;
  *  - graceful SIGINT/SIGTERM shutdown of both listeners, WebSocket clients,
- *    watcher, registry timer and SQLite handle; non-zero exit on startup errors.
+ *    registry timer and SQLite handle; non-zero exit on startup errors.
+ * Document repositories are added/synced at runtime through `/api/v1/docs/repos`;
+ * there is no local docs root and no filesystem watcher.
  */
 async function main(): Promise<void> {
   let logger: Logger | undefined;
@@ -110,13 +112,6 @@ async function main(): Promise<void> {
       // best-effort cleanup
     }
     try {
-      if (deps !== undefined) {
-        await deps.indexer.stopWatching();
-      }
-    } catch {
-      // best-effort cleanup
-    }
-    try {
       deps?.dbHandle.close();
     } catch {
       // best-effort cleanup
@@ -135,8 +130,10 @@ async function main(): Promise<void> {
     app = await buildApp({ ...deps, webDistDir, https });
     gateway = await buildGateway({ config, registry: deps.registry, logger, https });
 
-    // Initial scan so the docs API has content immediately; per-file errors
-    // are isolated by the indexer and reported in the result.
+    // Initial scan of every imported repository in `doc_repos` so the docs API
+    // has content immediately; per-file errors are isolated by the indexer and
+    // reported in the result. There is no watcher: repositories change only via
+    // the repos API (add/sync/remove) or an explicit full reindex.
     try {
       const result = await deps.indexer.reindex();
       logger.info(
@@ -157,18 +154,6 @@ async function main(): Promise<void> {
       );
     }
 
-    if (config.docs.watch) {
-      try {
-        await deps.indexer.startWatching();
-        logger.info('document watcher started');
-      } catch (error) {
-        logger.error(
-          { err: error instanceof Error ? error : new Error(String(error)) },
-          'failed to start document watcher',
-        );
-      }
-    }
-
     deps.registry.start();
 
     await app.listen({ host: config.server.host, port: config.server.port });
@@ -181,7 +166,6 @@ async function main(): Promise<void> {
         gatewayUrl: `${scheme}://${displayHost(config.server.gatewayHost)}:${config.server.gatewayPort}`,
         webDistDir,
         webAvailable: existsSync(resolve(webDistDir, 'index.html')),
-        watch: config.docs.watch,
       },
       'devdock server started',
     );

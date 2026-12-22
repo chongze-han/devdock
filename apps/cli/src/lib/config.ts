@@ -119,9 +119,11 @@ export interface ExistingConfigResult {
 }
 
 /**
- * Detect v0.2.x deployment sections (`gitea`, `runner`) that the core config
- * loader now strips. Used by `init` for a migration notice; never used to
- * re-introduce those fields. Returns [] when the file is unreadable/malformed.
+ * Detect legacy keys that the core config loader strips for v0.4.0:
+ * - top-level `gitea` / `runner` (v0.2.x Docker deployment sections)
+ * - `docs.roots` / `docs.watch` (v0.3.x local docs sources; documents now come
+ *   only from GitHub/Gitea repositories registered through the control API).
+ * Used by `init` for a migration notice only; returns [] when unreadable.
  */
 export function detectLegacyConfigKeys(configPath: string): string[] {
   try {
@@ -134,7 +136,17 @@ export function detectLegacyConfigKeys(configPath: string): string[] {
       return [];
     }
     const record = raw as Record<string, unknown>;
-    return ['gitea', 'runner'].filter((key) => key in record);
+    const keys = ['gitea', 'runner'].filter((key) => key in record);
+    const docs = record.docs;
+    if (typeof docs === 'object' && docs !== null && !Array.isArray(docs)) {
+      const docsRecord = docs as Record<string, unknown>;
+      for (const key of ['roots', 'watch']) {
+        if (key in docsRecord) {
+          keys.push(`docs.${key}`);
+        }
+      }
+    }
+    return keys;
   } catch {
     return [];
   }

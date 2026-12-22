@@ -1,6 +1,6 @@
 import type BetterSqlite3 from 'better-sqlite3';
 
-export const LATEST_SCHEMA_VERSION = 1;
+export const LATEST_SCHEMA_VERSION = 2;
 
 const V1_SQL = `
 CREATE TABLE IF NOT EXISTS docs (
@@ -86,7 +86,32 @@ export interface Migration {
   sql: string;
 }
 
-export const migrations: readonly Migration[] = [{ version: 1, sql: V1_SQL }];
+const V2_SQL = `
+CREATE TABLE IF NOT EXISTS doc_repos (
+  name TEXT PRIMARY KEY NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  host TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  clone_url TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  ref TEXT,
+  folder TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_synced_at INTEGER,
+  last_commit TEXT,
+  sync_error TEXT
+);
+`;
+
+export const migrations: readonly Migration[] = [
+  { version: 1, sql: V1_SQL },
+  { version: 2, sql: V2_SQL },
+];
 
 /**
  * Programmatic, repeatable migrations. Uses PRAGMA user_version so a partially

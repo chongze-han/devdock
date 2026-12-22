@@ -3,6 +3,84 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] - 2026-12-22
+
+### Added
+
+- **仓库卡片式文档库**：文档来源改为 GitHub / Gitea 仓库；每个导入的「仓库 + 所选 docs 文件夹」是一张
+  文档库卡片（通常一个仓库一张卡；含多个 `docs` 目录的科研仓库可为不同项目的 docs 各建一张卡）。
+  DB 新增 `doc_repos` 表（migration v2），记录标题、provider、host/owner/repo、cloneUrl、ref、folder、
+  sourceUrl、同步时间、commit 与 syncError；checkout 位于 `<dataDir>/repos/<name>/<folder>`。
+- **保留 docs 内文件夹层级**：`DocRepoView.folders` 返回任意深度文件夹扁平树（`path/name/parent/docCount/directDocs`）
+  与 `rootDocs`；文件夹计数按子树统计，根目录/子目录/深层目录（如 `CR-2026-001/docs/01-文献/02-理论与方法/Niu2022`）
+  均可逐级浏览。
+- **Web 添加仓库**：文档库顶部「添加仓库」Modal，输入 GitHub/Gitea URL、可选 ref 与标题；
+  「自动发现目录」返回所有 `docs` 文件夹候选（推荐项高亮），也可由服务端自动选择或手动输入文件夹
+  （如 `docs/sample`、`CR-2026-001/docs`）；`REPO_FOLDER_REQUIRED` 时候选可直接重试；重复导入 409。
+- **仓库详情页 `/repos/:name`**：可折叠的任意深度文件夹树、面包屑、当前目录直接子文件夹 tiles 与直接文档行、
+  分页、同步/移除/打开源仓库；文档详情新增「返回仓库」。文档库 `/` 默认仓库卡片；搜索时仍显示文档级结果
+  （带仓库徽标与 `<mark>` snippet）；`/index` 改为仓库来源列表；主题三态、apiToken 保留。
+- **仓库文档 API**：`GET/POST /api/v1/docs/repos`、`POST /api/v1/docs/repos/discover`、
+  `GET/DELETE /api/v1/docs/repos/:name`、`POST /api/v1/docs/repos/:name/sync`；`GET /docs` 新增
+  `repo`、`folder` 过滤（folder 必须配 repo；`folder=''` 为根目录直接文档，不递归）；`GET /search`
+  新增 `repo` 过滤；`GET /docs/stats` 改为 `repos:[{name,title,docCount}]`、移除 `watching/roots`；
+  自动发现候选为所有名为 `docs`（大小写不敏感）且含 Markdown 的目录 + URL path hint。
+- **CLI 仓库命令**：`docs discover <url> [--ref]`、`docs add <url> [--path <folder>] [--ref] [--title]`、
+  `docs list`、`docs sync [name]`、`docs remove <name>`（均支持 `--json`，纯控制 API 客户端）。
+  `docs add` 省略 `--path` 时自动选择（根 docs 优先/唯一候选；多候选列出候选表并 rc=1）；`docs sync`
+  支持单仓/全部，部分失败 rc=1 且保留 `syncError`。
+
+### Changed
+
+- **文档来源仅限 GitHub / Gitea 仓库**：移除本地 Markdown 目录作为文档来源；配置 `docs` 仅保留
+  `{ignore, maxFileBytes}`（无 `roots`/`watch`）；不再有本地文件监听（chokidar 依赖移除）、`index --watch`、
+  `docs add --no-index`、sidecar `.source.json`、`docs add --name`（改用 `--title`，slug 名自动分配）。
+  旧 v0.3 配置的 `docs.roots`/`docs.watch` 加载时忽略、保存后移除；旧本地 roots 不再索引。
+- `init` 不再询问/创建本地文档目录，只配置 dataDir、control/gateway 两端口与是否启动；提示通过
+  Web「添加仓库」或 `devdock docs add` 添加来源；`index` 保留 API 优先/本地 `DocIndexer` 回退
+  （只读 DB `doc_repos`）；`status` 显示仓库列表/文档/索引/路由（无 roots/watching）。
+- Web 导航为 文档库/代理路由/索引；`/services` 仍 404；服务端移除 chokidar 依赖；资产/detail 仅能访问
+  已导入仓库的 docs 根（经 realpath/symlink 校验）。
+- 版本号升至 `0.4.0`（根包、各 workspace 包、`APP_VERSION`、Web 元数据、CLI `--version`）。
+
+### Removed
+
+- 本地文档目录配置/扫描、`docs.roots`/`docs.watch`、chokidar watcher、`index --watch`；
+  `apps/cli/src/lib/docs-import.ts` 本地 git 导入实现与旧 `tests/docs-import.test.ts`（105 用例）。
+- `apps/cli` 不再声明 `chokidar`；`apps/server` 不再声明 `chokidar`；`packages/core` 不再声明 `chokidar`。
+- 文档库逐 md 大卡片 UI（改为仓库卡片；搜索仍为文档级结果；仓库详情内为紧凑文档行）。
+
+### Verified
+
+- WSL：Node 26.15.1 / pnpm 12.30.1；`pnpm install --frozen-lockfile`、`pnpm -r typecheck` 34s、
+  `pnpm -r lint` 104s（0 error / 0 warning）、`pnpm -r test` **186s，52 test files / 698 tests**
+  （shared 1/9、core 16/284、server 10/105、cli 8/142、web 17/158）、`pnpm -r build` 8s、
+  `pnpm exec prettier --check .`、`node scripts/check-docs.mjs`（7 篇指南、135 链接、0 error/0 warning）全部通过。
+- 构建产物：`apps/server/dist/server.js` 278,603 B；`apps/cli/dist/index.js` 37,004 B + dist chunks；
+  `apps/web/dist` 556K（`index.html` 1,178 B、`theme-boot.js` 1,996 B、JS `index-D-sqmM-g.js` 442,255 B、
+  CSS `index-XDRy09RS.css` 118,140 B）；`node apps/cli/dist/index.js --version` → `0.4.0`。
+- 真实无 Docker e2e（本地 `git http-backend` smart-HTTP 模拟 Gitea 仓库，独立 dataDir/端口 13601/18680）：
+  `tests/e2e/smoke.mjs` **17/17 通过**（增强为：E2E_REPO_URL/FOLDER 必填；discover 候选 → add 导入仓库卡片 →
+  docs 文件夹树/精确 folder 过滤/rootDocs → stats.repos → 文档/资产/中文 FTS+LIKE+repo 过滤 → 路由/HTTP/SSE/WS/SSRF）；
+  输出 `health=ok v0.4.0 | repo=handbook docs=13 | docs=13 tags=39 | toc=9 links=4 | fts=5 like=6`；smoke 结束
+  自动删除其创建的仓库（`repos_after_cleanup=[]`）；`/api/v1/docker/status` 仍 404；`/theme-boot.js` 200。
+- CLI 真实 e2e（dist CLI→dist server，本地 smart-HTTP 3 仓库，端口 13501/18580）：`init --yes` 23.4s；
+  `docs discover` 候选 `docs`(推荐)+`guides/docs`；`docs add` 省略 `--path` 自动选 docs；多候选 → rc=1 候选表；
+  `--path handbook/docs --title 多候选手册` 成功；重复 409；`docs sync` 上游更新/部分失败/恢复；`docs remove`；
+  `status --json` `totalDocs=5`、`repos=[handbook 3, notes 2]`、无 roots/watching；`serve --stop` 后端口释放、
+  临时 git-http/HOME/data 清理；未触碰 `/root/devdock` 或 `local-workbench-*`。
+- Web：17 test files / 158 tests（新增仓库卡片/搜索、仓库详情文件夹树、添加仓库 Modal、repo utils；主题 39 测试保留）；
+  15 张 headless Chromium mock 截图（light/dark、桌面/移动、深 folder 树、Modal 候选）。真实后端/浏览器联调见 README 验证表。
+
+### Migration
+
+- v0.3.x → v0.4.0：配置里的 `docs.roots`/`docs.watch` 自动忽略并在保存后移除，其它字段保留；
+  DB 自动执行 migration v2（只新增 `doc_repos`，docs/搜索/代理路由数据保留）。
+- 旧本地文档目录不再被索引；旧 v0.3 CLI 导入过的仓库 sidecar 不再使用，也不会自动注册，需在 Web 或 CLI 重新
+  `docs add`（old `docs/*` 源仓库文件仍在原处，可重新导入；若旧配置含本地 Markdown，请将其放入 GitHub/Gitea
+  仓库的 docs 文件夹后再导入）。
+- 旧 `index --watch`、`docs add --no-index`、`docs add --name` 移除；分别改用同步刷新/自动索引/`--title`。
+
 ## [0.3.0] - 2026-12-22
 
 ### Removed

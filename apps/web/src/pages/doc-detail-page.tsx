@@ -19,6 +19,7 @@ import {
   formatDateTime,
   formatNumber,
 } from '../lib/format';
+import { repoLocationFromDoc, repoPath } from '../lib/repos';
 
 function decodeHash(hash: string): string {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash;
@@ -317,13 +318,22 @@ export function DocDetailPage() {
 
   const contentCount = countContent(loadedDoc.html);
   const dateLabel = formatDateLabel(loadedDoc.date);
+  const repoLocation = repoLocationFromDoc(loadedDoc);
 
   return (
     <div className="doc-detail">
       <div className="doc-crumb-row">
-        <Link to="/" className="back-link">
-          <Icon name="arrow-left" size={16} /> 返回文档库
-        </Link>
+        <div className="doc-crumb-links">
+          <Link to="/" className="back-link">
+            <Icon name="arrow-left" size={16} /> 返回文档库
+          </Link>
+          <Link
+            to={repoPath(repoLocation.repoName, repoLocation.folder)}
+            className="back-link back-link--repo"
+          >
+            <Icon name="git" size={16} /> 返回仓库
+          </Link>
+        </div>
         <span className="doc-crumb-dir">
           <Icon name="folder" size={14} /> {loadedDoc.root} / {loadedDoc.directory}
         </span>

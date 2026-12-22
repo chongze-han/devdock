@@ -125,7 +125,6 @@ describe('proxy schemas', () => {
 describe('config schema', () => {
   const minimal = {
     dataDir: '/tmp/devdock',
-    docs: { roots: [{ name: 'notes', path: '/tmp/docs' }] },
   };
 
   it('fills defaults for server/gateway/security', () => {
@@ -138,18 +137,7 @@ describe('config schema', () => {
     expect('runner' in config).toBe(false);
   });
 
-  it('enforces port, duplicate-root and non-loopback token constraints', () => {
-    expect(
-      devdockConfigSchema.safeParse({
-        ...minimal,
-        docs: {
-          roots: [
-            { name: 'a', path: '/a' },
-            { name: 'A', path: '/b' },
-          ],
-        },
-      }).success,
-    ).toBe(false);
+  it('enforces port and non-loopback token constraints and rejects local docs roots', () => {
     expect(
       devdockConfigSchema.safeParse({
         ...minimal,
@@ -181,5 +169,11 @@ describe('config schema', () => {
         server: { host: '0.0.0.0', apiToken: 'a-very-long-api-token' },
       }).success,
     ).toBe(true);
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        docs: { roots: [{ name: 'notes', path: '/tmp/docs' }] },
+      }).success,
+    ).toBe(false);
   });
 });

@@ -454,14 +454,24 @@ describe('Swagger /api/docs', () => {
     };
     expect(spec.openapi).toBe('3.0.3');
     expect(spec.info.title).toContain('devdock');
-    expect(spec.info.version).toBe('0.3.0');
-    expect(spec.tags.map((tag) => tag.name)).toEqual(['system', 'docs', 'search', 'proxy']);
+    expect(spec.info.version).toBe('0.4.0');
+    expect(spec.tags.map((tag) => tag.name)).toEqual([
+      'system',
+      'docs',
+      'repos',
+      'search',
+      'proxy',
+    ]);
 
     const expectedPaths: Record<string, string[]> = {
       '/api/v1/health': ['get'],
       '/api/v1/docs': ['get'],
       '/api/v1/docs/stats': ['get'],
       '/api/v1/docs/reindex': ['post'],
+      '/api/v1/docs/repos': ['get', 'post'],
+      '/api/v1/docs/repos/discover': ['post'],
+      '/api/v1/docs/repos/{name}': ['get', 'delete'],
+      '/api/v1/docs/repos/{name}/sync': ['post'],
       '/api/v1/docs/{*}': ['get'],
       '/api/v1/assets/{*}': ['get'],
       '/api/v1/search': ['get'],
@@ -481,12 +491,19 @@ describe('Swagger /api/docs', () => {
       }
     }
 
-    // v0.3.0: no service-deployment endpoints are published any more.
-    expect(Object.keys(spec.paths)).toEqual(Object.keys(expectedPaths));
+    // Exact path set: the v0.4 repository API is published and no removed
+    // service-deployment endpoints are present.
+    expect(Object.keys(spec.paths).sort()).toEqual(Object.keys(expectedPaths).sort());
+    const repoPaths = Object.keys(spec.paths).filter((path) => path.includes('/docs/repos'));
+    expect(repoPaths).toHaveLength(4);
+    expect(spec.paths['/api/v1/docs/repos']?.['post']?.tags).toContain('repos');
 
     // Request bodies are derived from the shared zod schemas.
     expect(spec.paths['/api/v1/proxy/routes']?.['post']?.requestBody).toBeDefined();
     expect(spec.paths['/api/v1/search']?.['get']).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repos']?.['post']?.requestBody).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repos/discover']?.['post']?.requestBody).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repos/{name}/sync']?.['post']?.requestBody).toBeDefined();
 
     const components = (
       json(specResponse) as { components?: { schemas?: Record<string, unknown> } }

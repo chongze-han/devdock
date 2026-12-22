@@ -42,6 +42,34 @@ export const indexErrors = sqliteTable('index_errors', {
   failedAt: integer('failed_at').notNull(),
 });
 
+/**
+ * Documentation repositories. Only GitHub/Gitea repositories imported through
+ * the repository docs feature can be document sources; there is no local
+ * filesystem root configuration. `name` is the unique slug used as the doc-id
+ * namespace (`<name>/<relative path>`); the checkout lives at
+ * `<dataDir>/repos/<name>` and the selected docs folder at
+ * `<dataDir>/repos/<name>/<folder>`.
+ */
+export const docRepos = sqliteTable('doc_repos', {
+  name: text('name').primaryKey(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  provider: text('provider').notNull(),
+  host: text('host').notNull(),
+  owner: text('owner').notNull(),
+  repo: text('repo').notNull(),
+  prefix: text('prefix').notNull(),
+  cloneUrl: text('clone_url').notNull(),
+  sourceUrl: text('source_url').notNull(),
+  ref: text('ref'),
+  folder: text('folder').notNull(),
+  addedAt: integer('added_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  lastSyncedAt: integer('last_synced_at'),
+  lastCommit: text('last_commit'),
+  syncError: text('sync_error'),
+});
+
 export const proxyRoutes = sqliteTable('proxy_routes', {
   id: text('id').primaryKey(),
   name: text('name').notNull().unique(),
@@ -64,4 +92,6 @@ export const meta = sqliteTable('meta', {
 export type DocsRow = typeof docs.$inferSelect;
 export type DocsInsert = typeof docs.$inferInsert;
 export type IndexErrorRow = typeof indexErrors.$inferSelect;
+export type DocRepoRow = typeof docRepos.$inferSelect;
+export type DocRepoInsert = typeof docRepos.$inferInsert;
 export type ProxyRouteRow = typeof proxyRoutes.$inferSelect;

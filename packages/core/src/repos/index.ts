@@ -1,0 +1,55 @@
+export { DocRepoManager, createDocRepoManager } from './manager.js';
+export type { DocRepoManagerOptions, RepoIndexer, RepoManagerLogger } from './manager.js';
+export {
+  computeFolderCandidates,
+  discoverRepo,
+  type ComputeCandidatesOptions,
+  type DiscoverRepoOptions,
+} from './discover.js';
+export {
+  GIT_MAX_BUFFER,
+  GIT_TIMEOUT_MS,
+  GitExecError,
+  assertRepoFolderPresent,
+  cloneRepoFolder,
+  createGitExec,
+  redactSensitiveText,
+  runGitWithErrors,
+  syncRepoFolder,
+  type CloneRepoFolderOptions,
+  type CloneRepoFolderResult,
+  type CreateGitExecOptions,
+  type GitCommandOptions,
+  type GitCommandResult,
+  type GitExec,
+  type GitExecErrorKind,
+  type GitFailureContext,
+  type RepoFolderCheck,
+  type SyncRepoFolderOptions,
+  type SyncRepoFolderResult,
+} from './git.js';
+export {
+  REPO_DEFAULT_FOLDER,
+  REPO_NAME_MAX_LENGTH,
+  allocateRepoName,
+  allocateRepoNameFromTitle,
+  applyRepoOverrides,
+  assertValidRepoName,
+  buildRepoSourceUrl,
+  getRepoDir,
+  getRepoDocsPath,
+  getReposDir,
+  isMarkdownPath,
+  parseRepoUrl,
+  slugifyRepoName,
+  sparseCheckoutPattern,
+  titleForFolder,
+  validateRepoFolder,
+  validateRepoRef,
+  type DocsProvider,
+  type ParsedRepoSource,
+  type RepoRefKind,
+  type RepoSourceOverrides,
+} from './url.js';
+export { buildDocRepoView, buildRepoFolderTree } from './view.js';
+export type { RepoDocSummary, RepoFolderTree } from './view.js';

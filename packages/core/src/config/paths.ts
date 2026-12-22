@@ -64,10 +64,11 @@ export function resolveConfigPath(explicit?: string, env: NodeJS.ProcessEnv = pr
 }
 
 /**
- * Resolve every filesystem path in a parsed config (dataDir, docs roots and
- * TLS files) against the directory that contains the config file. Paths are
- * already absolute when loaded via `loadConfig`; keeping absolute paths here
- * makes `parseConfig` and `saveConfig` safe to use standalone.
+ * Resolve every filesystem path in a parsed config (dataDir and TLS files)
+ * against the directory that contains the config file. Repository docs
+ * folders are derived from dataDir/repos instead of config. Paths are already
+ * absolute when loaded via `loadConfig`; keeping absolute paths here makes
+ * `parseConfig` and `saveConfig` safe to use standalone.
  */
 export function absolutizeConfigPaths(
   config: DevdockConfig,
@@ -79,13 +80,6 @@ export function absolutizeConfigPaths(
   return {
     ...config,
     dataDir: toAbsolutePath(config.dataDir, resolvedBase, homeDir),
-    docs: {
-      ...config.docs,
-      roots: config.docs.roots.map((root) => ({
-        ...root,
-        path: toAbsolutePath(root.path, resolvedBase, homeDir),
-      })),
-    },
     server:
       config.server.tls === undefined
         ? config.server

@@ -1,30 +1,33 @@
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
-import type { FSWatcher } from 'chokidar';
-import { watch } from 'chokidar';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
   docDirectoryFromId,
   reindexResponseSchema,
   type DevdockConfig,
   type DocStats,
-  type DocsRootConfig,
   type ReindexError,
   type ReindexResponse,
 } from '@devdock/shared';
 import { docs, type DevdockDb } from '../db/index.js';
+import { NotFoundError } from '../errors/index.js';
 import { renderMarkdown } from '../markdown/index.js';
 import { scanRoot } from './scan.js';
 import { getSqliteClient } from './sqlite.js';
 import { collectDocStats } from './stats.js';
-import type { IndexerLogger, IndexerOptions, IndexerStatus, ScannedFile } from './types.js';
+import type {
+  IndexerLogger,
+  IndexerOptions,
+  IndexerStatus,
+  ScannedFile,
+  ScanRootTarget,
+} from './types.js';
 
 const MAX_ERROR_LENGTH = 1000;
-const WATCH_DEBOUNCE_MS = 100;
-const WATCH_READY_TIMEOUT_MS = 2500;
 const META_LAST_INDEXED_AT = 'lastIndexedAt';
 const ROOT_ERROR_RELPATH = '';
+const REPO_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
 interface ExistingDocRow {
   id: string;
@@ -38,7 +41,7 @@ interface ErrorIdRow {
   id: string;
 }
 
-interface RootIndexResult {
+interface SourceIndexResult {
   indexed: number;
   unchanged: number;
   removed: number;
@@ -50,6 +53,30 @@ interface StoredError {
   relPath: string;
   error: string;
   failedAt: number;
+}
+
+/** A row from `doc_repos` plus the derived docs root description. */
+interface DocRepoSource {
+  name: string;
+  title: string;
+  folder: string;
+  addedAt: number;
+}
+
+interface RawRepoRow {
+  name?: unknown;
+  title?: unknown;
+  folder?: unknown;
+  added_at?: unknown;
+}
+
+interface ReindexCounts {
+  startedAt: number;
+  runTimestamp: number;
+  indexed: number;
+  unchanged: number;
+  removed: number;
+  errors: ReindexError[];
 }
 
 function resolveNow(options: IndexerOptions): () => number {
@@ -66,17 +93,6 @@ function resolveNow(options: IndexerOptions): () => number {
   return Date.now;
 }
 
-function normalizeIgnoreEntries(ignore: readonly string[]): string[] {
-  const normalized: string[] = [];
-  for (const raw of ignore) {
-    const entry = raw.trim().replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/\/+$/u, '');
-    if (entry !== '') {
-      normalized.push(entry);
-    }
-  }
-  return normalized;
-}
-
 function errorMessage(error: unknown): string {
   let raw: string;
   if (error instanceof Error) {
@@ -90,20 +106,84 @@ function errorMessage(error: unknown): string {
   return collapsed.length > MAX_ERROR_LENGTH ? collapsed.slice(0, MAX_ERROR_LENGTH) : collapsed;
 }
 
-function isMarkdownFile(filePath: string): boolean {
-  const extension = extname(filePath).toLowerCase();
-  return extension === '.md' || extension === '.markdown';
+function toNonNegativeTimestamp(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+function isInsideOrEqual(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  if (rel === '') {
+    return true;
+  }
+  if (isAbsolute(rel)) {
+    return false;
+  }
+  return rel !== '..' && !rel.startsWith(`..${sep}`);
+}
+
+function isStrictlyInside(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  if (rel === '' || isAbsolute(rel)) {
+    return false;
+  }
+  return rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
 /**
- * Incremental document indexer.
+ * Normalize the repository `folder` column into a safe relative POSIX path.
+ * Empty string / `.` mean the repository root. Returns null when the value is
+ * absolute or contains traversal / NUL / empty segments.
+ */
+function normalizeRepoFolder(folder: string): string | null {
+  let normalized = folder
+    .trim()
+    .replace(/\\/gu, '/')
+    .replace(/^\.\/+/u, '')
+    .replace(/\/+$/u, '');
+  if (normalized === '' || normalized === '.') {
+    return '';
+  }
+  if (normalized.startsWith('/') || normalized.includes('\0')) {
+    return null;
+  }
+  const parts = normalized.split('/');
+  for (const part of parts) {
+    if (part === '' || part === '.' || part === '..') {
+      return null;
+    }
+  }
+  normalized = parts.join('/');
+  return normalized;
+}
+
+function toRepoSource(row: RawRepoRow | undefined): DocRepoSource | undefined {
+  if (row === undefined || typeof row.name !== 'string' || row.name === '') {
+    return undefined;
+  }
+  return {
+    name: row.name,
+    title: typeof row.title === 'string' && row.title.trim() !== '' ? row.title : row.name,
+    folder: typeof row.folder === 'string' ? row.folder : '',
+    addedAt: typeof row.added_at === 'number' && Number.isFinite(row.added_at) ? row.added_at : 0,
+  };
+}
+
+/**
+ * Repository-backed document indexer.
  *
- * - constructor does not scan or watch; call `reindex()` / `startWatching()`
- * - `reindex()` runs are serialized through an internal queue
+ * Document sources are exclusively rows in `doc_repos` (GitHub/Gitea repos
+ * imported through the docs feature). There are no local config roots and no
+ * filesystem watcher: callers run `reindex()` for a full pass, or
+ * `reindexRepo(name)` after adding/syncing one repository. Both share one
+ * serial queue.
+ *
+ * - docs root for a source = `<dataDir>/repos/<name>/<folder>` (folder ''/'.'
+ *   means the checkout root); realpath containment is enforced against the
+ *   checkout directory so a symlinked folder cannot escape the repository.
  * - unchanged mtime+size files are skipped without reading; changed files are
- *   hash-compared, and only content changes are re-rendered
- * - per-file failures are isolated and recorded in `index_errors`
- * - docs rows are upserted/deleted through drizzle; FTS triggers follow
+ *   hash-compared, and only content changes are re-rendered.
+ * - per-file failures are isolated and recorded in `index_errors`.
+ * - docs rows are upserted/deleted through drizzle; FTS triggers follow.
  */
 export class DocIndexer {
   private readonly config: DevdockConfig;
@@ -111,15 +191,9 @@ export class DocIndexer {
   private readonly sqlite: ReturnType<typeof getSqliteClient>;
   private readonly logger: IndexerLogger | undefined;
   private readonly now: () => number;
-  private readonly ignore: readonly string[];
-  private readonly rootPaths: readonly string[];
   private lastIndexedAt: number | null = null;
-  private watching = false;
   private pending = 0;
   private queue: Promise<void> = Promise.resolve();
-  private watcher: FSWatcher | null = null;
-  private debounceTimer: NodeJS.Timeout | null = null;
-  private stopping = false;
 
   constructor(options: IndexerOptions) {
     this.config = options.config;
@@ -127,20 +201,50 @@ export class DocIndexer {
     this.sqlite = getSqliteClient(options.db);
     this.logger = options.logger;
     this.now = resolveNow(options);
-    this.ignore = normalizeIgnoreEntries(options.config.docs.ignore);
-    this.rootPaths = options.config.docs.roots.map((root) => resolve(root.path));
     this.lastIndexedAt = this.readLastIndexedAt();
   }
 
   /**
-   * Run an incremental scan. Concurrent calls are serialized: the second call
-   * starts after the first finishes and therefore sees its results.
+   * Re-scan every repository source in `doc_repos`. Sources removed from the
+   * table (or the whole table being empty) have their docs and errors cleaned.
+   * Concurrent calls are serialized: later calls see earlier results.
    */
   reindex(): Promise<ReindexResponse> {
+    return this.enqueue(() => this.runReindex());
+  }
+
+  /**
+   * Re-scan exactly one repository source, leaving other repositories' docs
+   * untouched. A missing `doc_repos` row rejects with 404 `REPO_NOT_FOUND`;
+   * a missing/unreadable checkout or docs folder is reported as a root-level
+   * error inside the resolved `ReindexResponse` (that repo's docs are cleared).
+   */
+  reindexRepo(name: string): Promise<ReindexResponse> {
+    return this.enqueue(() => this.runReindexRepo(name));
+  }
+
+  status(): IndexerStatus {
+    return {
+      indexing: this.pending > 0,
+      lastIndexedAt: this.lastIndexedAt,
+    };
+  }
+
+  getStats(): Promise<DocStats> {
+    return Promise.resolve(
+      collectDocStats({
+        db: this.db,
+        lastIndexedAt: this.lastIndexedAt,
+        indexing: this.pending > 0,
+      }),
+    );
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
     this.pending += 1;
     const run = this.queue.then(
-      () => this.runReindex(),
-      () => this.runReindex(),
+      () => task(),
+      () => task(),
     );
     this.queue = run.then(
       () => undefined,
@@ -151,160 +255,27 @@ export class DocIndexer {
     });
   }
 
-  status(): IndexerStatus {
-    return {
-      watching: this.watching,
-      indexing: this.pending > 0,
-      lastIndexedAt: this.lastIndexedAt,
-      roots: this.config.docs.roots.map((root) => ({ name: root.name, path: root.path })),
-    };
-  }
-
-  getStats(): Promise<DocStats> {
-    return Promise.resolve(
-      collectDocStats({
-        db: this.db,
-        config: this.config,
-        lastIndexedAt: this.lastIndexedAt,
-        watching: this.watching,
-        indexing: this.pending > 0,
-      }),
-    );
-  }
-
-  /**
-   * Watch all configured roots with chokidar v4. Initial scan events are
-   * ignored; Markdown changes and removed directories are debounced into an
-   * incremental `reindex()`. Call `reindex()` yourself for the initial build.
-   */
-  async startWatching(): Promise<void> {
-    if (this.watcher !== null) {
-      return;
-    }
-    if (this.rootPaths.length === 0) {
-      return;
-    }
-    this.stopping = false;
-    const watcher = watch([...this.rootPaths], {
-      ignoreInitial: true,
-      persistent: true,
-      followSymlinks: false,
-      ignored: (watchedPath: string) => this.isWatchedPathIgnored(watchedPath),
-    });
-    this.watcher = watcher;
-    this.watching = true;
-    watcher.on('all', (eventName: string, watchedPath: string) => {
-      this.onWatchEvent(eventName, watchedPath);
-    });
-    watcher.on('error', (error: unknown) => {
-      this.logger?.error('文件监听错误', { error: errorMessage(error) });
-    });
-    await new Promise<void>((settle) => {
-      let done = false;
-      let timer: NodeJS.Timeout | null = null;
-      const finish = (): void => {
-        if (done) {
-          return;
-        }
-        done = true;
-        if (timer !== null) {
-          clearTimeout(timer);
-          timer = null;
-        }
-        settle();
-      };
-      watcher.once('ready', finish);
-      watcher.once('error', finish);
-      timer = setTimeout(finish, WATCH_READY_TIMEOUT_MS);
-      timer.unref?.();
-    });
-  }
-
-  async stopWatching(): Promise<void> {
-    this.stopping = true;
-    if (this.debounceTimer !== null) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    const watcher = this.watcher;
-    this.watcher = null;
-    this.watching = false;
-    if (watcher !== null) {
-      try {
-        await watcher.close();
-      } catch (error) {
-        this.logger?.warn('关闭文件监听失败', { error: errorMessage(error) });
+  private readRepoSources(): DocRepoSource[] {
+    const rows = this.sqlite
+      .prepare(
+        'SELECT name, title, folder, added_at FROM doc_repos ORDER BY added_at ASC, name ASC',
+      )
+      .all() as RawRepoRow[];
+    const sources: DocRepoSource[] = [];
+    for (const row of rows) {
+      const source = toRepoSource(row);
+      if (source !== undefined) {
+        sources.push(source);
       }
     }
-    // Let a reindex that was already queued by an event finish so callers can
-    // safely inspect the DB right after stopWatching().
-    await this.queue;
-    this.stopping = false;
+    return sources;
   }
 
-  private onWatchEvent(eventName: string, watchedPath: string): void {
-    if (this.stopping || this.watcher === null) {
-      return;
-    }
-    const relevant = isMarkdownFile(watchedPath) || eventName === 'unlinkDir';
-    if (!relevant || this.isWatchedPathIgnored(watchedPath)) {
-      return;
-    }
-    this.scheduleReindex();
-  }
-
-  private scheduleReindex(): void {
-    if (this.debounceTimer !== null) {
-      clearTimeout(this.debounceTimer);
-    }
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      if (this.stopping) {
-        return;
-      }
-      void this.reindex().then(
-        (result) => {
-          this.logger?.info('监听增量索引完成', {
-            indexed: result.indexed,
-            unchanged: result.unchanged,
-            removed: result.removed,
-            errors: result.errors.length,
-          });
-        },
-        (error: unknown) => {
-          this.logger?.error('监听触发的索引失败', { error: errorMessage(error) });
-        },
-      );
-    }, WATCH_DEBOUNCE_MS);
-    this.debounceTimer.unref?.();
-  }
-
-  private isWatchedPathIgnored(watchedPath: string): boolean {
-    const resolved = resolve(watchedPath);
-    for (const rootPath of this.rootPaths) {
-      if (resolved === rootPath) {
-        return false;
-      }
-      if (resolved.startsWith(`${rootPath}${sep}`)) {
-        const rel = resolved.slice(rootPath.length + 1);
-        const segments = rel.split(sep);
-        for (const segment of segments) {
-          if (segment.startsWith('.') || this.ignore.includes(segment)) {
-            return true;
-          }
-        }
-        const relPosix = segments.join('/');
-        for (const entry of this.ignore) {
-          if (entry.includes('/') && (relPosix === entry || relPosix.startsWith(`${entry}/`))) {
-            return true;
-          }
-        }
-        return false;
-      }
-    }
-    // Paths outside known roots (e.g. parent dirs chokidar watches while a root
-    // is missing) are not ignored, so creating the root triggers a reindex.
-    return false;
+  private readRepoSource(name: string): DocRepoSource | undefined {
+    const row = this.sqlite
+      .prepare('SELECT name, title, folder, added_at FROM doc_repos WHERE name = ?')
+      .get(name) as RawRepoRow | undefined;
+    return toRepoSource(row);
   }
 
   private readLastIndexedAt(): number | null {
@@ -332,105 +303,231 @@ export class DocIndexer {
       .run(META_LAST_INDEXED_AT, String(value));
   }
 
+  private countDocs(): number {
+    const row = this.sqlite.prepare('SELECT COUNT(*) AS count FROM docs').get() as
+      { count?: number } | undefined;
+    return typeof row?.count === 'number' && row.count > 0 ? Math.floor(row.count) : 0;
+  }
+
+  /**
+   * Resolve `<dataDir>/repos/<name>/<folder>` to a canonical docs root. Rejects
+   * names/folders that traverse, a checkout or folder symlink that escapes the
+   * repos directory / checkout, and missing or non-directory paths.
+   */
+  private async resolveRepoRoot(source: DocRepoSource): Promise<ScanRootTarget> {
+    if (!REPO_NAME_PATTERN.test(source.name)) {
+      throw new Error(`仓库名称非法，无法定位检出目录: ${source.name}`);
+    }
+    const reposDir = resolve(this.config.dataDir, 'repos');
+    const checkoutAbs = resolve(reposDir, source.name);
+    if (!isStrictlyInside(reposDir, checkoutAbs)) {
+      throw new Error(`仓库检出目录越出仓库根目录: ${source.name}`);
+    }
+    let reposReal: string;
+    try {
+      reposReal = await realpath(reposDir);
+    } catch (error) {
+      throw new Error(`仓库检出目录不存在或无法访问: ${source.name}`, { cause: error });
+    }
+    let checkoutReal: string;
+    try {
+      checkoutReal = await realpath(checkoutAbs);
+    } catch (error) {
+      throw new Error(`仓库检出目录不存在或无法访问: ${source.name}`, { cause: error });
+    }
+    if (!isStrictlyInside(reposReal, checkoutReal)) {
+      throw new Error(`仓库检出目录越出仓库根目录: ${source.name}`);
+    }
+    let checkoutStats;
+    try {
+      checkoutStats = await stat(checkoutReal);
+    } catch (error) {
+      throw new Error(`仓库检出目录无法访问: ${source.name}`, { cause: error });
+    }
+    if (!checkoutStats.isDirectory()) {
+      throw new Error(`仓库检出路径不是目录: ${source.name}`);
+    }
+
+    const folder = normalizeRepoFolder(source.folder);
+    if (folder === null) {
+      throw new Error(`仓库文档目录配置非法: ${source.name}`);
+    }
+    if (folder === '') {
+      return { name: source.name, path: checkoutReal };
+    }
+    const rootAbs = resolve(checkoutReal, ...folder.split('/'));
+    if (!isStrictlyInside(checkoutReal, rootAbs)) {
+      throw new Error(`仓库文档目录越出仓库检出目录: ${source.name}`);
+    }
+    let rootReal: string;
+    try {
+      rootReal = await realpath(rootAbs);
+    } catch (error) {
+      throw new Error(`仓库文档目录不存在或无法访问: ${source.name}`, { cause: error });
+    }
+    if (!isInsideOrEqual(checkoutReal, rootReal)) {
+      throw new Error(`仓库文档目录越出仓库检出目录: ${source.name}`);
+    }
+    let rootStats;
+    try {
+      rootStats = await stat(rootReal);
+    } catch (error) {
+      throw new Error(`仓库文档目录无法访问: ${source.name}`, { cause: error });
+    }
+    if (!rootStats.isDirectory()) {
+      throw new Error(`仓库文档目录不是目录: ${source.name}`);
+    }
+    return { name: source.name, path: rootReal };
+  }
+
   private async runReindex(): Promise<ReindexResponse> {
     const startedAt = this.now();
-    const runTimestamp = Math.max(0, Math.floor(startedAt));
+    const runTimestamp = toNonNegativeTimestamp(startedAt);
     const errors: ReindexError[] = [];
     let indexed = 0;
     let unchanged = 0;
     let removed = 0;
 
-    for (const root of this.config.docs.roots) {
-      let files: ScannedFile[];
-      try {
-        files = await scanRoot(root, {
-          ignore: this.config.docs.ignore,
-          maxFileBytes: this.config.docs.maxFileBytes,
-        });
-      } catch (error) {
-        const message = errorMessage(error);
-        let deletedDocs = 0;
-        this.sqlite.transaction(() => {
-          deletedDocs = this.sqlite
-            .prepare('DELETE FROM docs WHERE root_name = ?')
-            .run(root.name).changes;
-          this.sqlite.prepare('DELETE FROM index_errors WHERE root_name = ?').run(root.name);
-          this.upsertError({
-            id: root.name,
-            rootName: root.name,
-            relPath: ROOT_ERROR_RELPATH,
-            error: message,
-            failedAt: runTimestamp,
-          });
-        })();
-        removed += deletedDocs;
-        errors.push({ id: root.name, error: message, failedAt: runTimestamp });
-        this.logger?.warn('文档根索引失败', { root: root.name, error: message });
-        continue;
-      }
-
-      const result = await this.indexRoot(root, files, errors, runTimestamp);
+    const sources = this.readRepoSources();
+    for (const source of sources) {
+      const result = await this.indexSource(source, errors, runTimestamp);
       indexed += result.indexed;
       unchanged += result.unchanged;
       removed += result.removed;
     }
 
-    removed += this.removeUnknownRoots();
-
-    const endedAt = this.now();
-    const completedAt = Math.max(
+    removed += this.removeUnknownSources(sources.map((source) => source.name));
+    return this.finishReindex({
+      startedAt,
       runTimestamp,
-      Number.isFinite(endedAt) ? Math.max(0, Math.floor(endedAt)) : runTimestamp,
-    );
-    const durationMs = Number.isFinite(endedAt) ? Math.max(0, Math.round(endedAt - startedAt)) : 0;
-    this.lastIndexedAt = completedAt;
-    this.writeLastIndexedAt(completedAt);
-
-    const totalRow = this.sqlite.prepare('SELECT COUNT(*) AS count FROM docs').get() as
-      { count?: number } | undefined;
-    const total =
-      typeof totalRow?.count === 'number' && totalRow.count > 0 ? Math.floor(totalRow.count) : 0;
-
-    const response = reindexResponseSchema.parse({
       indexed,
       unchanged,
       removed,
       errors,
+    });
+  }
+
+  private async runReindexRepo(name: string): Promise<ReindexResponse> {
+    const startedAt = this.now();
+    const runTimestamp = toNonNegativeTimestamp(startedAt);
+    const source = this.readRepoSource(name);
+    if (source === undefined) {
+      throw new NotFoundError(`文档仓库来源不存在: ${name}`, { code: 'REPO_NOT_FOUND' });
+    }
+    const errors: ReindexError[] = [];
+    const result = await this.indexSource(source, errors, runTimestamp);
+    return this.finishReindex({
+      startedAt,
+      runTimestamp,
+      indexed: result.indexed,
+      unchanged: result.unchanged,
+      removed: result.removed,
+      errors,
+    });
+  }
+
+  private finishReindex(counts: ReindexCounts): ReindexResponse {
+    const endedAt = this.now();
+    const completedAt = Math.max(
+      counts.runTimestamp,
+      Number.isFinite(endedAt) ? Math.max(0, Math.floor(endedAt)) : counts.runTimestamp,
+    );
+    const durationMs = Number.isFinite(endedAt)
+      ? Math.max(0, Math.round(endedAt - counts.startedAt))
+      : 0;
+    this.lastIndexedAt = completedAt;
+    this.writeLastIndexedAt(completedAt);
+
+    const total = this.countDocs();
+    const response = reindexResponseSchema.parse({
+      indexed: counts.indexed,
+      unchanged: counts.unchanged,
+      removed: counts.removed,
+      errors: counts.errors,
       total,
       durationMs,
       completedAt,
     });
     this.logger?.info('索引完成', {
-      indexed,
-      unchanged,
-      removed,
-      errors: errors.length,
+      indexed: counts.indexed,
+      unchanged: counts.unchanged,
+      removed: counts.removed,
+      errors: counts.errors.length,
       total,
       durationMs,
     });
     return response;
   }
 
-  private async indexRoot(
-    root: DocsRootConfig,
+  /**
+   * Scan one source. Missing/invalid checkout or docs-folder paths are recorded
+   * as a root-level error (id = repo name) and the source's stale docs/errors
+   * are cleared; a ReindexResponse is still returned to the caller.
+   */
+  private async indexSource(
+    source: DocRepoSource,
+    errors: ReindexError[],
+    timestamp: number,
+  ): Promise<SourceIndexResult> {
+    let files: ScannedFile[];
+    try {
+      const root = await this.resolveRepoRoot(source);
+      files = await scanRoot(root, {
+        ignore: this.config.docs.ignore,
+        maxFileBytes: this.config.docs.maxFileBytes,
+      });
+    } catch (error) {
+      return this.recordRootError(source, error, errors, timestamp);
+    }
+    return this.indexSourceFiles(source, files, errors, timestamp);
+  }
+
+  private recordRootError(
+    source: DocRepoSource,
+    error: unknown,
+    errors: ReindexError[],
+    timestamp: number,
+  ): SourceIndexResult {
+    const message = errorMessage(error);
+    let deletedDocs = 0;
+    this.sqlite.transaction(() => {
+      deletedDocs = this.sqlite
+        .prepare('DELETE FROM docs WHERE root_name = ?')
+        .run(source.name).changes;
+      this.sqlite.prepare('DELETE FROM index_errors WHERE root_name = ?').run(source.name);
+      this.upsertError({
+        id: source.name,
+        rootName: source.name,
+        relPath: ROOT_ERROR_RELPATH,
+        error: message,
+        failedAt: timestamp,
+      });
+    })();
+    errors.push({ id: source.name, error: message, failedAt: timestamp });
+    this.logger?.warn('文档仓库索引失败', { repo: source.name, error: message });
+    return { indexed: 0, unchanged: 0, removed: deletedDocs };
+  }
+
+  private async indexSourceFiles(
+    source: DocRepoSource,
     files: readonly ScannedFile[],
     errors: ReindexError[],
     timestamp: number,
-  ): Promise<RootIndexResult> {
+  ): Promise<SourceIndexResult> {
     const scannedIds = new Set<string>();
     for (const file of files) {
-      scannedIds.add(`${root.name}/${file.relPath}`);
+      scannedIds.add(`${source.name}/${file.relPath}`);
     }
     const existingRows = this.sqlite
       .prepare('SELECT id, rel_path, content_hash, mtime_ms, size FROM docs WHERE root_name = ?')
-      .all(root.name) as ExistingDocRow[];
+      .all(source.name) as ExistingDocRow[];
     const existingById = new Map<string, ExistingDocRow>();
     for (const row of existingRows) {
       existingById.set(row.id, row);
     }
 
-    // A successful root scan clears its previous root-level error.
-    this.sqlite.prepare('DELETE FROM index_errors WHERE id = ?').run(root.name);
+    // A successful scan clears the source's previous root-level error.
+    this.sqlite.prepare('DELETE FROM index_errors WHERE id = ?').run(source.name);
 
     // Deleted files: remove docs (FTS follows via trigger) and their errors.
     const removedIds = existingRows.map((row) => row.id).filter((id) => !scannedIds.has(id));
@@ -448,9 +545,9 @@ export class DocIndexer {
     // Error rows for files that no longer exist are stale as well.
     const errorIdRows = this.sqlite
       .prepare('SELECT id FROM index_errors WHERE root_name = ?')
-      .all(root.name) as ErrorIdRow[];
+      .all(source.name) as ErrorIdRow[];
     for (const row of errorIdRows) {
-      if (row.id !== root.name && !scannedIds.has(row.id)) {
+      if (row.id !== source.name && !scannedIds.has(row.id)) {
         this.sqlite.prepare('DELETE FROM index_errors WHERE id = ?').run(row.id);
       }
     }
@@ -458,7 +555,7 @@ export class DocIndexer {
     let indexed = 0;
     let unchanged = 0;
     for (const file of files) {
-      const id = `${root.name}/${file.relPath}`;
+      const id = `${source.name}/${file.relPath}`;
       const existing = existingById.get(id);
       if (
         existing !== undefined &&
@@ -481,7 +578,7 @@ export class DocIndexer {
         }
       }
       try {
-        const outcome = await this.readAndIndexFile(root, file, id, existing, timestamp);
+        const outcome = await this.readAndIndexFile(source, file, id, existing, timestamp);
         if (outcome === 'indexed') {
           indexed += 1;
         } else {
@@ -493,7 +590,7 @@ export class DocIndexer {
           this.sqlite.prepare('DELETE FROM docs WHERE id = ?').run(id);
           this.upsertError({
             id,
-            rootName: root.name,
+            rootName: source.name,
             relPath: file.relPath,
             error: message,
             failedAt: timestamp,
@@ -512,7 +609,7 @@ export class DocIndexer {
    * mtime/size were refreshed after a content-hash match.
    */
   private async readAndIndexFile(
-    root: DocsRootConfig,
+    source: DocRepoSource,
     file: ScannedFile,
     id: string,
     existing: ExistingDocRow | undefined,
@@ -545,11 +642,11 @@ export class DocIndexer {
     const rendered = renderMarkdown({
       content: buffer.toString('utf8'),
       docId: id,
-      rootName: root.name,
+      rootName: source.name,
       relPath: file.relPath,
     });
     const fields = {
-      rootName: root.name,
+      rootName: source.name,
       relPath: file.relPath,
       directory: docDirectoryFromId(id),
       title: rendered.title,
@@ -592,14 +689,19 @@ export class DocIndexer {
       .run(error.id, error.rootName, error.relPath, error.error, error.failedAt);
   }
 
-  private removeUnknownRoots(): number {
-    const names = this.config.docs.roots.map((root) => root.name);
-    if (names.length === 0) {
-      return 0;
-    }
-    const placeholders = names.map(() => '?').join(', ');
+  /**
+   * Remove docs/index errors whose `root_name` is not present in `doc_repos`
+   * anymore. With no sources, every doc/error row is removed.
+   */
+  private removeUnknownSources(names: readonly string[]): number {
     let deletedDocs = 0;
     this.sqlite.transaction(() => {
+      if (names.length === 0) {
+        deletedDocs = this.sqlite.prepare('DELETE FROM docs').run().changes;
+        this.sqlite.prepare('DELETE FROM index_errors').run();
+        return;
+      }
+      const placeholders = names.map(() => '?').join(', ');
       deletedDocs = this.sqlite
         .prepare(`DELETE FROM docs WHERE root_name NOT IN (${placeholders})`)
         .run(...names).changes;

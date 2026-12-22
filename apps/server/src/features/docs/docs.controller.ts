@@ -61,7 +61,7 @@ export class DocsController {
       return;
     }
     const id = decodeWildcard(rawTail, 'INVALID_DOC_ID');
-    reply.code(200).send(this.service.get(id));
+    reply.code(200).send(await this.service.get(id));
   };
 
   asset = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {

@@ -36,6 +36,7 @@ export type IconName =
   | 'globe'
   | 'layers'
   | 'link'
+  | 'git'
   | 'sun'
   | 'moon'
   | 'monitor';
@@ -52,6 +53,15 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
       <circle cx="6" cy="19" r="2.2" />
       <circle cx="18" cy="5" r="2.2" />
       <path d="M8.2 19h6.3a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7h6.3" />
+    </>
+  ),
+  git: (
+    <>
+      <circle cx="6" cy="5" r="2.2" />
+      <circle cx="6" cy="19" r="2.2" />
+      <circle cx="18" cy="9" r="2.2" />
+      <path d="M6 7.2v9.6" />
+      <path d="M18 11.2V13a4 4 0 0 1-4 4H8.2" />
     </>
   ),
   server: (

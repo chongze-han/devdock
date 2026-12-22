@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import { cancel } from '@clack/prompts';
 import { ZodError } from 'zod';
 import { openDatabase } from '@devdock/core/db';
@@ -112,7 +111,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     }
     if (legacyKeys.length > 0) {
       ctx.ui.warn(
-        `检测到旧版配置中的 ${legacyKeys.join('、')} 部署段：v0.3.0 已移除 Docker / Gitea / runner 部署，保存新配置时会自动移除（其余配置与数据保留）。`,
+        `检测到旧版配置中的 ${legacyKeys.join('、')} 配置：v0.4.0 已移除 Gitea/runner 部署与本地 docs.roots/watch 文档来源；保存新配置时会自动移除（其余配置与数据保留）。本地文档不再作为来源，请用 \`devdock docs add <url>\` 或 Web「添加仓库」添加 GitHub/Gitea 仓库。`,
       );
     }
   }
@@ -196,7 +195,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     throw new CliError(
       `生成的配置无效：${error instanceof ZodError ? formatZodError(error) : error instanceof Error ? error.message : String(error)}`,
       {
-        hint: '请检查输入（如文档根名称、端口、DEVDOCK_HOST/DEVDOCK_API_TOKEN 等环境变量）；未写入任何文件。',
+        hint: '请检查输入（如端口、DEVDOCK_HOST/DEVDOCK_API_TOKEN 等环境变量）；未写入任何文件。',
         cause: error,
       },
     );
@@ -212,18 +211,6 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
       hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_API_TOKEN。未写入任何文件。',
       cause: error,
     });
-  }
-
-  // Make sure every docs root exists before writing config.
-  for (const root of config.docs.roots) {
-    try {
-      mkdirSync(root.path, { recursive: true });
-    } catch (error) {
-      throw new CliError(`无法创建文档目录：${root.path}`, {
-        hint: '检查路径与权限后重新运行 `devdock init`；未写入任何文件。',
-        cause: error,
-      });
-    }
   }
 
   /* ----------------------------- 写配置 + 初始化 DB ----------------------------- */
@@ -242,7 +229,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
   }
   ctx.ui.success(`配置已写入：${savedPath}（权限 0600）。`);
   if (legacyKeys.length > 0) {
-    ctx.ui.info(`旧版 ${legacyKeys.join('、')} 部署段已从新配置中移除；其余配置与数据保留。`);
+    ctx.ui.info(`旧版 ${legacyKeys.join('、')} 已从新配置中移除；其余配置与数据保留。`);
   }
   try {
     const handle = openDatabase({ path: paths.dbPath });
@@ -318,11 +305,8 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     ['配置文件', `${savedPath}（0600）`],
     ['数据目录', config.dataDir],
     ['数据库', paths.dbPath],
-    ['文档目录', config.docs.roots.map((root) => `${root.name} → ${root.path}`).join('；')],
-    [
-      '文档监听',
-      config.docs.watch ? '开启（服务端自动增量索引）' : '关闭（需手动 `devdock index`）',
-    ],
+    ['文档来源', 'GitHub / Gitea 仓库（启动后用 `devdock docs add <url>` 或 Web「添加仓库」添加）'],
+    ['仓库检出目录', `${config.dataDir}/repos`],
   ];
   if (daemonResult !== null) {
     infoRows.push(['Server PID', daemonResult.pid !== null ? String(daemonResult.pid) : '—']);
@@ -339,8 +323,13 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     nextCommands.push(
       '`devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000` 添加反向代理路由',
     );
-    nextCommands.push('`devdock docs add <url>` 从 GitHub / Gitea 仓库导入 docs 目录（需要 git）');
-    nextCommands.push('`devdock index` 重建索引；`devdock index --watch` 本地监听文档目录');
+    nextCommands.push(
+      '`devdock docs discover <url>` 查看候选文件夹；`devdock docs add <url> [--path <folder>]` 添加 GitHub / Gitea 文档仓库（需要服务端有 git）',
+    );
+    nextCommands.push(
+      '`devdock docs list` / `devdock docs sync [name]` / `devdock docs remove <name>` 管理文档仓库；也可在 Web「添加仓库」操作',
+    );
+    nextCommands.push('`devdock index` 重建全部仓库索引（服务端自动增量索引；不再有本地 --watch）');
     if (daemonResult !== null) {
       nextCommands.push(`\`tail -f ${daemonResult.logFile}\` 实时查看 server 日志`);
     }
@@ -349,7 +338,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     nextCommands.push('`devdock serve --daemon` 启动控制台 / 网关（后台）');
     nextCommands.push('`devdock status` 查看状态；`devdock open` 打开控制台');
     nextCommands.push(
-      '`devdock routes add ...` 添加反向代理路由；`devdock docs add <url>` 导入文档',
+      '`devdock routes add ...` 添加反向代理路由；`devdock docs add <url>` 添加文档仓库',
     );
   }
   for (const command of nextCommands) {

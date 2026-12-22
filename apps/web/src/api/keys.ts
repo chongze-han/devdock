@@ -7,6 +7,11 @@ import type { DocQueryParams } from '../lib/api-url';
 export const queryKeys = {
   health: ['health'] as const,
   stats: ['stats'] as const,
+  repos: {
+    all: ['repos'] as const,
+    list: ['repos', 'list'] as const,
+    detail: (name: string) => ['repos', 'detail', name] as const,
+  },
   docs: {
     all: ['docs'] as const,
     list: (params: DocQueryParams) => ['docs', 'list', params] as const,

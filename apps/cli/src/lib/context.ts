@@ -9,7 +9,7 @@ import type {
   StopServerResult,
 } from './server-control.js';
 import type { IndexerFactory } from './indexer-ops.js';
-import type { GitExec } from './docs-import.js';
+import type { GitExec } from './git-probe.js';
 
 export type Opener = (url: string, platform: NodeJS.Platform) => Promise<void>;
 
@@ -29,7 +29,7 @@ export interface CliDeps {
   debug?: boolean;
   configPath?: string;
   indexerFactory?: IndexerFactory;
-  /** Replace the system `git` runner used by `docs add/sync` and init's git probe. */
+  /** Replace the system `git` runner used only by the init/doctor git probe (tests). */
   git?: GitExec;
   open?: Opener;
   daemon?: (options: BackgroundServerOptions) => Promise<BackgroundServerResult>;

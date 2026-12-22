@@ -1,6 +1,6 @@
 # 故障排查
 
-> 适用于 devdock 0.3.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
+> 适用于 devdock 0.4.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
 
 ## 1. 快速定位
 
@@ -20,17 +20,19 @@ ss -ltnp | grep -E ':(3001|8080)\b' || true
 tail -n 100 ~/.devdock/logs/server.log
 ```
 
-| 现象                                         | 优先看                                                  |
-| -------------------------------------------- | ------------------------------------------------------- |
-| 端口被占用 / 服务起不来                      | [端口冲突](#端口冲突)                                   |
-| 网关 502 / 504 / 403 / 404 / 503             | [代理与网关](#代理与网关)                               |
-| 打开 `/` 是 404 JSON 或页面空白              | [Web 未构建 / 页面异常](#web-未构建--页面异常)          |
-| 主题切换 / 深色模式不生效                    | [主题切换 / 深色模式不生效](#主题切换--深色模式不生效)  |
-| 搜索不到文档 / 文档缺失                      | [索引与搜索](#索引与搜索)                               |
-| 启动时报配置错误、401/403                    | [配置与启动](#配置与启动)                               |
-| 日志在哪、如何带 requestId 查                | [日志位置与采集](#日志位置与采集)                       |
-| 旧 `up/down/logs/restart` 报 unknown command | [从 v0.2 升级 / Docker 移除](#从-v02-升级--docker-移除) |
-| 想清空数据/重来                              | [重置与清理](#重置与清理)                               |
+| 现象                                         | 优先看                                                                      |
+| -------------------------------------------- | --------------------------------------------------------------------------- |
+| 端口被占用 / 服务起不来                      | [端口冲突](#端口冲突)                                                       |
+| 网关 502 / 504 / 403 / 404 / 503             | [代理与网关](#代理与网关)                                                   |
+| 打开 `/` 是 404 JSON 或页面空白              | [Web 未构建 / 页面异常](#web-未构建--页面异常)                              |
+| 主题切换 / 深色模式不生效                    | [主题切换 / 深色模式不生效](#主题切换--深色模式不生效)                      |
+| 搜索不到文档 / 文档缺失                      | [索引与搜索](#索引与搜索)                                                   |
+| 启动时报配置错误、401/403                    | [配置与启动](#配置与启动)                                                   |
+| 日志在哪、如何带 requestId 查                | [日志位置与采集](#日志位置与采集)                                           |
+| `docs` 命令报控制服务未运行                  | 先 `pnpm devdock serve --daemon`；`docs` 全部走 API，离线 rc=1、不写配置/DB |
+| 旧 `docs.roots`/`docs.watch`/`index --watch` | [从 v0.3 升级](#从-v03-升级--v04-文档仓库化)                                |
+| 旧 `up/down/logs/restart` 报 unknown command | [从 v0.2 升级 / Docker 移除](#从-v02-升级--docker-移除)                     |
+| 想清空数据/重来                              | [重置与清理](#重置与清理)                                                   |
 
 > 默认配置为 `~/.config/devdock/config.yaml`、数据目录 `~/.devdock`、端口 3001/8080；如改了配置请替换。devdock **不需要 Docker**；不要为 devdock 安装/启动 Docker，也不要操作 `local-workbench-*` 容器。
 
@@ -181,17 +183,21 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 
 ## 索引与搜索
 
+v0.4.0 起文档来源只有 **GitHub / Gitea 文档仓库**：先 `docs add`（需服务在线），由服务端克隆到 `<dataDir>/repos/<name>/<folder>` 并登记 `doc_repos`；没有本地文档目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher。
+
 ### 文档没出现 / 搜索不到
 
-1. 看索引状态与错误：
+1. 先确认仓库已添加、服务在线：
 
    ```bash
+   pnpm devdock docs list
    curl -s http://127.0.0.1:3001/api/v1/docs/stats | python3 -m json.tool
    ```
 
-   - `errors` 中是否有该文件？常见：YAML 语法错误（如标题里冒号未加引号、Tab 缩进）、`category` 非法、`tags` 不是字符串数组/标签重复、文件超过 `maxFileBytes`、符号链接越界、根目录不存在；
-   - `roots` 里的 `path` 是否正确（相对路径相对**配置文件所在目录**，不是仓库根！）；`init` 默认用当前 cwd 的 `docs/sample` 绝对路径；
-   - 文件扩展名是否为 `.md`/`.markdown`；是否位于被忽略的目录（`.git`、`node_modules`、`dist`、任意以 `.` 开头的路径段等）；
+   - `docs list` 是否有该仓库？`syncError` 是否非空？`docs stats` 的 `repos:[{name,title,docCount}]` 是否包含、`errors` 是否有该文件？
+   - 新 `docs add` 后索引可能尚未完成（看 `indexing`/`lastIndexedAt`）；等待完成或 `pnpm devdock index`；
+   - 文件解析错误常见：YAML 语法（标题冒号未加引号、Tab 缩进）、`category` 非法、`tags` 不是字符串数组/标签重复、文件超过 `maxFileBytes`、符号链接越界、文件位于 `docs.ignore` 或 `.` 开头的路径段；
+   - 文件扩展名是否为 `.md`/`.markdown`；`--path` 是否指向包含 Markdown 的文件夹（不是 URL 子目录语义；`docs discover` 可看候选）；
 
 2. 手动重建：
 
@@ -199,17 +205,19 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
    pnpm devdock index
    ```
 
-   服务运行时优先走 API；若服务未运行则直接写 DB；
+   服务运行时优先走 API（重建 DB 中全部 `doc_repos` 仓库）；服务未运行时本地回退（只读 DB `doc_repos` + 检出目录）；
 
-3. 文件已修改但索引未更新：watcher 可能未生效（`docs.watch: false`、`/mnt/c` 的 inotify 限制、事件风暴去抖）；等待 1–2 秒或手动 `pnpm devdock index`；看 `docs.stats` 的 `watching` 是否为 true；
-4. 搜索命中规则：
+3. 上游（GitHub/Gitea）已更新但文档没变：v0.4.0 **没有自动同步/没有 watcher**；在本地改 `repos/` 也不会被自动索引。执行 `pnpm devdock docs sync <name>`（服务端 fetch+reset 后重索引）；如果改了 `docs.ignore`/`maxFileBytes`，重启 `serve` 后 `pnpm devdock index`；
+4. 搜不到但文档存在：搜索命中规则见下：
    - 中文查询词需 **≥3 字** 才走 FTS；两字词走 LIKE，且最多扫描 5000 行（按 `indexed_at DESC, id ASC`）；文档很多时旧文档可能漏召回；
    - 查询按空白分词，每个 token 作为整词子串匹配（不做中文分词）；长句可能因要求连续整词而不命中，建议拆成 2–4 个字的关键词用空格组合；
-   - FTS5 运算符（`OR`/`NEAR`/`*`/引号等）不会作为运算符生效，特殊字符被安全处理，通常不会带来额外命中；
+   - FTS5 运算符（`OR`/`NEAR`/`*`/引号等）不会作为运算符生效，特殊字符被安全处理；
    - 检查是否带了 `category`/`directory`/`tag` 过滤；看响应的 `mode` 是 `fts` 还是 `like`；检查 `total`；
    - 标题/标签/路径命中会计分但 snippet 只展示正文片段，可能看不到高亮——这是预期；
    - 用 `curl -s 'http://127.0.0.1:3001/api/v1/search?q=...' | python3 -m json.tool` 看原始结果；
-5. 从 GitHub / Gitea 导入的根（`docs add`）：先 `pnpm devdock docs list` 确认来源、子目录与目录状态；若控制服务是在 `docs add` 之前启动的，重启 `devdock serve` 后执行 `pnpm devdock docs sync`（服务 roots 过期时命令会改用本地索引并提示）；git/认证/网络/目录缺失等错误见 [从 GitHub / Gitea 导入 docs](./docs-import.md) 的排错表。
+5. 仓库添加失败/多候选：`pnpm devdock docs discover <url>` 看候选（path/title/★推荐），再用 `pnpm devdock docs add <url> --path <folder>`；`REPO_FOLDER_REQUIRED` 会在错误 details 中带候选；`docs add` 省略 `--path` 时只有唯一候选或根 `docs` 优先会自动选；完整错误表见 [导入指南](./docs-import.md#7-错误与排错)；
+6. `docs sync` 失败：单个失败保留旧 docs 并在 `docs list` 写 `syncError`；全量同步部分失败 rc=1，但其它仓库成功；修复 git/网络/权限/ref 后 `docs sync <name>` 重试可清除；`docs remove <name>` 可移除整个仓库；
+7. 旧 v0.3 的本地文档目录/`docs.roots` 不再被索引：请通过 `docs add` 添加仓库；`docs/sample` 只是示例文件，需作为仓库导入。
 
 ### 索引报错示例
 
@@ -229,27 +237,28 @@ tags: [科研, 语义检索]
 tags: ['科研', '语义检索']
 ```
 
-其他常见原因：用了 Tab 缩进（YAML 只允许空格）；`category` 写了无法识别的英文/中文别名；`date` 不是字符串而是非法日期；文件过大（>2 MiB）；frontmatter 没有以 `---` 开始/结束；`---js` 等非 YAML/JSON 块（会明确报错）。修正后再 `pnpm devdock index`。
+其他常见原因：Tab 缩进（YAML 只允许空格）；`category` 无法识别（会归 `other`）；`date` 非字符串；文件 >2 MiB；frontmatter 没有以 `---` 开始/结束。修正并在上游更新后执行 `docs sync <name>`（或 `pnpm devdock index` 若检出目录已更新——但推荐 `docs sync`，不要手工改 `repos/`）。
 
 ### 图片不显示
 
-- 图片需放在**文档根内**（如 `docs/sample/assets/`），用相对路径引用；绝对路径 `/...` 不会被重写；
-- 扩展名必须在资源白名单内（`.svg`、`.png` 等）；`realpath` 后必须仍在根内（符号链接越界会被拒绝）；越界时 `src` 被移除；
-- 直接访问 `http://127.0.0.1:3001/api/v1/assets/sample/assets/research-loop.svg` 看响应（中文文件名按段 URL 编码，如 `%E6%96%87...`）；若配置了 `server.apiToken`，直接访问需加 `-H 'x-api-token: <token>'`；
+- 图片需放在**所选文档文件夹内**（`<dataDir>/repos/<name>/<folder>` 中的相对路径），用相对路径引用；绝对路径 `/...` 不会被重写；
+- 扩展名必须在资源白名单内（`.svg`、`.png` 等）；`realpath` 后必须仍在仓库检出文件夹内；越界时 `src` 被移除；
+- 直接访问 `http://127.0.0.1:3001/api/v1/assets/<name>/...` 看响应（中文文件名按段 URL 编码；`<name>` 是 `docs list` 中的仓库 name）；若配置了 `server.apiToken`，直接访问需加 `-H 'x-api-token: <token>'`；
 - **若配置了 `server.apiToken`**：Web 控制台会自动带 token 获取文档图片（fetch → blob URL 渲染），因此正常浏览时图片应能显示；外部客户端（curl/脚本/其它站点直接嵌入）访问 assets 需要带 token；
-- 文档内的**非图片资源链接**（如 PDF、音视频）在启用 apiToken 时直接点击可能因浏览器导航无法带自定义头而返回 401，属于当前已知限制；可临时关闭 `apiToken` 或通过已授权 Web 会话访问；
-- SVG 若自行添加了脚本/外部资源，会被 `sandbox` CSP 拦截（这是安全设计）；示例 SVG 不含脚本。
+- 文档内的**非图片资源链接**（如 PDF、音视频）在启用 apiToken 时直接点击可能因浏览器导航无法带自定义头而返回 401，属于当前已知限制；
+- SVG 若自行添加脚本/外部资源，会被 `sandbox` CSP 拦截（安全设计）。
 
 ### 数据库锁 / SQLITE_BUSY
 
-- 多个进程同时写（server watcher + 手工 `index --watch` + 多个 CLI）会增加竞争。WAL + `busy_timeout=5000` 下一般会自动重试；仍报错时：
+- v0.4.0 没有 watcher；但 server 的 `docs sync/add/remove`、API `index` 与手工 CLI `index`/`routes`（离线回退）仍可能并发写 DB。WAL + `busy_timeout=5000` 下一般会自动重试；仍报错时：
 
   ```bash
-  pnpm devdock serve --stop        # 或停掉多余的 index --watch
-  pnpm devdock index               # 单进程重建
+  pnpm devdock serve --stop        # 停止 server 与正在进行的同步/索引
+  pnpm devdock index               # 单进程重建（本地回退读取 doc_repos）
   pnpm devdock serve --daemon
   ```
 
+- `docs` 子命令必须服务在线，不会与 CLI 本地回退并发；`routes`/`index` 离线回退时才直连 DB；
 - 不要手工删除运行中的 `devdock.db-wal`/`-shm`；要重置请先停进程（见 [重置与清理](#重置与清理)）；
 - `indexed`/`unchanged`/`errors` 数字与 `GET /api/v1/docs/stats` 可核对索引结果。
 
@@ -259,9 +268,9 @@ tags: ['科研', '语义检索']
 
 - 配置文件不存在：`~/.config/devdock/config.yaml` 或 `--config`/`DEVDOCK_CONFIG` 指向的路径错误；先 `pnpm devdock init`；
 - YAML 语法错误：错误信息会给行/列，检查缩进（只用空格）、冒号后空格、引号；标题里含 `: ` 要加引号；
-- 字段校验失败：错误 `details.issues` 会列出字段路径，如 `server.port`、`server.gatewayPort`、`docs.roots`；对照 [配置参考](./configuration.md)；
-- **未知字段**：schema 是 strict 的，拼错的键会被拒绝；v0.2.x 遗留的顶层 `gitea`/`runner` 会被自动忽略（会提示）；其它未知顶层键仍报错；
-- 常见规则：端口冲突（`server.port === gatewayPort`）；非回环 `server.host` 未配 `apiToken`；`docs.roots` 为空/根名重复；
+- 字段校验失败：错误 `details.issues` 会列出字段路径，如 `server.port`、`server.gatewayPort`、`docs.maxFileBytes`；对照 [配置参考](./configuration.md)；
+- **未知字段**：schema 是 strict 的，拼错的键会被拒绝；旧版遗留的 `gitea`/`runner`、`docs.roots`/`docs.watch` 会被自动忽略（会提示）；其它未知顶层键仍报错；
+- 常见规则：端口冲突（`server.port === gatewayPort`）；非回环 `server.host` 未配 `apiToken`；`docs.ignore` 最多 100 条；`docs.maxFileBytes` 范围 1024–52428800；
 - 环境变量覆盖后无效：`DEVDOCK_HOST`/`DEVDOCK_PORT` 等覆盖后也会重新校验；检查是否残留了环境变量；`DEVDOCK_GITEA_*` / `DEVDOCK_COMPOSE_PROJECT` 已无效，删除即可；
 - 修好后：前台 `pnpm devdock serve` 可看到清晰的启动错误；`DEVDOCK_DEBUG=1` 可看堆栈；`pnpm devdock doctor` 可做自检。
 
@@ -280,6 +289,18 @@ tags: ['科研', '语义检索']
 - 控制台 URL 与网关 URL 由配置推导；启用 TLS 后请手动把 `http://` 改为 `https://`（`status`/日志里的 URL 可能仍显示 http，属于已知限制）；
 - `server.port` 改了但 `devdock status` 看不到服务：`status` 按配置中的 host/port 查询；如果服务是用临时 env 覆盖端口启动的，`status` 未必知道该端口——用 `DEVDOCK_PORT=... pnpm devdock status` 或在配置里固定。
 
+## 从 v0.3 升级 / v0.4 文档仓库化
+
+- 旧 v0.3 的本地文档目录、`docs.roots`、`docs.watch`、`source.json`、`docs add --name/--no-index`、`docs sync` 本地 git 逻辑、`index --watch` 均已移除；`docs.roots`/`docs.watch` 会被自动忽略并在 `init --yes` 重写后移除；旧本地文档不会再被索引；
+- **旧 sidecar 不自动注册**：DB migration v2 只新增 `doc_repos`；旧 `repos/<rootName>.source.json` 不再使用，旧 v0.3 CLI 导入的仓库不会自动变成卡片，需用 `docs add` 或 Web「添加仓库」重新添加；旧本地 roots 的文档索引不迁移；
+- 文档来源改为 GitHub/Gitea 仓库：先 `pnpm devdock serve --daemon`，再 `docs discover <url>` / `docs add <url> --path <folder>`（或 Web「添加仓库」）；
+- `index --watch` 报 unknown option（rc=1）；用 `docs sync [name]` 更新仓库内容，`pnpm devdock index` 重建 DB 索引；
+- 旧 `docs add --name` 改为服务端自动命名（`docs list` 查看）；`--no-index` 移除（`docs add` 自动索引）；`--path` 现在是仓库内文件夹；
+- 旧 `docs sync` 依赖 `<dataDir>/repos/<rootName>.source.json`；v0.4.0 无 source.json/sidecar，来源在 DB `doc_repos`；旧 `docs.roots` 配置不会自动转成仓库（需重新 `docs add`）；
+- 旧 `docs/sample` 等本地文件只是示例，需推到 GitHub/Gitea 后用 `docs add` 导入；示例：`pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample`（或你的 Gitea 仓库）；
+- **升级后索引为空**：这是预期——旧本地 roots/旧 sidecar 不迁移；运行 `docs list` 看是否为空，通过 Web「添加仓库」或 `docs discover` + `docs add --path <folder>` 添加；`status` 的 `docs.repos` 应出现新卡片；
+- DB 的 `docs`/`docs_fts`/`proxy_routes` 表兼容；新增 `doc_repos` 表由迁移自动创建。
+
 ## 从 v0.2 升级 / Docker 移除
 
 - 旧命令 `up` / `down` / `restart` / `logs` 报 unknown command（rc=1）：v0.3.0 已移除 Docker/Gitea/runner 编排；请自行部署 Gitea 等，用 `routes add` 接入、`docs add` 导入；
@@ -287,7 +308,7 @@ tags: ['科研', '语义检索']
 - 旧配置中的 `gitea` / `runner` 段：加载时自动忽略；`pnpm devdock init --yes` 会提示并重写移除；旧管理员密码/runner token/Postgres 密码不残留；其它未知键仍报错；
 - `DEVDOCK_GITEA_*`、`DEVDOCK_COMPOSE_PROJECT` 等无效；`<dataDir>/compose/`、`runner-config.yaml` 不再被读取，旧 Docker 容器/卷/数据不会自动删除/清理；
 - 旧 Web `/services` 页面与 `/api/v1/docker/*` 不再存在，浏览器访问相关路径会 404 / SPA 回退；
-- 迁移后请核对 `docs.roots`、`server`（apiToken/tls/cors/logLevel）、`gateway`、`security` 仍保留，`docs` 数据/索引在 `devdock.db` 中无需重建（如需要重建 `pnpm devdock index`）。
+- 迁移后 `server`（apiToken/tls/cors/logLevel）、`gateway`、`security`、`docs.ignore`/`maxFileBytes` 保留；旧本地文档需按 v0.4 方式重新导入。
 
 ## 日志位置与采集
 
@@ -324,7 +345,7 @@ DEVDOCK_LOG_LEVEL=debug pnpm devdock serve
 # 1) 停止服务（只停 server）
 pnpm devdock serve --stop
 
-# 2) 清理数据目录（DB、日志、pid、repos/ 导入目录）
+# 2) 清理数据目录（DB、日志、pid、repos/ 检出目录）
 rm -rf ~/.devdock
 
 # 3) 清理配置（含 API token 等）
@@ -333,11 +354,11 @@ rm -f ~/.config/devdock/config.yaml
 
 其他重置场景：
 
-- **只重建索引**：停服务后删除 `~/.devdock/devdock.db*` 再启动/`pnpm devdock index`（保留源 Markdown；路由表也会被清空，需要重建路由）；
+- **只重建索引**：`pnpm devdock index`（API 优先）即可，不需要删 DB；若确实删除 `~/.devdock/devdock.db*`，`doc_repos` 登记与路由表也会清空，需要重新 `docs add` 仓库并重建路由（`repos/` 检出目录不会自动重新登记）；
 - **只清路由**：Web `/routes` 逐条删除，或 `curl -X DELETE http://127.0.0.1:3001/api/v1/proxy/routes/<id>`（有 token 时加头）；直接删 DB 需停服务；
-- **导入根**：从 `docs.roots` 移除并重索引；`<dataDir>/repos/<rootName>/` 与 `.source.json` 可手工删除（先停服务或确认无 sync 运行）；没有 `docs remove` 命令，删除前先备份；
-- **旧 Docker 资源**：v0.2.x 的 Gitea/runner/Postgres 容器、卷与 compose 文件不由 v0.3.0 管理；用 `docker ps`/`docker volume ls` 自行确认后处理（例如旧 `devdock_gitea_data`、`devdock_runner_data`、`devdock_postgres_data`，或 `devdock-e2e*`）；不要误删 `local-workbench-*`；不要运行 `docker system prune -a --volumes` 这类全局命令；
-- **e2e / 临时环境**：使用独立 `HOME`、独立数据目录/配置与不同端口（如 13201/18280）；清理时只针对该配置/目录/端口；
+- **文档仓库**：用 `pnpm devdock docs remove <name>`（或 Web 仓库详情）删除索引、错误、检出目录与 `doc_repos` 登记；`docs remove` 不改配置、无交互确认，删除前先 `docs list --json` 确认并备份上游；不要只手工删 `repos/` 目录而保留登记（`docs list` 会显示缺失/`REPO_DIR_MISSING`）；
+- **旧 Docker 资源**：v0.2.x 的 Gitea/runner/Postgres 容器、卷与 compose 文件不由当前 devdock 管理；用 `docker ps`/`docker volume ls` 自行确认后处理（例如旧 `devdock_gitea_data`、`devdock_runner_data`、`devdock_postgres_data`，或 `devdock-e2e*`）；不要误删 `local-workbench-*`；不要运行 `docker system prune -a --volumes` 这类全局命令；
+- **e2e / 临时环境**：使用独立 `HOME`、独立数据目录/配置与不同端口（如 13401/18480）；清理时只针对该配置/目录/端口；
 - 删除前务必确认路径与卷名，`rm -rf` 不可恢复。
 
 ## 仍无法解决？

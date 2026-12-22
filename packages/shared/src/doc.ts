@@ -162,11 +162,45 @@ export const docListQuerySchema = z
       .min(1)
       .max(LIMITS.pageSizeMax)
       .default(LIMITS.pageSizeDefault),
+    repo: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, '仓库名称非法')
+      .optional(),
+    folder: z
+      .string()
+      .max(LIMITS.docIdMax)
+      .refine((folder) => {
+        if (folder === '') {
+          return true;
+        }
+        if (
+          folder.startsWith('/') ||
+          folder.endsWith('/') ||
+          folder.includes('\\') ||
+          folder.includes('\0')
+        ) {
+          return false;
+        }
+        return folder.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+      }, '目录参数非法')
+      .optional(),
     directory: docDirectorySchema.optional(),
     tag: docTagSchema.optional(),
     category: docCategorySchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((query, ctx) => {
+    if (query.folder !== undefined && query.repo === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['folder'],
+        message: '使用 folder 过滤时必须同时指定 repo',
+      });
+    }
+  });
 
 export type DocListQuery = z.infer<typeof docListQuerySchema>;
 
@@ -222,10 +256,15 @@ export const docStatsSchema = z.object({
   byDirectory: z.array(docFacetSchema),
   tags: z.array(docFacetSchema),
   lastIndexedAt: z.number().int().nonnegative().nullable(),
-  watching: z.boolean(),
   indexing: z.boolean(),
   errors: z.array(reindexErrorSchema),
-  roots: z.array(z.object({ name: z.string(), path: z.string() })),
+  repos: z.array(
+    z.object({
+      name: z.string(),
+      title: z.string(),
+      docCount: z.number().int().nonnegative(),
+    }),
+  ),
   dbSizeBytes: z.number().int().nonnegative(),
   fts: z.object({
     tokenizer: z.literal(FTS_TOKENIZER),

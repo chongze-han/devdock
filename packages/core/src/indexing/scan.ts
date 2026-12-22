@@ -1,8 +1,7 @@
 import type { Stats } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { DocsRootConfig } from '@devdock/shared';
-import type { ScannedFile, ScanRootOptions } from './types.js';
+import type { ScannedFile, ScanRootOptions, ScanRootTarget } from './types.js';
 
 const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown']);
 
@@ -67,7 +66,7 @@ function compareNames(a: string, b: string): number {
  * - result is sorted by posix `relPath`
  */
 export async function scanRoot(
-  root: DocsRootConfig,
+  root: ScanRootTarget,
   options: ScanRootOptions,
 ): Promise<ScannedFile[]> {
   const ignore = normalizeIgnore(options.ignore);

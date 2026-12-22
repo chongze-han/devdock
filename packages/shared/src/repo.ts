@@ -1,0 +1,120 @@
+import { z } from 'zod';
+import { docCategoryCountsSchema, reindexResponseSchema } from './doc.js';
+
+export const docRepoProviderSchema = z.enum(['github', 'gitea']);
+export type DocRepoProvider = z.infer<typeof docRepoProviderSchema>;
+
+export const docRepoNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, '仓库名称非法')
+  .max(40);
+
+export const docRepoUrlInputSchema = z.string().trim().min(1).max(2048);
+
+export const docRepoRefInputSchema = z.string().trim().min(1).max(200);
+
+export const docRepoDiscoverRequestSchema = z
+  .object({
+    url: docRepoUrlInputSchema,
+    ref: docRepoRefInputSchema.optional(),
+  })
+  .strict();
+
+export type DocRepoDiscoverRequest = z.infer<typeof docRepoDiscoverRequestSchema>;
+
+export const docRepoFolderCandidateSchema = z.object({
+  path: z.string().min(1).max(512),
+  title: z.string().min(1).max(120),
+  markdownCount: z.number().int().nonnegative(),
+  recommended: z.boolean(),
+});
+
+export type DocRepoFolderCandidate = z.infer<typeof docRepoFolderCandidateSchema>;
+
+export const docRepoDiscoverResponseSchema = z.object({
+  provider: docRepoProviderSchema,
+  host: z.string(),
+  owner: z.string(),
+  repo: z.string(),
+  sourceUrl: z.string(),
+  ref: z.string().nullable(),
+  candidates: z.array(docRepoFolderCandidateSchema),
+});
+
+export type DocRepoDiscoverResponse = z.infer<typeof docRepoDiscoverResponseSchema>;
+
+export const docRepoAddRequestSchema = z
+  .object({
+    url: docRepoUrlInputSchema,
+    folder: z.string().trim().min(1).max(512).optional(),
+    ref: docRepoRefInputSchema.optional(),
+    title: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export type DocRepoAddRequest = z.infer<typeof docRepoAddRequestSchema>;
+
+export const docRepoFolderSchema = z.object({
+  /** Relative folder path within the selected docs root. */
+  path: z.string().min(1).max(1024),
+  name: z.string().min(1).max(255),
+  parent: z.string().max(1024).nullable(),
+  /** Number of documents in this folder and all descendants. */
+  docCount: z.number().int().nonnegative(),
+  /** Number of documents directly in this folder. */
+  directDocs: z.number().int().nonnegative(),
+});
+
+export type DocRepoFolder = z.infer<typeof docRepoFolderSchema>;
+
+export const docRepoCategoryCountsSchema = docCategoryCountsSchema;
+
+export const docRepoViewSchema = z.object({
+  name: docRepoNameSchema,
+  title: z.string().min(1).max(120),
+  description: z.string().max(500),
+  provider: docRepoProviderSchema,
+  host: z.string(),
+  owner: z.string(),
+  repo: z.string(),
+  folder: z.string().min(1).max(512),
+  sourceUrl: z.string(),
+  ref: z.string().nullable(),
+  addedAt: z.number().int().nonnegative(),
+  updatedAt: z.number().int().nonnegative(),
+  lastSyncedAt: z.number().int().nonnegative().nullable(),
+  lastCommit: z.string().nullable(),
+  syncError: z.string().nullable(),
+  counts: z.object({
+    docs: z.number().int().nonnegative(),
+    folders: z.number().int().nonnegative(),
+    tags: z.number().int().nonnegative(),
+    categories: docRepoCategoryCountsSchema,
+  }),
+  folders: z.array(docRepoFolderSchema).max(5000),
+  rootDocs: z.number().int().nonnegative(),
+});
+
+export type DocRepoView = z.infer<typeof docRepoViewSchema>;
+
+export const docRepoListResponseSchema = z.object({
+  items: z.array(docRepoViewSchema),
+});
+
+export type DocRepoListResponse = z.infer<typeof docRepoListResponseSchema>;
+
+export const docRepoSyncResponseSchema = z.object({
+  repo: docRepoViewSchema,
+  reindex: reindexResponseSchema,
+});
+
+export type DocRepoSyncResponse = z.infer<typeof docRepoSyncResponseSchema>;
+
+export const docRepoDeleteResponseSchema = z.object({
+  name: docRepoNameSchema,
+  deleted: z.literal(true),
+  removedDocs: z.number().int().nonnegative(),
+});
+
+export type DocRepoDeleteResponse = z.infer<typeof docRepoDeleteResponseSchema>;

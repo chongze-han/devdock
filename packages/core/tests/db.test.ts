@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDatabase, type DatabaseHandle } from '../src/db/index.js';
-import { docs } from '../src/db/schema.js';
+import BetterSqlite3 from 'better-sqlite3';
+import { migrations, openDatabase, type DatabaseHandle } from '../src/db/index.js';
+import { docRepos, docs } from '../src/db/schema.js';
 
 describe('database foundation', () => {
   const handles: DatabaseHandle[] = [];
@@ -31,12 +32,12 @@ describe('database foundation', () => {
     expect(handle.sqlite.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(handle.sqlite.pragma('foreign_keys', { simple: true })).toBe(1);
     expect(handle.sqlite.pragma('busy_timeout', { simple: true })).toBe(5000);
-    expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(1);
+    expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(2);
     // Re-open once more to simulate repeated runs.
     handle.close();
     const again = openDatabase(handle.path);
     handles.push(again);
-    expect(again.sqlite.pragma('user_version', { simple: true })).toBe(1);
+    expect(again.sqlite.pragma('user_version', { simple: true })).toBe(2);
   });
 
   it('keeps docs_fts synchronized via triggers and supports Chinese trigram search', () => {
@@ -90,5 +91,141 @@ describe('database foundation', () => {
     expect(
       (sqlite.prepare('SELECT count(*) AS count FROM docs_fts').get() as { count: number }).count,
     ).toBe(0);
+  });
+
+  it('upgrades a v1 database to v2, keeps existing rows and creates doc_repos', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'devdock-db-'));
+    dirs.push(dir);
+    const path = join(dir, 'upgrade.db');
+    const legacy = new BetterSqlite3(path);
+    legacy.exec(migrations[0]!.sql);
+    legacy.pragma('user_version = 1');
+    legacy.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('legacy', 'kept');
+    legacy.close();
+
+    const handle = openDatabase(path);
+    handles.push(handle);
+    expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(2);
+    expect(
+      (
+        handle.sqlite.prepare('SELECT value FROM meta WHERE key = ?').get('legacy') as {
+          value: string;
+        }
+      ).value,
+    ).toBe('kept');
+    const columns = handle.sqlite.prepare('PRAGMA table_info(doc_repos)').all() as Array<{
+      name: string;
+    }>;
+    expect(columns.map((column) => column.name)).toEqual([
+      'name',
+      'title',
+      'description',
+      'provider',
+      'host',
+      'owner',
+      'repo',
+      'prefix',
+      'clone_url',
+      'source_url',
+      'ref',
+      'folder',
+      'added_at',
+      'updated_at',
+      'last_synced_at',
+      'last_commit',
+      'sync_error',
+    ]);
+    // Re-running migrations/openDatabase is idempotent.
+    expect(handle.sqlite.pragma('user_version', { simple: true })).toBe(2);
+    handle.close();
+    const again = openDatabase(path);
+    handles.push(again);
+    expect(again.sqlite.pragma('user_version', { simple: true })).toBe(2);
+    expect(
+      (
+        again.sqlite.prepare('SELECT count(*) AS count FROM meta WHERE key = ?').get('legacy') as {
+          count: number;
+        }
+      ).count,
+    ).toBe(1);
+  });
+
+  it('stores repository sources in doc_repos with a unique name and all metadata columns', () => {
+    const handle = makeDb();
+    const { db, sqlite } = handle;
+    db.insert(docRepos)
+      .values({
+        name: 'project-alpha',
+        title: '项目 Alpha',
+        description: '项目文档',
+        provider: 'github',
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'project-alpha',
+        prefix: '',
+        cloneUrl: 'https://github.com/acme/project-alpha.git',
+        sourceUrl: 'https://github.com/acme/project-alpha',
+        ref: 'main',
+        folder: 'docs',
+        addedAt: 1000,
+        updatedAt: 1001,
+        lastSyncedAt: 1002,
+        lastCommit: 'abc123',
+        syncError: null,
+      })
+      .run();
+
+    const rows = db.select().from(docRepos).all();
+    expect(rows).toEqual([
+      {
+        name: 'project-alpha',
+        title: '项目 Alpha',
+        description: '项目文档',
+        provider: 'github',
+        host: 'github.com',
+        owner: 'acme',
+        repo: 'project-alpha',
+        prefix: '',
+        cloneUrl: 'https://github.com/acme/project-alpha.git',
+        sourceUrl: 'https://github.com/acme/project-alpha',
+        ref: 'main',
+        folder: 'docs',
+        addedAt: 1000,
+        updatedAt: 1001,
+        lastSyncedAt: 1002,
+        lastCommit: 'abc123',
+        syncError: null,
+      },
+    ]);
+    expect(
+      sqlite.prepare('SELECT count(*) AS count FROM doc_repos').get() as { count: number },
+    ).toEqual({ count: 1 });
+
+    // name is the primary key: duplicate inserts are rejected.
+    expect(() =>
+      db
+        .insert(docRepos)
+        .values({
+          name: 'project-alpha',
+          title: 'Duplicate',
+          description: '',
+          provider: 'gitea',
+          host: 'gitea.local',
+          owner: 'acme',
+          repo: 'dup',
+          prefix: '',
+          cloneUrl: 'https://gitea.local/acme/dup.git',
+          sourceUrl: 'https://gitea.local/acme/dup',
+          ref: null,
+          folder: '',
+          addedAt: 2000,
+          updatedAt: 2000,
+          lastSyncedAt: null,
+          lastCommit: null,
+          syncError: null,
+        })
+        .run(),
+    ).toThrow();
+    expect(db.select().from(docRepos).all()).toHaveLength(1);
   });
 });

@@ -1,6 +1,6 @@
 # 安全边界
 
-> 适用于 devdock 0.3.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
+> 适用于 devdock 0.4.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
 
 devdock 是一个**单用户、本地优先**的文档与代理工具，而不是面向公网的多租户平台。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 devdock 不再部署或管理 Docker / Gitea / act_runner / Postgres，因此也不持有任何容器/数据库管理员凭据。
 
@@ -10,7 +10,7 @@ devdock 是一个**单用户、本地优先**的文档与代理工具，而不�
 
 - devdock 运行在你自己的机器/用户下，能访问它的本机用户是可信的；
 - 控制 API/Web 只监听 `127.0.0.1:3001`，网关只监听 `127.0.0.1:8080`；
-- 文档根、SQLite 数据、`config.yaml`、`repos/` 导入目录都受操作系统文件权限保护；
+- 文档仓库检出副本（`<dataDir>/repos/<name>/<folder>`）、SQLite 数据、`config.yaml` 都受操作系统文件权限保护；
 - 只有你信任的笔记、仓库与 URL 会进入文档库 / 被导入 / 被配置为 upstream。
 
 **默认不假设**：多用户隔离、不可信租户、公网暴露、不可信上游或不可信 Git 仓库。
@@ -63,11 +63,11 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 
 ### 3.2 相对链接与资源接口
 
-- 只重写相对路径；越出文档根的相对链接 `href` 置为 `#`、图片 `src` 移除；
-- `/api/v1/assets/*` 在 `realpath` 之后校验目标必须仍在对应文档根内、是普通文件、扩展名在允许列表内；拒绝 `..`、反斜杠、NUL、符号链接越界、隐藏/禁止扩展名；
+- 只重写相对路径；越出**仓库检出文件夹**的相对链接 `href` 置为 `#`、图片 `src` 移除；
+- `/api/v1/assets/*` 在 `realpath` 之后校验目标必须仍在对应**仓库检出文件夹**内、是普通文件、扩展名在允许列表内；拒绝 `..`、反斜杠、NUL、符号链接越界、隐藏/禁止扩展名；
 - 资源响应带 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, max-age=60`；
 - SVG 以 `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` 返回，限制内嵌脚本在站点源下执行；PDF/音视频等由浏览器/本机阅读器打开，其自身解析漏洞不在 devdock 防护范围内；
-- `/api/v1/docs/*` 同样做解码与 `realpath` 安全校验，不允许借文档路径读取根外文件；资源接口不提供目录列表。
+- `/api/v1/docs/*` 同样做解码与 `realpath` 安全校验，不允许借文档路径读取根外文件；**detail/assets 只能访问 `doc_repos` 中已导入仓库的 docs 根**，不接受任意本地路径参数；资源接口不提供目录列表。
 
 ### 3.3 搜索摘要
 
@@ -76,7 +76,7 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 ### 3.4 数据存储
 
 - SQLite 数据库（`<dataDir>/devdock.db`）与 WAL 文件默认由当前用户可读写，**未加密**；文档正文的纯文本/HTML 摘要保存在数据库中；
-- `docs add` 导入目录 `<dataDir>/repos/<rootName>/` 是 git clone 副本（只含目标 docs 子目录与 `.git/`）；`.source.json` 保存 URL/ref/subdir/cloneUrl 等非敏感元数据（0600）。私有仓库认证由 git credential helper 或 SSH 配置管理，**devdock 不保存仓库凭据**；不要将 token 写入 URL/元数据/脚本；
+- `docs add` 的检出目录 `<dataDir>/repos/<name>/` 是服务端 git sparse checkout 副本（只含所选 folder 与 `.git/`）；`doc_repos` 表保存 name/title/来源/owner/repo/folder/ref/最近提交/同步时间/syncError 等非敏感元数据，**没有 `source.json`/sidecar**。私有仓库认证由服务端 git credential helper 或 SSH 配置管理，**devdock 不保存仓库凭据**；不要将 token 写入 URL、检出脚本或仓库内容；
 - 文本搜索基于 SQLite FTS5；所有用户输入通过参数绑定/安全转义进入查询，不拼接 SQL；特殊字符不会导致语法错误或 SQL 注入；
 - 备份与清理见 [故障排查](./troubleshooting.md#重置与清理) 与 [导入指南 §5](./docs-import.md)。
 
@@ -100,6 +100,8 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 
 **边界**：这不是通用出口防火墙。upstream 自身发起的请求（例如你自行部署的 Gitea 的 webhook 或你的应用代码）不在网关策略覆盖范围内。健康探针不跟随重定向；代理响应中的 3xx 原样返回给客户端。
 
+**GitHub / Gitea 文档仓库导入不受网关 SSRF 白名单限制**：`docs add`/`sync` 是用户显式提供的远端仓库 URL（服务端 git 按该 URL 访问网络），属于有意的出站访问而非网关转发；因此仅校验 http(s) URL、拒绝 URL 内凭据/查询串/片段/`..`/反斜杠/通配符，并由服务端 git 的 credential helper/SSH 处理认证。不要把 `docs add` 暴露给不可信用户输入；它无法像网关白名单那样限制目标主机。
+
 ### 4.3 请求头与转发
 
 - 逐跳头（`connection`、`keep-alive`、`proxy-connection`、`transfer-encoding`、`te`、`upgrade` 及 `Connection` 中列出的头）不转发、不回传；
@@ -121,14 +123,14 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 
 ## 6. 凭据与敏感文件
 
-| 内容                        | 位置                                                                  | 注意事项                                                                                               |
-| --------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| API token                   | `config.yaml`（0600）或 `DEVDOCK_API_TOKEN` 环境、浏览器 localStorage | 不写 URL；日志/错误不打印；共享浏览器用完清除；`localStorage` 不是安全保险箱                           |
-| 文档内容与索引              | 文档根、`devdock.db`、`repos/` 导入副本                               | 本地明文、未加密；不要把敏感文件放进被索引的根，除非接受其进入 SQLite/导入副本                         |
-| Git 凭据（私有仓库）        | 由 git credential helper / SSH agent / `~/.ssh` 管理                  | devdock 不保存；不要将 token 写入 URL、仓库脚本或 `.source.json`；来源元数据按非敏感设计，但请自行检查 |
-| 路由自定义头                | `proxy_routes` 表（SQLite）                                           | 明文；通过管理 API 返回给授权客户端；不要放长期高价值密钥（可使用本机密钥代理/由 upstream 处理认证）   |
-| 日志                        | `<dataDir>/logs/server.log`                                           | pino JSON；不打印密码/token；仍建议对外分享前脱敏（可能含路径/内网地址）                               |
-| `config.yaml`、DB、`repos/` | 数据目录/配置目录                                                     | 由宿主机文件权限保护；备份请加密保存                                                                   |
+| 内容                        | 位置                                                                  | 注意事项                                                                                             |
+| --------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| API token                   | `config.yaml`（0600）或 `DEVDOCK_API_TOKEN` 环境、浏览器 localStorage | 不写 URL；日志/错误不打印；共享浏览器用完清除；`localStorage` 不是安全保险箱                         |
+| 文档内容与索引              | `<dataDir>/repos/<name>/<folder>` 检出副本、`devdock.db`              | 本地明文、未加密；不要把敏感文件放进被索引的仓库文件夹，除非接受其进入 SQLite/检出副本               |
+| Git 凭据（私有仓库）        | 服务端 git 的 credential helper / SSH agent / `~/.ssh` 管理           | devdock 不保存；不要将 token 写入 URL、仓库脚本或检出目录；`doc_repos` 仅保存非敏感来源信息          |
+| 路由自定义头                | `proxy_routes` 表（SQLite）                                           | 明文；通过管理 API 返回给授权客户端；不要放长期高价值密钥（可使用本机密钥代理/由 upstream 处理认证） |
+| 日志                        | `<dataDir>/logs/server.log`                                           | pino JSON；不打印密码/token；仍建议对外分享前脱敏（可能含路径/内网地址）                             |
+| `config.yaml`、DB、`repos/` | 数据目录/配置目录                                                     | 由宿主机文件权限保护；备份请加密保存                                                                 |
 
 > v0.3.0 不再保存 Gitea 管理员密码、runner token、Postgres 密码，也不再写 `compose.yaml`/`runner-config.yaml`。**旧 v0.2.x 的 `config.yaml` 或生成的 compose 文件里可能仍残留这些凭据**：升级时请检查并清理旧配置/旧 compose；`init --yes` 重写配置后会移除 `gitea`/`runner` 段，但旧 compose 文件/旧 Docker 卷不会自动删除。
 
@@ -154,9 +156,9 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 - [ ] 不要把 `gatewayHost` 暴露给不可信网络（网关无认证）；自行部署的 Gitea 对外时使用前置认证/TLS；
 - [ ] 检查 `security.allowedUpstreamHosts`：只加入确需的公网主机/网段，避免通配或过宽 CIDR；
 - [ ] 不把真实 token/密码写进文档、Issue、截图、日志或 Git；`.env` 不提交；
-- [ ] `config.yaml` 保持 0600，备份加密；共享机器上检查数据目录/文档根权限；
+- [ ] `config.yaml` 保持 0600，备份加密；共享机器上检查数据目录/文档仓库检出副本的权限；
 - [ ] 私有 Git 仓库用 credential helper / SSH，不把 token 写进 URL；定期检查旧 v0.2 `config.yaml`/compose 中残余凭据；
-- [ ] 定期备份 `devdock.db`、文档源、`repos/` 与配置；
+- [ ] 定期备份 `devdock.db`、上游仓库、`repos/` 与配置；
 - [ ] 共享浏览器使用后清除 localStorage 中的 `devdock.apiToken`；离开机器时 `serve --stop`；
 - [ ] 清理时先确认路径：`rm -rf` 不可恢复；旧 Docker 卷/容器由你自行评估清理。
 

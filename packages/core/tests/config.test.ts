@@ -13,7 +13,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { devdockConfigSchema, type DevdockConfig } from '@devdock/shared';
+import { DEFAULT_IGNORED_DIRS, devdockConfigSchema, type DevdockConfig } from '@devdock/shared';
 import {
   createDefaultConfig,
   getDefaultConfigPath,
@@ -28,6 +28,11 @@ import { ConfigError } from '../src/errors/index.js';
 const dirs: string[] = [];
 
 const TOP_LEVEL_KEYS = ['dataDir', 'docs', 'gateway', 'security', 'server', 'version'];
+const DOCS_KEYS = ['ignore', 'maxFileBytes'];
+const DEFAULT_DOCS = {
+  ignore: [...DEFAULT_IGNORED_DIRS],
+  maxFileBytes: 2 * 1024 * 1024,
+};
 
 function makeTempDir(prefix = 'devdock-config-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -36,10 +41,7 @@ function makeTempDir(prefix = 'devdock-config-'): string {
 }
 
 function minimalRaw(): Record<string, unknown> {
-  return {
-    dataDir: './data',
-    docs: { roots: [{ name: 'notes', path: './docs' }] },
-  };
+  return { dataDir: './data' };
 }
 
 function fullConfig(): DevdockConfig {
@@ -48,11 +50,6 @@ function fullConfig(): DevdockConfig {
       version: 1,
       dataDir: './var/data',
       docs: {
-        roots: [
-          { name: 'notes', path: './notes' },
-          { name: 'handbook', path: './handbook' },
-        ],
-        watch: false,
         ignore: ['.git', 'node_modules', 'tmp'],
         maxFileBytes: 4096,
       },
@@ -127,7 +124,7 @@ describe('config path resolution', () => {
 });
 
 describe('createDefaultConfig', () => {
-  it('uses ~/.devdock and prefers <cwd>/docs/sample when it exists, without deployment sections', () => {
+  it('uses ~/.devdock with only the v0.4 config shape (no roots/watch/gitea/runner)', () => {
     const root = makeTempDir();
     const cwd = join(root, 'project');
     mkdirSync(join(cwd, 'docs', 'sample'), { recursive: true });
@@ -135,10 +132,8 @@ describe('createDefaultConfig', () => {
     const config = createDefaultConfig({ cwd, homeDir: home });
     expect(config.version).toBe(1);
     expect(config.dataDir).toBe(join(home, '.devdock'));
-    expect(config.docs.roots).toEqual([{ name: 'sample', path: join(cwd, 'docs', 'sample') }]);
-    expect(config.docs.watch).toBe(true);
-    expect(config.docs.ignore).toEqual(expect.arrayContaining(['.git', 'node_modules']));
-    expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
+    expect(config.docs).toEqual(DEFAULT_DOCS);
+    expect(Object.keys(config.docs).sort()).toEqual(DOCS_KEYS);
     expect(config.server).toEqual({
       host: '127.0.0.1',
       port: 3001,
@@ -152,22 +147,24 @@ describe('createDefaultConfig', () => {
       maxBodyBytes: 10 * 1024 * 1024,
     });
     expect(config.security.allowedUpstreamHosts).toEqual([]);
-    // v0.3.0 config has no deployment sections at all.
+    // v0.4 config has no local roots/watch and no deployment sections.
     expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect('roots' in config.docs).toBe(false);
+    expect('watch' in config.docs).toBe(false);
     expect('gitea' in config).toBe(false);
     expect('runner' in config).toBe(false);
-    expect(JSON.stringify(config)).not.toMatch(/gitea|runner|docker|compose/i);
+    expect(JSON.stringify(config)).not.toMatch(/gitea|runner|docker|compose|"roots"|"watch"/i);
     expect(devdockConfigSchema.parse(config)).toEqual(config);
   });
 
-  it('falls back to <cwd>/docs when docs/sample does not exist', () => {
+  it('always returns the repository-based docs defaults regardless of local docs folders', () => {
     const root = makeTempDir();
     const cwd = join(root, 'empty-project');
     mkdirSync(cwd, { recursive: true });
     const config = createDefaultConfig({ cwd, homeDir: join(root, 'home') });
-    expect(config.docs.roots).toEqual([{ name: 'docs', path: join(cwd, 'docs') }]);
-    expect(existsSync(join(cwd, 'docs'))).toBe(false);
+    expect(config.docs).toEqual(DEFAULT_DOCS);
     expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect(existsSync(join(cwd, 'docs'))).toBe(false);
   });
 });
 
@@ -177,7 +174,6 @@ describe('parseConfig', () => {
     const config = parseConfig(
       {
         dataDir: './data',
-        docs: { roots: [{ name: 'notes', path: '../shared-notes' }] },
         server: {
           port: 3101,
           gatewayPort: 8180,
@@ -188,11 +184,11 @@ describe('parseConfig', () => {
       { baseDir },
     );
     expect(config.dataDir).toBe(join(baseDir, 'data'));
-    expect(config.docs.roots[0]?.path).toBe(join(dirname(baseDir), 'shared-notes'));
     expect(config.server.tls?.certFile).toBe(join(baseDir, 'certs/cert.pem'));
     expect(config.server.tls?.keyFile).toBe(join(baseDir, 'certs/key.pem'));
-    expect(config.docs.watch).toBe(true);
-    expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
+    // docs is optional and now only carries indexing preferences.
+    expect(config.docs).toEqual(DEFAULT_DOCS);
+    expect(Object.keys(config.docs).sort()).toEqual(DOCS_KEYS);
     expect(config.gateway).toEqual({
       upstreamTimeoutMs: 30000,
       maxBodyBytes: 10 * 1024 * 1024,
@@ -204,22 +200,32 @@ describe('parseConfig', () => {
     expect('runner' in config).toBe(false);
   });
 
+  it('keeps explicit docs.ignore and docs.maxFileBytes', () => {
+    const config = parseConfig(
+      {
+        dataDir: './data',
+        docs: { ignore: ['.git', 'custom-ignore'], maxFileBytes: 4096 },
+      },
+      { baseDir: '/tmp/devdock-docs-base' },
+    );
+    expect(config.docs).toEqual({ ignore: ['.git', 'custom-ignore'], maxFileBytes: 4096 });
+  });
+
   it('expands a leading ~ to the home directory and keeps absolute paths', () => {
     const config = parseConfig(
       {
         dataDir: '~/devdock-data',
-        docs: {
-          roots: [
-            { name: 'notes', path: '~/notes' },
-            { name: 'abs', path: '/srv/abs-notes' },
-          ],
+        server: {
+          port: 3101,
+          gatewayPort: 8180,
+          tls: { certFile: '~/certs/cert.pem', keyFile: '/etc/ssl/key.pem' },
         },
       },
       { baseDir: '/tmp/ignored-base' },
     );
     expect(config.dataDir).toBe(join(homedir(), 'devdock-data'));
-    expect(config.docs.roots[0]?.path).toBe(join(homedir(), 'notes'));
-    expect(config.docs.roots[1]?.path).toBe('/srv/abs-notes');
+    expect(config.server.tls?.certFile).toBe(join(homedir(), 'certs/cert.pem'));
+    expect(config.server.tls?.keyFile).toBe('/etc/ssl/key.pem');
   });
 
   it('rejects invalid input with a sanitized ConfigError that never echoes secret values', () => {
@@ -227,7 +233,6 @@ describe('parseConfig', () => {
     const error = expectConfigError(() =>
       parseConfig({
         dataDir: './data',
-        docs: { roots: [{ name: 'notes', path: './docs' }] },
         server: { port: 0, gatewayPort: 70000, apiToken: secret },
       }),
     );
@@ -245,47 +250,52 @@ describe('parseConfig', () => {
     }
   });
 
-  it('rejects non-object input and unknown keys', () => {
+  it('rejects non-object input and unknown top-level/docs keys', () => {
     expect(expectConfigError(() => parseConfig('not-an-object')).code).toBe('CONFIG_INVALID');
-    const error = expectConfigError(() => parseConfig({ ...minimalRaw(), unknownKey: true }));
-    expect(error.code).toBe('CONFIG_INVALID');
-    expect(issuePaths(error)).toContain('');
+    const topLevel = expectConfigError(() => parseConfig({ ...minimalRaw(), unknownKey: true }));
+    expect(topLevel.code).toBe('CONFIG_INVALID');
+    expect(issuePaths(topLevel)).toContain('');
+
+    const docsUnknown = expectConfigError(() =>
+      parseConfig({ dataDir: './data', docs: { ignore: ['tmp'], unknownDocsKey: true } }),
+    );
+    expect(docsUnknown.code).toBe('CONFIG_INVALID');
+    const msgText = (docsUnknown.details as { issues: Array<{ message: string }> }).issues
+      .map((issue) => issue.message)
+      .join(' ');
+    expect(msgText).toContain('unknownDocsKey');
   });
 
-  it('enforces the remaining limits: remote bind needs apiToken, distinct ports and unique roots', () => {
+  it('enforces the remaining limits: remote bind needs apiToken, distinct ports and valid docs limits', () => {
     const remote = expectConfigError(() =>
-      parseConfig({ ...minimalRaw(), server: { host: '0.0.0.0' } }),
+      parseConfig({ dataDir: './data', server: { host: '0.0.0.0' } }),
     );
     expect(issuePaths(remote)).toContain('server.apiToken');
     const remoteWithToken = parseConfig({
-      ...minimalRaw(),
+      dataDir: './data',
       server: { host: '0.0.0.0', apiToken: 'remote-api-token-0123456789' },
     });
     expect(remoteWithToken.server.host).toBe('0.0.0.0');
     // IPv6 loopback is local and does not need a token.
-    expect(parseConfig({ ...minimalRaw(), server: { host: '::1' } }).server.host).toBe('::1');
+    expect(parseConfig({ dataDir: './data', server: { host: '::1' } }).server.host).toBe('::1');
 
     const samePort = expectConfigError(() =>
-      parseConfig({ ...minimalRaw(), server: { port: 4000, gatewayPort: 4000 } }),
+      parseConfig({ dataDir: './data', server: { port: 4000, gatewayPort: 4000 } }),
     );
     expect(issuePaths(samePort)).toContain('server.gatewayPort');
 
-    const duplicateRoots = expectConfigError(() =>
-      parseConfig({
-        dataDir: './data',
-        docs: {
-          roots: [
-            { name: 'notes', path: './a' },
-            { name: 'NOTES', path: './b' },
-          ],
-        },
-      }),
+    const tooSmall = expectConfigError(() =>
+      parseConfig({ dataDir: './data', docs: { maxFileBytes: 10 } }),
     );
-    expect(issuePaths(duplicateRoots)).toContain('docs.roots.1.name');
+    expect(issuePaths(tooSmall)).toContain('docs.maxFileBytes');
+    const badIgnore = expectConfigError(() =>
+      parseConfig({ dataDir: './data', docs: { ignore: [''] } }),
+    );
+    expect(issuePaths(badIgnore)).toContain('docs.ignore.0');
   });
 });
 
-describe('v0.2.x legacy migration', () => {
+describe('legacy config migration', () => {
   it('strips legacy top-level gitea/runner keys from plain objects without mutating the caller', () => {
     const raw: Record<string, unknown> = {
       ...minimalRaw(),
@@ -331,7 +341,7 @@ describe('v0.2.x legacy migration', () => {
     expect('runner' in withFields).toBe(false);
   });
 
-  it('ignores legacy keys regardless of their value shape', () => {
+  it('ignores legacy top-level keys regardless of their value shape', () => {
     for (const legacy of [
       { gitea: 'broken', runner: [1, 2, 3] },
       { gitea: null, runner: null },
@@ -342,7 +352,45 @@ describe('v0.2.x legacy migration', () => {
     }
   });
 
-  it('loads a v0.2.x YAML file and saving drops the legacy sections naturally', () => {
+  it('strips v0.3 docs.roots/docs.watch while preserving docs.ignore/maxFileBytes and caller data', () => {
+    const raw: Record<string, unknown> = {
+      dataDir: './data',
+      docs: {
+        roots: [
+          { name: 'notes', path: './notes' },
+          { name: 'sample', path: './docs/sample' },
+        ],
+        watch: false,
+      },
+    };
+    const snapshot = JSON.parse(JSON.stringify(raw)) as unknown;
+    const config = parseConfig(raw, { baseDir: '/tmp/v03-base' });
+    expect(config.docs).toEqual(DEFAULT_DOCS);
+    expect(Object.keys(config.docs).sort()).toEqual(DOCS_KEYS);
+    expect('roots' in config.docs).toBe(false);
+    expect('watch' in config.docs).toBe(false);
+    // Caller object is untouched (including the legacy docs keys/array).
+    expect(raw).toEqual(snapshot);
+    expect((raw['docs'] as { roots: unknown[] }).roots).toHaveLength(2);
+    expect((raw['docs'] as { watch: boolean }).watch).toBe(false);
+
+    const custom = parseConfig(
+      {
+        dataDir: '/tmp/data',
+        docs: {
+          roots: [{ name: 'notes', path: './notes' }],
+          watch: true,
+          ignore: ['custom-ignore'],
+          maxFileBytes: 4096,
+        },
+      },
+      { baseDir: '/tmp/v03-base' },
+    );
+    expect(custom.docs).toEqual({ ignore: ['custom-ignore'], maxFileBytes: 4096 });
+    expect(Object.keys(custom.docs).sort()).toEqual(DOCS_KEYS);
+  });
+
+  it('loads a combined v0.2/v0.3 YAML file and saving drops legacy sections naturally', () => {
     const dir = makeTempDir();
     const configPath = join(dir, 'conf', 'config.yaml');
     mkdirSync(dirname(configPath), { recursive: true });
@@ -357,6 +405,10 @@ describe('v0.2.x legacy migration', () => {
         '  roots:',
         '    - name: notes',
         '      path: ./notes',
+        '  watch: false',
+        '  ignore:',
+        '    - custom-ignore',
+        '  maxFileBytes: 4096',
         'server:',
         '  port: 3101',
         '  gatewayPort: 8180',
@@ -378,7 +430,10 @@ describe('v0.2.x legacy migration', () => {
 
     const loaded = loadConfig({ configPath });
     expect(loaded.dataDir).toBe(join(dir, 'data'));
-    expect(loaded.docs.roots).toEqual([{ name: 'notes', path: join(dir, 'conf', 'notes') }]);
+    expect(loaded.docs).toEqual({ ignore: ['custom-ignore'], maxFileBytes: 4096 });
+    expect(Object.keys(loaded.docs).sort()).toEqual(DOCS_KEYS);
+    expect('roots' in loaded.docs).toBe(false);
+    expect('watch' in loaded.docs).toBe(false);
     expect(loaded.server.apiToken).toBe('legacy-api-token-0123456789');
     expect(loaded.server.port).toBe(3101);
     expect(Object.keys(loaded).sort()).toEqual(TOP_LEVEL_KEYS);
@@ -392,8 +447,11 @@ describe('v0.2.x legacy migration', () => {
     expect(savedText).not.toContain(legacyRunnerToken);
     expect(savedText).not.toMatch(/^gitea:/m);
     expect(savedText).not.toMatch(/^runner:/m);
+    expect(savedText).not.toMatch(/^\s*roots:/m);
+    expect(savedText).not.toMatch(/^\s*watch:/m);
     const savedRaw = parseYaml(savedText) as Record<string, unknown>;
     expect(Object.keys(savedRaw).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect(Object.keys(savedRaw['docs'] as Record<string, unknown>).sort()).toEqual(DOCS_KEYS);
     expect(savedRaw).not.toHaveProperty('gitea');
     expect(savedRaw).not.toHaveProperty('runner');
     expect(statSync(configPath).mode & 0o777).toBe(0o600);
@@ -403,41 +461,73 @@ describe('v0.2.x legacy migration', () => {
   it('saveConfig strips legacy keys passed on an in-memory config object', () => {
     const dir = makeTempDir();
     const configPath = join(dir, 'config.yaml');
+    const base = fullConfig();
     const legacy = {
-      ...fullConfig(),
+      ...base,
       gitea: { deploy: true, admin: { password: 'Legacy-Admin-Password-123!' } },
       runner: { deploy: true, dockerJobs: true },
+      docs: {
+        ...base.docs,
+        roots: [{ name: 'notes', path: './notes' }],
+        watch: true,
+      },
     } as unknown as DevdockConfig;
     saveConfig(legacy, configPath);
     const text = readFileSync(configPath, 'utf8');
     expect(text).not.toMatch(/^gitea:/m);
     expect(text).not.toMatch(/^runner:/m);
+    expect(text).not.toMatch(/^\s*roots:/m);
+    expect(text).not.toMatch(/^\s*watch:/m);
     expect(text).not.toContain('Legacy-Admin-Password-123!');
-    expect(Object.keys(parseYaml(text) as Record<string, unknown>).sort()).toEqual(TOP_LEVEL_KEYS);
-    expect(loadConfig({ configPath })).toEqual(fullConfig());
+    const raw = parseYaml(text) as Record<string, unknown>;
+    expect(Object.keys(raw).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect(Object.keys(raw['docs'] as Record<string, unknown>).sort()).toEqual(DOCS_KEYS);
+    expect(loadConfig({ configPath })).toEqual(base);
   });
 
-  it('still strictly rejects other unknown keys and the shared schema has no legacy sections', () => {
+  it('still strictly rejects other unknown keys and the shared schema has no legacy keys', () => {
     const error = expectConfigError(() =>
       parseConfig({ ...minimalRaw(), gitea: {}, runner: {}, unknownKey: true }),
     );
     expect(error.code).toBe('CONFIG_INVALID');
     const details = error.details as { issues: Array<{ path: string; message: string }> };
     expect(details.issues.some((issue) => issue.message.includes('unknownKey'))).toBe(true);
-    // Nested unknown keys are not removed by the top-level migration.
-    const nested = expectConfigError(() =>
+
+    // Only docs.roots/docs.watch are ignored; other unknown docs keys still fail.
+    const docsUnknown = expectConfigError(() =>
       parseConfig({
-        ...minimalRaw(),
+        dataDir: './data',
         docs: {
-          roots: [{ name: 'notes', path: './docs' }],
-          gitea: { deploy: true },
+          roots: [{ name: 'notes', path: './notes' }],
+          watch: false,
+          extraDocsKey: true,
         },
       }),
     );
-    expect(nested.code).toBe('CONFIG_INVALID');
-    // Only gitea/runner are ignored by parseConfig; the shared schema itself is strict.
-    expect(() => devdockConfigSchema.parse({ ...minimalRaw(), gitea: {}, runner: {} })).toThrow();
-    // Stripping legacy keys does not fabricate missing required sections.
+    expect(docsUnknown.code).toBe('CONFIG_INVALID');
+    const docsMessages = (docsUnknown.details as { issues: Array<{ message: string }> }).issues
+      .map((issue) => issue.message)
+      .join(' ');
+    expect(docsMessages).toContain('extraDocsKey');
+
+    // Non-object docs are not migrated and remain validation errors.
+    expect(expectConfigError(() => parseConfig({ dataDir: './data', docs: 'bad' })).code).toBe(
+      'CONFIG_INVALID',
+    );
+    expect(expectConfigError(() => parseConfig({ dataDir: './data', docs: [] })).code).toBe(
+      'CONFIG_INVALID',
+    );
+
+    // The shared schema itself remains strict for legacy keys.
+    expect(() =>
+      devdockConfigSchema.parse({
+        dataDir: './data',
+        docs: { roots: [], watch: false },
+        gitea: {},
+        runner: {},
+      }),
+    ).toThrow();
+    // Stripping legacy keys does not fabricate the required dataDir.
     expect(expectConfigError(() => parseConfig({ gitea: {}, runner: {} })).code).toBe(
       'CONFIG_INVALID',
     );
@@ -452,6 +542,8 @@ describe('serializeConfig / YAML round-trip', () => {
     expect(text.length).toBeGreaterThan(100);
     expect(text).not.toMatch(/^gitea:/m);
     expect(text).not.toMatch(/^runner:/m);
+    expect(text).not.toMatch(/^\s*roots:/m);
+    expect(text).not.toMatch(/^\s*watch:/m);
     const raw = parseYaml(text) as unknown;
     const back = parseConfig(raw, { baseDir: '/tmp/somewhere-else' });
     expect(back).toEqual(config);
@@ -460,9 +552,7 @@ describe('serializeConfig / YAML round-trip', () => {
     expect(back.server.apiToken).toBe('config-api-token-0123456789');
     expect(back.server.tls?.keyFile).toBe('/tmp/devdock-config-base/certs/key.pem');
     expect(back.server.tls?.certFile).toBe('/tmp/devdock-config-base/certs/cert.pem');
-    expect(back.docs.roots).toHaveLength(2);
-    expect(back.docs.watch).toBe(false);
-    expect(back.docs.maxFileBytes).toBe(4096);
+    expect(back.docs).toEqual({ ignore: ['.git', 'node_modules', 'tmp'], maxFileBytes: 4096 });
     expect(back.gateway).toEqual({ upstreamTimeoutMs: 12345, maxBodyBytes: 2048 });
     expect(back.security.allowedUpstreamHosts).toEqual([
       'api.example.test',
@@ -478,6 +568,7 @@ describe('serializeConfig / YAML round-trip', () => {
     });
     expect(back).toEqual(config);
     expect(Object.keys(back).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect(Object.keys(back.docs).sort()).toEqual(DOCS_KEYS);
     expect(back.server.apiToken).toBeUndefined();
     expect(back.server.tls).toBeUndefined();
     expect('gitea' in back).toBe(false);
@@ -504,10 +595,9 @@ describe('loadConfig', () => {
       [
         'dataDir: ../data',
         'docs:',
-        '  roots:',
-        '    - name: notes',
-        '      path: ./notes',
-        '  watch: false',
+        '  ignore:',
+        '    - custom-ignore',
+        '  maxFileBytes: 4096',
         'server:',
         '  port: 3101',
         '  gatewayPort: 8180',
@@ -519,8 +609,8 @@ describe('loadConfig', () => {
     );
     const config = loadConfig({ configPath });
     expect(config.dataDir).toBe(join(dir, 'data'));
-    expect(config.docs.roots).toEqual([{ name: 'notes', path: join(dir, 'conf', 'notes') }]);
-    expect(config.docs.watch).toBe(false);
+    expect(config.docs).toEqual({ ignore: ['custom-ignore'], maxFileBytes: 4096 });
+    expect(Object.keys(config.docs).sort()).toEqual(DOCS_KEYS);
     expect(config.server.port).toBe(3101);
     expect(config.security.allowedUpstreamHosts).toEqual(['api.example.test']);
     expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
@@ -532,7 +622,7 @@ describe('loadConfig', () => {
     const dir = makeTempDir();
     const envPath = join(dir, 'env.yaml');
     const explicitPath = join(dir, 'explicit.yaml');
-    const yaml = `dataDir: ${join(dir, 'data')}\ndocs:\n  roots:\n    - name: notes\n      path: ${join(dir, 'notes')}\n`;
+    const yaml = `dataDir: ${join(dir, 'data')}\n`;
     writeFileSync(envPath, yaml, 'utf8');
     writeFileSync(explicitPath, yaml.replace(`${dir}/data`, `${dir}/explicit-data`), 'utf8');
     const env = { HOME: join(dir, 'home'), DEVDOCK_CONFIG: envPath };
@@ -544,23 +634,9 @@ describe('loadConfig', () => {
     const dir = makeTempDir();
     const home = join(dir, 'custom-home');
     const configPath = join(dir, 'config.yaml');
-    writeFileSync(
-      configPath,
-      [
-        'dataDir: ~/data',
-        'docs:',
-        '  roots:',
-        '    - name: notes',
-        '      path: ~/notes',
-        'server:',
-        '  port: 3101',
-        '  gatewayPort: 8180',
-      ].join('\n'),
-      'utf8',
-    );
+    writeFileSync(configPath, 'dataDir: ~/data\n', 'utf8');
     const config = loadConfig({ configPath, env: { HOME: home } });
     expect(config.dataDir).toBe(join(home, 'data'));
-    expect(config.docs.roots[0]?.path).toBe(join(home, 'notes'));
   });
 
   it('sanitizes YAML syntax errors so secrets are never echoed', () => {
@@ -589,16 +665,7 @@ describe('loadConfig', () => {
     const secret = 'ULTRA-SECRET-VALIDATION-TOKEN-987654';
     writeFileSync(
       configPath,
-      [
-        'dataDir: /tmp/data',
-        'docs:',
-        '  roots:',
-        '    - name: notes',
-        '      path: /tmp/notes',
-        'server:',
-        '  port: 0',
-        `  apiToken: ${secret}`,
-      ].join('\n'),
+      ['dataDir: /tmp/data', 'server:', '  port: 0', `  apiToken: ${secret}`].join('\n'),
       'utf8',
     );
     const error = expectConfigError(() => loadConfig({ configPath }));
@@ -645,16 +712,24 @@ describe('saveConfig', () => {
     const configPath = join(dir, 'etc', 'config.yaml');
     const config = devdockConfigSchema.parse({
       dataDir: './data',
-      docs: { roots: [{ name: 'notes', path: './notes' }] },
+      server: {
+        port: 3101,
+        gatewayPort: 8180,
+        tls: { certFile: './certs/cert.pem', keyFile: './certs/key.pem' },
+      },
     });
     saveConfig(config, configPath);
     const text = readFileSync(configPath, 'utf8');
-    const raw = parseYaml(text) as { dataDir: string; docs: { roots: Array<{ path: string }> } };
+    const raw = parseYaml(text) as {
+      dataDir: string;
+      server: { tls: { certFile: string; keyFile: string } };
+    };
     expect(raw.dataDir).toBe(join(dir, 'etc', 'data'));
-    expect(raw.docs.roots[0]?.path).toBe(join(dir, 'etc', 'notes'));
+    expect(raw.server.tls.certFile).toBe(join(dir, 'etc', 'certs/cert.pem'));
+    expect(raw.server.tls.keyFile).toBe(join(dir, 'etc', 'certs/key.pem'));
     const loaded = loadConfig({ configPath });
     expect(loaded.dataDir).toBe(join(dir, 'etc', 'data'));
-    expect(loaded.docs.roots[0]?.path).toBe(join(dir, 'etc', 'notes'));
+    expect(loaded.server.tls?.certFile).toBe(join(dir, 'etc', 'certs/cert.pem'));
     expect(loaded).toEqual(parseConfig(config, { baseDir: join(dir, 'etc') }));
   });
 
@@ -688,17 +763,10 @@ describe('saveConfig', () => {
     const dir = makeTempDir();
     const home = join(dir, 'custom-home');
     const configPath = join(dir, 'etc', 'config.yaml');
-    const config = devdockConfigSchema.parse({
-      dataDir: '~/data',
-      docs: { roots: [{ name: 'notes', path: '~/notes' }] },
-    });
+    const config = devdockConfigSchema.parse({ dataDir: '~/data' });
     saveConfig(config, configPath, { env: { HOME: home } });
-    const raw = parseYaml(readFileSync(configPath, 'utf8')) as {
-      dataDir: string;
-      docs: { roots: Array<{ path: string }> };
-    };
+    const raw = parseYaml(readFileSync(configPath, 'utf8')) as { dataDir: string };
     expect(raw.dataDir).toBe(join(home, 'data'));
-    expect(raw.docs.roots[0]?.path).toBe(join(home, 'notes'));
     expect(loadConfig({ configPath, env: { HOME: home } })).toEqual(
       parseConfig(config, { baseDir: join(dir, 'etc'), env: { HOME: home } }),
     );
@@ -709,7 +777,6 @@ describe('saveConfig', () => {
     const configPath = join(dir, 'invalid-target.yaml');
     const invalid = {
       dataDir: './data',
-      docs: { roots: [{ name: 'notes', path: './notes' }] },
       server: { port: 0 },
     } as unknown as DevdockConfig;
     const error = expectConfigError(() => saveConfig(invalid, configPath));

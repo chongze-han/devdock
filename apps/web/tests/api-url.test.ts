@@ -5,6 +5,10 @@ import {
   buildApiUrl,
   buildQueryString,
   docDetailUrl,
+  docRepoDiscoverUrl,
+  docRepoUrl,
+  docReposUrl,
+  docRepoSyncUrl,
   docStatsUrl,
   docsListUrl,
   healthUrl,
@@ -99,5 +103,46 @@ describe('resource URL builders', () => {
     expect(proxyRoutesUrl()).toBe('/api/v1/proxy/routes');
     expect(proxyRouteUrl('abc-123')).toBe('/api/v1/proxy/routes/abc-123');
     expect(proxyRouteUrl('id with/slash')).toBe('/api/v1/proxy/routes/id%20with%2Fslash');
+  });
+
+  it('builds repository, discovery and sync URLs', () => {
+    expect(docReposUrl()).toBe('/api/v1/docs/repos');
+    expect(docRepoDiscoverUrl()).toBe('/api/v1/docs/repos/discover');
+    expect(docRepoUrl('alpha')).toBe('/api/v1/docs/repos/alpha');
+    expect(docRepoUrl('a b/c')).toBe('/api/v1/docs/repos/a%20b%2Fc');
+    expect(docRepoSyncUrl('alpha')).toBe('/api/v1/docs/repos/alpha/sync');
+    expect(docRepoSyncUrl('a b/c')).toBe('/api/v1/docs/repos/a%20b%2Fc/sync');
+  });
+
+  it('passes repo/folder filters to /docs but only repo (never folder) to /search', () => {
+    const list = docsListUrl({
+      page: 1,
+      pageSize: 20,
+      repo: 'alpha',
+      folder: 'CR-2026-001/docs',
+    });
+    const listParams = searchParamsOf(list);
+    expect(listParams.get('repo')).toBe('alpha');
+    expect(listParams.get('folder')).toBe('CR-2026-001/docs');
+    expect(listParams.get('page')).toBe('1');
+    expect(listParams.get('pageSize')).toBe('20');
+
+    // Empty folder means root: the folder parameter is omitted entirely.
+    expect(searchParamsOf(docsListUrl({ repo: 'alpha', folder: '' })).get('folder')).toBeNull();
+    expect(docsListUrl({ repo: 'alpha', folder: '' })).toBe(
+      '/api/v1/docs?page=1&pageSize=20&repo=alpha',
+    );
+
+    const search = searchUrl('机器学习', {
+      page: 2,
+      pageSize: 20,
+      repo: 'alpha',
+      folder: 'research',
+    });
+    const searchParams = searchParamsOf(search);
+    expect(searchParams.get('q')).toBe('机器学习');
+    expect(searchParams.get('repo')).toBe('alpha');
+    expect(searchParams.get('folder')).toBeNull();
+    expect(searchParams.get('page')).toBe('2');
   });
 });

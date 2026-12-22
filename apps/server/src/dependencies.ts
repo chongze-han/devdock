@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { openDatabase } from '@devdock/core/db';
 import { createDocIndexer } from '@devdock/core/indexing';
 import { ProxyRegistry, ProxyRouteRepository } from '@devdock/core/proxy';
+import { createDocRepoManager } from '@devdock/core/repos';
 import { createSearchService } from '@devdock/core/search';
 import type { DevdockConfig } from '@devdock/shared';
 import type { Logger } from 'pino';
@@ -63,10 +64,12 @@ function toRegistryLogger(
 
 /**
  * Production dependency graph: every server process opens its own SQLite
- * connection (WAL + busy_timeout), and owns a DocIndexer, SearchService and a
- * ProxyRouteRepository + ProxyRegistry. Nothing is started here; server.ts
- * explicitly runs the initial reindex, starts the watcher and the registry
- * health timer, then opens both listeners.
+ * connection (WAL + busy_timeout), and owns a DocIndexer, the DocRepoManager
+ * (GitHub/Gitea repository document sources in `doc_repos`), SearchService and
+ * a ProxyRouteRepository + ProxyRegistry. Nothing is started here; server.ts
+ * explicitly runs the initial reindex, starts the registry health timer and
+ * then opens both listeners. There is no local docs root configuration and no
+ * filesystem watcher: repositories are added/synced through the repos API.
  */
 export function createDependencies(
   config: DevdockConfig,
@@ -80,6 +83,12 @@ export function createDependencies(
     const indexer = createDocIndexer({
       config,
       db: dbHandle.db,
+      logger: toIndexerLogger(logger),
+    });
+    const repoManager = createDocRepoManager({
+      config,
+      db: dbHandle.db,
+      indexer,
       logger: toIndexerLogger(logger),
     });
     const searchService = createSearchService({ db: dbHandle.db });
@@ -96,6 +105,7 @@ export function createDependencies(
       db: dbHandle.db,
       dbHandle,
       indexer,
+      repoManager,
       searchService,
       proxyRepository,
       registry,

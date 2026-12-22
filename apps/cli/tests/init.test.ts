@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- injected hooks intentionally use synchronous bodies */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { stringify as stringifyYaml } from 'yaml';
@@ -87,7 +87,6 @@ function readYaml(path: string): string {
 describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
   it('writes 0600 config + DB, starts the daemon via the hook, and prints addresses/next commands', async () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs', 'sample'), { recursive: true });
     const controlPort = await getFreePort();
     const gatewayPort = await getFreePort();
     const env = initEnv(dir, controlPort, gatewayPort);
@@ -116,8 +115,11 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     expect('admin' in config).toBe(false);
     expect(JSON.stringify(config)).not.toMatch(/gitea|runner|admin|password|token/i);
     expect(config.dataDir).toBe(join(dir, 'data'));
-    expect(config.docs.roots).toEqual([{ name: 'sample', path: join(dir, 'docs', 'sample') }]);
-    expect(config.docs.watch).toBe(true);
+    expect(Object.keys(config.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect('roots' in config.docs).toBe(false);
+    expect('watch' in config.docs).toBe(false);
+    expect(config.docs.ignore).toContain('.git');
+    expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
     expect(config.server.port).toBe(controlPort);
     expect(config.server.gatewayPort).toBe(gatewayPort);
     expect(config.gateway).toEqual({ upstreamTimeoutMs: 30000, maxBodyBytes: 10 * 1024 * 1024 });
@@ -141,17 +143,19 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     expect(io.outText).toContain('devdock open');
     expect(io.outText).toContain('devdock routes add');
     expect(io.outText).toContain('devdock docs add');
+    expect(io.outText).toContain('devdock docs discover');
     expect(io.outText).toContain('devdock serve --stop');
     expect(io.outText).toContain('git 2.43.0');
     // No Docker/Gitea deployment output or secrets.
     expect(io.outText).not.toMatch(/Docker|Gitea \/ runner|管理员密码|registrationToken/);
     expect(io.errText).not.toMatch(/Docker|管理员密码|registrationToken/);
     expect(io.outText).not.toContain('gitea');
+    expect(io.outText).not.toContain('文档目录');
+    expect(io.outText).toContain('GitHub / Gitea 仓库');
   });
 
   it('succeeds without Docker or a real server and is idempotent on re-run (reuses config, no duplicate daemon)', async () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const controlPort = await getFreePort();
     const gatewayPort = await getFreePort();
     const env = initEnv(dir, controlPort, gatewayPort);
@@ -188,7 +192,10 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     const after = loadConfig({ configPath, env });
     expect(after).toEqual(before);
     expect(after.server.port).toBe(controlPort);
-    expect(after.docs.roots[0]?.name).toBe('docs');
+    expect(after.docs).toEqual(before.docs);
+    expect(Object.keys(after.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect('roots' in after.docs).toBe(false);
+    expect('watch' in after.docs).toBe(false);
     expect(secondIO.outText).toContain('未重复启动');
     expect(secondIO.outText).toContain('devdock 初始化完成');
     expect(secondIO.outText).not.toMatch(/Docker|管理员密码|registrationToken/);
@@ -196,7 +203,6 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
 
   it('treats missing git as a non-blocking warning (docs add/sync only)', async () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const env = initEnv(dir, await getFreePort(), await getFreePort());
     const harness = makeHarness();
     harness.deps.git = missingGit();
@@ -228,7 +234,6 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     });
     try {
       const dir = newDir();
-      mkdirSync(join(dir, 'docs'), { recursive: true });
       const env = initEnv(dir, occupiedPort, await getFreePort());
       const configPath = join(dir, 'nested', 'config.yaml');
       const harness = makeHarness();
@@ -257,7 +262,6 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
   it('auto-suggests a free port when a non-env desired port is occupied', async () => {
     const { createServer } = await import('node:net');
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const occupiedGateway = await getFreePort();
     const blocker = createServer();
     await new Promise<void>((resolvePromise, rejectPromise) => {
@@ -303,7 +307,6 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
 
   it('reports daemon start failure with state/cleanup hints and leaves config+DB in place', async () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const env = initEnv(dir, await getFreePort(), await getFreePort());
     const configPath = join(dir, 'config.yaml');
     const harness = makeHarness({
@@ -332,7 +335,6 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
 
   it('rewrites an unreadable existing config as a fresh initialization with a warning', async () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const env = initEnv(dir, await getFreePort(), await getFreePort());
     const configPath = join(dir, 'config.yaml');
     writeFileSync(configPath, 'dataDir: [unterminated\n  bad yaml');
@@ -353,7 +355,7 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
   });
 });
 
-describe('legacy v0.2 config migration through init --yes', () => {
+describe('legacy v0.2 + v0.3 config migration through init --yes', () => {
   function makeLegacy(
     dir: string,
     controlPort: number,
@@ -362,7 +364,6 @@ describe('legacy v0.2 config migration through init --yes', () => {
     const base = makeTestConfig({
       dir,
       dataDir: join(dir, 'legacy-data'),
-      docsWatch: false,
       server: { port: controlPort, gatewayPort },
       apiToken: '0123456789abcdef0123456789abcdef',
     });
@@ -371,6 +372,15 @@ describe('legacy v0.2 config migration through init --yes', () => {
     base.security.allowedUpstreamHosts = ['internal.example'];
     return {
       ...base,
+      docs: {
+        roots: [
+          { name: 'notes', path: join(dir, 'notes') },
+          { name: 'sample', path: join(dir, 'sample') },
+        ],
+        watch: false,
+        ignore: ['.git', 'custom-ignore'],
+        maxFileBytes: 8192,
+      },
       gitea: {
         deploy: true,
         image: 'gitea/gitea:1.26',
@@ -397,9 +407,8 @@ describe('legacy v0.2 config migration through init --yes', () => {
     };
   }
 
-  it('loads the old config, starts fine, and saves a new config with gitea/runner removed and other fields preserved', async () => {
+  it('loads the old config, starts fine, and saves a new config with gitea/runner and docs.roots/watch removed', async () => {
     const dir = newDir();
-    mkdirSync(join(dir, 'docs'), { recursive: true });
     const controlPort = await getFreePort();
     const gatewayPort = await getFreePort();
     const configPath = join(dir, 'config.yaml');
@@ -416,12 +425,19 @@ describe('legacy v0.2 config migration through init --yes', () => {
       fetch: unreachableFetch,
     });
     expect(code, io.errText).toBe(0);
-    expect(io.outText + io.errText).toMatch(/检测到旧版配置中的 gitea、runner 部署段/);
-    expect(io.outText + io.errText).toMatch(/旧版 gitea、runner 部署段已从新配置中移除/);
+    expect(io.outText + io.errText).toMatch(
+      /检测到旧版配置中的 gitea、runner、docs\.roots、docs\.watch 配置/,
+    );
+    expect(io.outText + io.errText).toMatch(
+      /旧版 gitea、runner、docs\.roots、docs\.watch 已从新配置中移除/,
+    );
 
     const savedText = readYaml(configPath);
     expect(savedText).not.toMatch(/^gitea:/m);
     expect(savedText).not.toMatch(/^runner:/m);
+    expect(savedText).not.toMatch(/^\s+roots:/m);
+    expect(savedText).not.toMatch(/^\s+watch:/m);
+    expect(savedText).not.toContain('notes');
     expect(savedText).not.toContain('legacy-password-123');
     expect(savedText).not.toContain('legacy-runner-token-123');
     expect(detectLegacyConfigKeys(configPath)).toEqual([]);
@@ -438,7 +454,10 @@ describe('legacy v0.2 config migration through init --yes', () => {
     expect(config.server.apiToken).toBe('0123456789abcdef0123456789abcdef');
     expect(config.gateway).toEqual({ upstreamTimeoutMs: 12345, maxBodyBytes: 4096 });
     expect(config.security.allowedUpstreamHosts).toEqual(['internal.example']);
-    expect(config.docs.watch).toBe(false);
+    expect(config.docs).toEqual({ ignore: ['.git', 'custom-ignore'], maxFileBytes: 8192 });
+    expect(Object.keys(config.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
+    expect('roots' in config.docs).toBe(false);
+    expect('watch' in config.docs).toBe(false);
 
     expect(harness.calls.daemon).toHaveLength(1);
     const daemonConfig = harness.calls.daemon[0]?.config;

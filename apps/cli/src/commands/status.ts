@@ -139,8 +139,12 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
             : ''
         }`,
       ],
-      ['文档根', docs.roots.map((root) => `${root.name} → ${root.path}`).join('；') || '—'],
-      ['监听中', docs.watching ? '是（自动增量索引）' : '否（需手动 `devdock index`）'],
+      [
+        '文档仓库',
+        docs.repos.length > 0
+          ? `${docs.repos.length} 个：${docs.repos.map((repo) => `${repo.name}（${repo.docCount} 篇）`).join('；')}`
+          : '0 个（用 `devdock docs add <url>` 或 Web「添加仓库」添加 GitHub/Gitea 仓库）',
+      ],
       ['索引中', docs.indexing ? '是' : '否'],
       [
         '上次索引',
@@ -149,7 +153,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
       [
         '索引错误',
         docs.errors.length > 0
-          ? `${docs.errors.length} 个（运行 \`devdock index\` 查看详情）`
+          ? `${docs.errors.length} 个（运行 \`devdock docs sync <name>\` 或 \`devdock index\` 重试）`
           : '0',
       ],
       ['数据库大小', formatBytes(docs.dbSizeBytes)],
@@ -163,6 +167,11 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     if (docs.lastIndexedAt !== null) {
       ctx.ui.dim(
         `  检索方案：FTS5 ${docs.fts.tokenizer}（≥${docs.fts.minMatchLength} 字符）+ ${docs.fts.fallback} 回退。`,
+      );
+    }
+    if (docs.repos.length === 0 && docs.totalDocs === 0) {
+      ctx.ui.dim(
+        '  尚未添加文档仓库：`devdock docs discover <url>` 查看候选 → `devdock docs add <url>`；或在 Web 控制台「添加仓库」。',
       );
     }
   } else {

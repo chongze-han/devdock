@@ -4,6 +4,7 @@ export type {
   IndexerStatus,
   ScannedFile,
   ScanRootOptions,
+  ScanRootTarget,
 } from './types.js';
 export { DocIndexer } from './doc-indexer.js';
 export { createDocIndexer } from './create-doc-indexer.js';

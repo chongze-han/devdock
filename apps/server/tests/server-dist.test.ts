@@ -2,7 +2,13 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { saveConfig } from '@devdock/core/config';
-import { createWorkspace, makeConfig, rawHttpRequest, startUpstream } from './helpers.js';
+import {
+  createWorkspace,
+  makeConfig,
+  rawHttpRequest,
+  seedWorkspaceRepo,
+  startUpstream,
+} from './helpers.js';
 import {
   REPO_ROOT,
   SERVER_DIST,
@@ -71,7 +77,9 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
     const port = await getFreePort();
     const gatewayPort = await getFreePort();
     const configPath = join(ws.dir, 'config.yaml');
-    saveConfig(makeConfig(ws, { port, gatewayPort, watch: false }), configPath);
+    saveConfig(makeConfig(ws, { port, gatewayPort }), configPath);
+    // Register the seeded `sample` repo so the real indexer has a source root.
+    seedWorkspaceRepo(ws);
 
     const server = spawnProcess(
       process.execPath,
@@ -112,6 +120,15 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
     };
     expect(list.total).toBe(1);
     expect(list.items[0]?.id).toBe('sample/bundled.md');
+
+    // Bundled DocRepoManager + doc_repos table: repo cards report the seeded repo.
+    const repoList = (await (await fetch(`${control}/api/v1/docs/repos`)).json()) as {
+      items: Array<{ name: string; title: string; folder: string; counts: { docs: number } }>;
+    };
+    expect(repoList.items).toHaveLength(1);
+    expect(repoList.items[0]).toMatchObject({ name: 'sample', folder: 'docs' });
+    expect(repoList.items[0]?.counts.docs).toBe(1);
+
     const detail = await fetch(`${control}/api/v1/docs/sample/bundled.md`);
     expect(detail.status).toBe(200);
     expect(((await detail.json()) as { html: string }).html).toContain('Bundled Entry');
@@ -155,7 +172,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
     cleanups.push(() => ws.cleanup());
     const configPath = join(ws.dir, 'config.yaml');
     saveConfig(
-      makeConfig(ws, { port: await getFreePort(), gatewayPort: await getFreePort(), watch: false }),
+      makeConfig(ws, { port: await getFreePort(), gatewayPort: await getFreePort() }),
       configPath,
     );
     const bad = spawnProcess(

@@ -90,6 +90,10 @@ function addFilterClauses(query: SearchQuery, clauses: string[], params: SqlPara
     clauses.push('d.category = ?');
     params.push(query.category);
   }
+  if (query.repo !== undefined) {
+    clauses.push('d.root_name = ?');
+    params.push(query.repo);
+  }
   if (query.tag !== undefined) {
     clauses.push(
       'EXISTS (SELECT 1 FROM json_each(d.tags) AS tag_filter WHERE lower(tag_filter.value) = lower(?))',

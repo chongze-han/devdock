@@ -10,6 +10,10 @@ export type QueryParams = Record<string, QueryValue>;
 export interface DocQueryParams {
   page?: number;
   pageSize?: number;
+  /** Repository name (public doc-id root) filter. */
+  repo?: string;
+  /** Folder path relative to the selected repository docs root; omitted/empty = root. */
+  folder?: string;
   category?: DocCategory;
   directory?: string;
   tag?: string;
@@ -41,6 +45,20 @@ function docQueryParams(params: DocQueryParams): QueryParams {
   return {
     page: params.page ?? 1,
     pageSize: params.pageSize ?? DEFAULT_PAGE_SIZE,
+    repo: params.repo,
+    folder: params.folder,
+    category: params.category,
+    directory: params.directory,
+    tag: params.tag,
+  };
+}
+
+/** Search supports `repo` but not `folder` (search is repo-wide). */
+function searchQueryParams(params: DocQueryParams): QueryParams {
+  return {
+    page: params.page ?? 1,
+    pageSize: params.pageSize ?? DEFAULT_PAGE_SIZE,
+    repo: params.repo,
     category: params.category,
     directory: params.directory,
     tag: params.tag,
@@ -68,7 +86,23 @@ export function docDetailUrl(docId: string): string {
 }
 
 export function searchUrl(query: string, params: DocQueryParams = {}): string {
-  return buildApiUrl('/search', { q: query, ...docQueryParams(params) });
+  return buildApiUrl('/search', { q: query, ...searchQueryParams(params) });
+}
+
+export function docReposUrl(): string {
+  return buildApiUrl('/docs/repos');
+}
+
+export function docRepoDiscoverUrl(): string {
+  return buildApiUrl('/docs/repos/discover');
+}
+
+export function docRepoUrl(name: string): string {
+  return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}`);
+}
+
+export function docRepoSyncUrl(name: string): string {
+  return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}/sync`);
 }
 
 export function proxyRoutesUrl(): string {

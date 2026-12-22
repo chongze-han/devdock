@@ -216,7 +216,7 @@ export async function runRoutesRemove(
   const trimmed = (target ?? '').trim();
   if (trimmed.length === 0) {
     throw new UsageError('请提供要删除的路由 id 或名称。', {
-      hint: '运行 `devdock routes list` 查看现有路由，例如 `devdock routes remove gitea`。',
+      hint: '运行 `devdock routes list` 查看现有路由，例如 `devdock routes remove app`。',
     });
   }
   const { config } = loadCliConfig(ctx);

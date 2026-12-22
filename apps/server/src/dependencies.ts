@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
 import { openDatabase } from '@devdock/core/db';
-import { createDockerService } from '@devdock/core/docker';
 import { createDocIndexer } from '@devdock/core/indexing';
 import { ProxyRegistry, ProxyRouteRepository } from '@devdock/core/proxy';
 import { createSearchService } from '@devdock/core/search';
@@ -64,10 +63,10 @@ function toRegistryLogger(
 
 /**
  * Production dependency graph: every server process opens its own SQLite
- * connection (WAL + busy_timeout), and owns a DocIndexer, SearchService,
- * ProxyRouteRepository + ProxyRegistry and DockerService. Nothing is started
- * here; server.ts explicitly runs the initial reindex, starts the watcher and
- * the registry health timer, then opens both listeners.
+ * connection (WAL + busy_timeout), and owns a DocIndexer, SearchService and a
+ * ProxyRouteRepository + ProxyRegistry. Nothing is started here; server.ts
+ * explicitly runs the initial reindex, starts the watcher and the registry
+ * health timer, then opens both listeners.
  */
 export function createDependencies(
   config: DevdockConfig,
@@ -91,7 +90,6 @@ export function createDependencies(
       logger: toRegistryLogger(logger),
       autoStart: false,
     });
-    const dockerService = createDockerService({ config });
 
     return Promise.resolve({
       config,
@@ -101,7 +99,6 @@ export function createDependencies(
       searchService,
       proxyRepository,
       registry,
-      dockerService,
       logger,
     });
   } catch (error) {

@@ -186,13 +186,13 @@ export function validateRouteForm(values: RouteFormValues): RouteValidationResul
 
   const host = values.host.trim().toLowerCase();
   if (host && !HOST_PATTERN.test(host)) {
-    errors.host = 'host 只能填写主机名（不含协议、端口或路径），例如 gitea.localhost';
+    errors.host = 'host 只能填写主机名（不含协议、端口或路径），例如 dashboard.localhost';
   }
 
   const rawPrefix = values.prefix.trim();
   let prefix = rawPrefix;
   if (!rawPrefix) {
-    errors.prefix = '请填写路径前缀，例如 / 或 /gitea';
+    errors.prefix = '请填写路径前缀，例如 / 或 /dashboard';
   } else if (rawPrefix.length > 500) {
     errors.prefix = '路径前缀不能超过 500 个字符';
   } else if (!rawPrefix.startsWith('/')) {

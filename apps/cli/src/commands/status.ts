@@ -1,64 +1,108 @@
-import type { CliRuntime } from '../lib/context.js';
-import { loadCliConfig } from '../lib/config.js';
-import { createControlApiClient } from '../lib/api-client.js';
-import { toDockerCliError } from '../lib/docker-errors.js';
-import { deriveEndpoints } from '../prompts/wizard.js';
-import { createDockerFor } from '../lib/docker-ops.js';
-import { getDevdockPaths } from '../lib/runtime.js';
 import {
-  dockerEnvironmentIssueLines,
-  dockerEnvironmentReady,
-  printContainers,
-  printDockerEndpoints,
-  printDockerEnvironment,
-} from '../ui/views.js';
+  docStatsSchema,
+  proxyRoutesResponseSchema,
+  type DocStats,
+  type ProxyRoutesResponse,
+  type ProxyRouteView,
+} from '@devdock/shared';
+import type { CliRuntime } from '../lib/context.js';
+import { createControlApiClient, toCliError } from '../lib/api-client.js';
+import { loadCliConfig } from '../lib/config.js';
+import {
+  formatBytes,
+  formatTimestamp,
+  healthStateLabel,
+  runtimeHealthState,
+  summarizeRouteHealth,
+} from '../lib/format.js';
+import { getDevdockPaths } from '../lib/runtime.js';
+import { deriveEndpoints } from '../prompts/wizard.js';
 
 export interface StatusOptions {
   json?: boolean;
 }
 
+export interface RoutesSummary {
+  count: number;
+  items: ProxyRouteView[];
+}
+
 /**
- * `devdock status`: Docker environment/container state, endpoints and control
- * API reachability. Docker being unavailable is shown as a clear table (no
- * stack trace) with a non-zero exit code.
+ * Machine-readable status payload (`devdock status --json`). `docs` and
+ * `routes` are null when the control API is offline or the query failed.
+ */
+export interface StatusReport {
+  configPath: string;
+  dataDir: string;
+  dbPath: string;
+  serverLogFile: string;
+  control: { online: boolean; url: string };
+  gateway: { url: string };
+  docs: DocStats | null;
+  routes: RoutesSummary | null;
+  errors: string[];
+}
+
+function runtimeStateLabelForView(view: ProxyRouteView): string {
+  return `${healthStateLabel(runtimeHealthState(view))} · ${summarizeRouteHealth(view)}`;
+}
+
+/**
+ * `devdock status [--json]` (v0.3.0, no Docker): control API reachability,
+ * config/data paths, document index stats (`/api/v1/docs/stats`) and proxy
+ * route count/health (`/api/v1/proxy/routes`). When the control service is
+ * offline it prints an actionable Chinese message and exits 1.
  */
 export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): Promise<number> {
   const { config, configPath } = loadCliConfig(ctx);
-  const docker = createDockerFor(ctx, config);
-  let status: Awaited<ReturnType<typeof docker.status>>;
-  try {
-    status = await docker.status();
-  } catch (error) {
-    throw toDockerCliError(
-      error,
-      '查询 Docker 状态',
-      '确认 Docker 已安装并运行；可运行 `devdock doctor` 自检。',
-    );
-  }
   const endpoints = deriveEndpoints(config);
-  const health = await createControlApiClient(config, { fetch: ctx.fetch, timeoutMs: 1200 }).health(
-    1200,
-  );
-  const online = health !== null;
-  const envReady = dockerEnvironmentReady(status.environment);
   const paths = getDevdockPaths(config);
+  const client = createControlApiClient(config, { fetch: ctx.fetch, timeoutMs: 1500 });
+
+  const health = await client.health(1200);
+  const online = health !== null;
+  const errors: string[] = [];
+  let docs: DocStats | null = null;
+  let routes: RoutesSummary | null = null;
+
+  if (online) {
+    try {
+      docs = await client.request('GET', '/docs/stats', {
+        schema: docStatsSchema,
+        timeoutMs: 5000,
+      });
+    } catch (error) {
+      errors.push(`文档统计查询失败：${toCliError(error).message}`);
+    }
+    try {
+      const response = await client.request<ProxyRoutesResponse>('GET', '/proxy/routes', {
+        schema: proxyRoutesResponseSchema,
+        timeoutMs: 5000,
+      });
+      routes = { count: response.items.length, items: response.items };
+    } catch (error) {
+      errors.push(`路由列表查询失败：${toCliError(error).message}`);
+    }
+  } else {
+    errors.push('控制服务未运行：无法读取文档索引与代理路由统计。');
+  }
+
+  const report: StatusReport = {
+    configPath,
+    dataDir: config.dataDir,
+    dbPath: paths.dbPath,
+    serverLogFile: paths.serverLogFile,
+    control: { online, url: endpoints.controlUrl },
+    gateway: { url: endpoints.gatewayUrl },
+    docs,
+    routes,
+    errors,
+  };
+  const healthy = online && docs !== null && routes !== null;
 
   if (options.json === true) {
-    ctx.ui.json({
-      configPath,
-      dataDir: config.dataDir,
-      docker: status,
-      control: { online, url: endpoints.controlUrl },
-      gateway: { url: endpoints.gatewayUrl },
-      gitea: {
-        url: endpoints.giteaUrl,
-        healthUrl: endpoints.giteaHealthUrl,
-        ssh: endpoints.giteaSsh,
-      },
-      proxyMode: endpoints.proxyMode,
-      serverLogFile: paths.serverLogFile,
-    });
-    return envReady ? 0 : 1;
+    ctx.ui.json(report);
+    return healthy ? 0 : 1;
   }
 
   ctx.ui.section('devdock 状态');
@@ -66,55 +110,106 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     ['配置', configPath],
     ['数据目录', config.dataDir],
     ['控制 API', `${endpoints.controlUrl}（${online ? '在线' : '未运行'}）`],
-    ['Docker 项目', status.projectName],
+    ['网关', endpoints.gatewayUrl],
+    ['文档数据库', paths.dbPath],
   ]);
 
-  ctx.ui.section('Docker 环境');
-  printDockerEnvironment(ctx.ui, status.environment);
-  if (!envReady) {
-    for (const line of dockerEnvironmentIssueLines(status.environment)) {
-      ctx.ui.warn(line);
-    }
+  if (!online) {
+    ctx.ui.blank();
+    ctx.ui.error('控制服务未运行：无法读取文档索引与代理路由统计。');
+    ctx.ui.dim(
+      `  启动：\`devdock serve --daemon\`（日志 ${paths.serverLogFile}）；或前台运行 \`devdock serve\`。`,
+    );
+    ctx.ui.dim('  尚未初始化可运行 `devdock init --yes`；仅本地索引可运行 `devdock index`。');
+    return 1;
   }
 
-  ctx.ui.section('容器');
-  printContainers(ctx.ui, status);
-  if (status.environment.daemonRunning) {
-    if (status.gitea.state === 'missing' && config.gitea.deploy) {
+  ctx.ui.section('文档索引');
+  if (docs !== null) {
+    ctx.ui.keyValue([
+      ['文档数', String(docs.totalDocs)],
+      [
+        '标签数',
+        `${docs.totalTags}${
+          docs.tags.length > 0
+            ? `（${docs.tags
+                .slice(0, 5)
+                .map((tag) => `${tag.value}×${tag.count}`)
+                .join('，')}${docs.tags.length > 5 ? '…' : ''}）`
+            : ''
+        }`,
+      ],
+      ['文档根', docs.roots.map((root) => `${root.name} → ${root.path}`).join('；') || '—'],
+      ['监听中', docs.watching ? '是（自动增量索引）' : '否（需手动 `devdock index`）'],
+      ['索引中', docs.indexing ? '是' : '否'],
+      [
+        '上次索引',
+        docs.lastIndexedAt !== null ? formatTimestamp(docs.lastIndexedAt) : '—（尚未索引）',
+      ],
+      [
+        '索引错误',
+        docs.errors.length > 0
+          ? `${docs.errors.length} 个（运行 \`devdock index\` 查看详情）`
+          : '0',
+      ],
+      ['数据库大小', formatBytes(docs.dbSizeBytes)],
+    ]);
+    for (const item of docs.errors.slice(0, 5)) {
+      ctx.ui.dim(`  - ${item.id}: ${item.error.replace(/\s+/g, ' ').slice(0, 200)}`);
+    }
+    if (docs.errors.length > 5) {
+      ctx.ui.dim(`  … 另有 ${docs.errors.length - 5} 个索引错误`);
+    }
+    if (docs.lastIndexedAt !== null) {
       ctx.ui.dim(
-        '  gitea 容器尚未创建：运行 `devdock up` 启动（或 `devdock init --yes` 完成初始化）。',
+        `  检索方案：FTS5 ${docs.fts.tokenizer}（≥${docs.fts.minMatchLength} 字符）+ ${docs.fts.fallback} 回退。`,
       );
     }
-    if (status.runner.state === 'missing' && config.runner.deploy) {
-      ctx.ui.dim('  runner 容器尚未创建：运行 `devdock up` 启动。');
-    }
-    if (
-      status.runner.state !== 'running' &&
-      config.runner.deploy &&
-      status.runner.state !== 'missing'
-    ) {
-      ctx.ui.dim('  runner 未运行：可查看 `devdock logs runner` 排查 token 或网络问题。');
+  } else {
+    ctx.ui.warn('无法获取文档索引统计（服务在线但 /api/v1/docs/stats 查询失败）。');
+    for (const error of errors) {
+      if (error.startsWith('文档统计')) {
+        ctx.ui.warn(`  ${error}`);
+      }
     }
   }
 
-  ctx.ui.section('访问地址');
-  printDockerEndpoints(ctx.ui, status.endpoints);
-  if (endpoints.giteaUrl !== null && status.endpoints.giteaUrl !== endpoints.giteaUrl) {
-    ctx.ui.dim(`  （当前配置推导的 Gitea 地址：${endpoints.giteaUrl}）`);
+  ctx.ui.section('代理路由');
+  if (routes !== null) {
+    ctx.ui.keyValue([['路由数量', String(routes.count)]]);
+    if (routes.items.length === 0) {
+      ctx.ui.info('暂无代理路由。');
+      ctx.ui.dim(
+        '  示例：devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
+      );
+    } else {
+      ctx.ui.table({
+        head: ['名称', 'Host', 'Prefix', '上游 Upstreams', '运行时健康'],
+        rows: routes.items.map((route) => [
+          `${route.name}${route.enabled === false ? '（已禁用）' : ''}`,
+          route.host ?? '（任意）',
+          route.prefix,
+          route.upstreams.join(', '),
+          runtimeStateLabelForView(route),
+        ]),
+        maxColumnWidth: 56,
+      });
+    }
+  } else {
+    ctx.ui.warn('无法获取代理路由列表（服务在线但 /api/v1/proxy/routes 查询失败）。');
+    for (const error of errors) {
+      if (error.startsWith('路由列表')) {
+        ctx.ui.warn(`  ${error}`);
+      }
+    }
   }
 
   ctx.ui.blank();
-  if (!online) {
-    ctx.ui.dim(
-      `  控制服务未运行：运行 \`devdock serve --daemon\` 启动；日志 ${paths.serverLogFile}。`,
-    );
+  if (healthy) {
+    ctx.ui.success('服务在线，文档索引与代理路由状态正常。');
+    return 0;
   }
-  if (!envReady) {
-    ctx.ui.error('Docker 环境不可用，容器相关功能暂不可用（详见上方提示）。');
-    return 1;
-  }
-  if (status.gitea.state === 'missing' && config.gitea.deploy) {
-    ctx.ui.info('提示：容器尚未启动，可运行 `devdock up` 或 `devdock init --yes`。');
-  }
-  return 0;
+  ctx.ui.error('控制服务在线，但部分状态查询失败（详见上方提示）。');
+  ctx.ui.dim(`  server 日志：${paths.serverLogFile}`);
+  return 1;
 }

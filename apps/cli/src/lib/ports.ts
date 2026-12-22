@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import type { DevdockConfig, DockerStatus } from '@devdock/shared';
+import type { DevdockConfig } from '@devdock/shared';
 import {
   PORT_KEYS,
   PORT_LABELS,
@@ -57,9 +57,8 @@ export type PortCheck = (port: number, host: string) => Promise<boolean>;
 export type RunningProbe = (host: string, port: number) => Promise<boolean>;
 
 export interface ResolvePortPlanOptions {
-  answers: Pick<WizardAnswers, 'server' | 'gitea' | 'runner'>;
+  answers: Pick<WizardAnswers, 'server'>;
   existing?: DevdockConfig | null;
-  dockerStatus?: DockerStatus | null;
   check?: PortCheck;
   running?: RunningProbe;
   fetch?: typeof fetch;
@@ -75,15 +74,15 @@ export interface ResolvedPortPlan {
 }
 
 /**
- * Probe desired ports and build a conflict-free plan. Ports owned by the
- * already-running devdock installation (same config) are reused instead of
- * being reported as conflicts; everything else gets a free suggestion.
+ * Probe the desired control/gateway ports and build a conflict-free plan.
+ * Ports owned by the already-running devdock installation (same config) are
+ * reused instead of being reported as conflicts; everything else gets a free
+ * suggestion (verified with a real bind check).
  */
 export async function resolvePortPlan(options: ResolvePortPlanOptions): Promise<ResolvedPortPlan> {
   const answers = options.answers;
   const existing = options.existing ?? null;
-  const dockerStatus = options.dockerStatus ?? null;
-  const keys = activePortKeys(answers);
+  const keys = activePortKeys();
   const desired = portsFromAnswers(answers);
   const hosts = portHosts(answers);
   const check = options.check ?? checkPortAvailableLocal;
@@ -111,9 +110,8 @@ export async function resolvePortPlan(options: ResolvePortPlanOptions): Promise<
   const reused: PortKey[] = [];
   const notices: string[] = [];
 
-  // Control API: reuse only when this exact config was already serving there.
+  // Reuse only when this exact config was already serving on that port.
   if (
-    keys.includes('control') &&
     busy.has(desired.control) &&
     existing !== null &&
     existing.server.port === desired.control &&
@@ -124,45 +122,17 @@ export async function resolvePortPlan(options: ResolvePortPlanOptions): Promise<
     notices.push(
       `检测到已有 devdock 服务在端口 ${desired.control} 运行（当前配置），沿用控制台端口。`,
     );
-    if (
-      keys.includes('gateway') &&
-      busy.has(desired.gateway) &&
-      existing.server.gatewayPort === desired.gateway
-    ) {
+    if (busy.has(desired.gateway) && existing.server.gatewayPort === desired.gateway) {
       busy.delete(desired.gateway);
       reused.push('gateway');
       notices.push(`网关端口 ${desired.gateway} 已被现有 devdock 占用，沿用该端口。`);
     }
   }
 
-  // Gitea ports: reuse when the existing project's Gitea container is running.
-  const giteaRunning =
-    dockerStatus?.gitea.state === 'running' || dockerStatus?.gitea.state === 'restarting';
-  if (existing !== null && existing.gitea.deploy && giteaRunning) {
-    if (
-      keys.includes('giteaWeb') &&
-      busy.has(desired.giteaWeb) &&
-      desired.giteaWeb === existing.gitea.webPort
-    ) {
-      busy.delete(desired.giteaWeb);
-      reused.push('giteaWeb');
-      notices.push(`现有 Gitea 容器正在使用 Web 端口 ${desired.giteaWeb}，沿用该端口。`);
-    }
-    if (
-      keys.includes('giteaSsh') &&
-      busy.has(desired.giteaSsh) &&
-      desired.giteaSsh === existing.gitea.sshPort
-    ) {
-      busy.delete(desired.giteaSsh);
-      reused.push('giteaSsh');
-      notices.push(`现有 Gitea 容器正在使用 SSH 端口 ${desired.giteaSsh}，沿用该端口。`);
-    }
-  }
-
   const plan = suggestPorts(desired, busy, { keys, maxPort });
 
-  // suggestPorts is pure and only knows about already-probed ports; verify the
-  // suggested candidates are really free right now and shift them if not.
+  // suggestPorts is pure and only knows about already-probed desired ports;
+  // verify suggested candidates are really free and shift them if not.
   const blocked = new Set<number>([...PORT_KEYS.map((key) => desired[key]), ...busy]);
   const chosen = new Set<number>(PORT_KEYS.map((key) => plan.ports[key]));
   for (const conflict of plan.conflicts) {

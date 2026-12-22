@@ -108,7 +108,11 @@ describe('apiRequest', () => {
 
   it('serialises JSON bodies and sends Content-Type for mutations', async () => {
     const fetchMock = stubFetch(() => jsonResponse({ id: 'r1' }, 201));
-    const payload = { name: 'gitea', prefix: '/gitea', upstreams: ['http://127.0.0.1:3000'] };
+    const payload = {
+      name: 'dashboard',
+      prefix: '/dashboard',
+      upstreams: ['http://127.0.0.1:3000'],
+    };
     const result = await apiRequest<{ id: string }>('/proxy/routes', {
       method: 'POST',
       body: payload,

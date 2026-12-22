@@ -21,7 +21,6 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { to: '/', label: '文档库', icon: 'docs', end: true },
   { to: '/routes', label: '代理路由', icon: 'route' },
-  { to: '/services', label: '服务', icon: 'server' },
   { to: '/index', label: '索引', icon: 'database' },
 ];
 
@@ -34,9 +33,6 @@ function sectionTitle(pathname: string): string {
   }
   if (pathname.startsWith('/routes')) {
     return '代理路由';
-  }
-  if (pathname.startsWith('/services')) {
-    return '服务';
   }
   if (pathname.startsWith('/index')) {
     return '索引与检索';

@@ -1,5 +1,5 @@
 export const APP_NAME = 'devdock' as const;
-export const APP_VERSION = '0.2.0' as const;
+export const APP_VERSION = '0.3.0' as const;
 export const API_PREFIX = '/api/v1' as const;
 export const CONFIG_VERSION = 1 as const;
 export const CONFIG_FILE_NAME = 'config.yaml' as const;
@@ -7,8 +7,6 @@ export const CONFIG_FILE_NAME = 'config.yaml' as const;
 export const DEFAULT_PORTS = {
   control: 3001,
   gateway: 8080,
-  giteaWeb: 3000,
-  giteaSsh: 2222,
 } as const;
 
 export const DEFAULT_IGNORED_DIRS = [
@@ -80,20 +78,6 @@ export const DOC_CATEGORY_ALIASES: Record<string, DocCategory> = {
   other: 'other',
   其他: 'other',
 };
-
-export const DOCKER_SERVICES = ['gitea', 'runner'] as const;
-export type DockerServiceName = (typeof DOCKER_SERVICES)[number];
-
-export const DEFAULT_DOCKER_IMAGES = {
-  gitea: 'gitea/gitea:1.26',
-  runner: 'gitea/act_runner:latest',
-} as const;
-
-export const DEFAULT_RUNNER_LABELS = [
-  'ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest',
-] as const;
-
-export const FALLBACK_RUNNER_HOST_LABELS = ['ubuntu-latest:host'] as const;
 
 export const PROXY_HOP_BY_HOP_HEADERS = [
   'connection',

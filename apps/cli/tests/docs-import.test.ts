@@ -931,7 +931,8 @@ describe('addDocsRoot + docs list + docs sync (real git, file:// clone)', () => 
     expect(reloaded.docs.watch).toBe(config.docs.watch);
     expect(reloaded.docs.ignore).toEqual(config.docs.ignore);
     expect(reloaded.server.port).toBe(config.server.port);
-    expect(reloaded.gitea).toEqual(config.gitea);
+    expect(reloaded.gateway).toEqual(config.gateway);
+    expect(reloaded.security).toEqual(config.security);
     expect(statSync(configPath).mode & 0o777).toBe(0o600);
     expect(readFileSync(configPath, 'utf8')).not.toBe(originalConfigText);
 

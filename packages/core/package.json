@@ -1,6 +1,6 @@
 {
   "name": "@devdock/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Domain and infrastructure shared by the devdock server and CLI",
@@ -8,7 +8,6 @@
     ".": "./src/index.ts",
     "./config": "./src/config/index.ts",
     "./db": "./src/db/index.ts",
-    "./docker": "./src/docker/index.ts",
     "./errors": "./src/errors/index.ts",
     "./indexing": "./src/indexing/index.ts",
     "./markdown": "./src/markdown/index.ts",
@@ -25,7 +24,6 @@
     "@devdock/shared": "workspace:*",
     "better-sqlite3": "^12.11.1",
     "chokidar": "^4.0.3",
-    "dockerode": "^5.0.1",
     "drizzle-orm": "^0.45.4",
     "gray-matter": "^4.0.3",
     "highlight.js": "^11.13.0",
@@ -39,7 +37,6 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
-    "@types/dockerode": "^4.0.2",
     "@types/node": "^22.20.8",
     "@types/sanitize-html": "^2.16.0",
     "typescript": "^5.9.3",

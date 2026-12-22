@@ -1,4 +1,3 @@
-import type { DockerService } from '@devdock/shared';
 import type { DocQueryParams } from '../lib/api-url';
 
 /**
@@ -19,9 +18,4 @@ export const queryKeys = {
       ['search', 'results', query, params] as const,
   },
   proxyRoutes: ['proxy-routes'] as const,
-  docker: {
-    all: ['docker'] as const,
-    status: ['docker', 'status'] as const,
-    logs: (service: DockerService, tail: number) => ['docker', 'logs', service, tail] as const,
-  },
 } as const;

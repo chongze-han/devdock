@@ -24,7 +24,6 @@ describe('environment validation (src/config/env.ts)', () => {
       DEVDOCK_API_TOKEN: TOKEN,
       DEVDOCK_WEB_DIST_DIR: '/tmp/web/dist',
       DEVDOCK_LOG_FILE: '/tmp/logs/server.log',
-      DEVDOCK_COMPOSE_PROJECT: 'devdock-test',
       NODE_ENV: 'test',
       DEVDOCK_PORT_EMPTY: '',
       PATH: '/usr/bin',
@@ -40,7 +39,6 @@ describe('environment validation (src/config/env.ts)', () => {
       DEVDOCK_API_TOKEN: TOKEN,
       DEVDOCK_WEB_DIST_DIR: '/tmp/web/dist',
       DEVDOCK_LOG_FILE: '/tmp/logs/server.log',
-      DEVDOCK_COMPOSE_PROJECT: 'devdock-test',
       NODE_ENV: 'test',
     });
     expect('PATH' in env).toBe(false);

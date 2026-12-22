@@ -1,21 +1,9 @@
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import {
-  proxyRouteCreateSchema,
-  type DevdockConfig,
-  type ProxyRoute,
-  type ProxyRouteCreate,
-  type ProxyRoutesResponse,
-} from '@devdock/shared';
+import { type DevdockConfig, type ProxyRoute, type ProxyRoutesResponse } from '@devdock/shared';
 import { openDatabase } from '@devdock/core/db';
 import { ProxyRouteRepository } from '@devdock/core/proxy';
-import {
-  addRoute,
-  ensureGiteaRoute,
-  listRoutes,
-  removeRoute,
-  sameRouteShape,
-} from '../src/lib/routes-service.js';
+import { addRoute, listRoutes, removeRoute } from '../src/lib/routes-service.js';
 import {
   buildRouteInputFromOptions,
   formatRoutesTable,
@@ -35,11 +23,9 @@ import {
   makeRouteView,
   makeTempDir,
   makeTestConfig,
-  makeTestAnswers,
   unreachableFetch,
   writeTestConfig,
 } from './helpers.js';
-import { deriveGiteaRoute } from '../src/prompts/wizard.js';
 
 const tempDirs: string[] = [];
 function newDir(): string {
@@ -60,18 +46,6 @@ function readRoutes(config: DevdockConfig): ProxyRoute[] {
   } finally {
     handle.close();
   }
-}
-
-function giteaInput(prefix = '/gitea'): ProxyRouteCreate {
-  return proxyRouteCreateSchema.parse({
-    name: 'gitea',
-    host: null,
-    prefix,
-    upstreams: ['http://127.0.0.1:3000'],
-    stripPrefix: true,
-    healthCheck: { enabled: true, path: '/api/healthz' },
-    enabled: true,
-  });
 }
 
 function routesResponse(items: ProxyRoutesResponse['items']): ProxyRoutesResponse {
@@ -157,7 +131,7 @@ describe('buildRouteInputFromOptions', () => {
     const text = formatRoutesTable([view]);
     expect(text).toContain('ID');
     expect(text).toContain(view.id);
-    expect(text).toContain('gitea');
+    expect(text).toContain('docs');
     expect(text).toContain('正常');
     expect(text).not.toContain('undefined');
     const localText = formatRoutesTable([
@@ -426,100 +400,6 @@ describe('routes local fallback (server unreachable)', () => {
     const result = await addRoute(config, input, { fetch: unreachableFetch });
     expect(result.source).toBe('local');
     expect(result.route.upstreams).toEqual(['https://example.com']);
-  });
-});
-
-describe('ensureGiteaRoute', () => {
-  it('is idempotent locally: created → unchanged → updated', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir, server: { port: 45009 } });
-    const desired = giteaInput();
-    const first = await ensureGiteaRoute(config, desired, { fetch: unreachableFetch });
-    expect(first).toMatchObject({ source: 'local', action: 'created' });
-    expect(first.route).toMatchObject({ name: 'gitea', prefix: '/gitea', stripPrefix: true });
-
-    const second = await ensureGiteaRoute(config, desired, { fetch: unreachableFetch });
-    expect(second).toMatchObject({ source: 'local', action: 'unchanged' });
-
-    const updated = await ensureGiteaRoute(config, giteaInput('/tools/gitea'), {
-      fetch: unreachableFetch,
-    });
-    expect(updated).toMatchObject({ source: 'local', action: 'updated' });
-    expect(updated.route.prefix).toBe('/tools/gitea');
-    const rows = readRoutes(config);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.prefix).toBe('/tools/gitea');
-  });
-
-  it('uses the API when reachable: unchanged → PUT → POST', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir, server: { port: 45010 } });
-    const desired = giteaInput();
-    const existing = makeRouteView({
-      id: 'gitea-id',
-      name: 'gitea',
-      prefix: '/gitea',
-      upstreams: ['http://127.0.0.1:3000'],
-      stripPrefix: true,
-      healthCheck: desired.healthCheck,
-    });
-    expect(sameRouteShape(existing, desired)).toBe(true);
-
-    let state: 'unchanged' | 'changed' | 'empty' = 'unchanged';
-    const calls: string[] = [];
-    const fetchImpl = fetchFromHandler((url, init) => {
-      const method = init?.method ?? 'GET';
-      calls.push(`${method} ${url}`);
-      if (method === 'GET' && url.endsWith('/api/v1/health')) {
-        return jsonResponse(healthBody());
-      }
-      if (method === 'GET') {
-        return jsonResponse(routesResponse(state === 'empty' ? [] : [existing]));
-      }
-      if (method === 'PUT') {
-        return jsonResponse({ ...existing, prefix: '/tools/gitea' });
-      }
-      if (method === 'POST') {
-        return jsonResponse({ ...existing, id: 'new-id' }, 201);
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'unexpected' } }, 404);
-    });
-
-    const unchanged = await ensureGiteaRoute(config, desired, { fetch: fetchImpl });
-    expect(unchanged).toMatchObject({ source: 'api', action: 'unchanged' });
-    expect(calls).toEqual([
-      'GET http://127.0.0.1:45010/api/v1/health',
-      'GET http://127.0.0.1:45010/api/v1/proxy/routes',
-    ]);
-
-    state = 'changed';
-    calls.length = 0;
-    const changed = await ensureGiteaRoute(config, giteaInput('/tools/gitea'), {
-      fetch: fetchImpl,
-    });
-    expect(changed).toMatchObject({ source: 'api', action: 'updated' });
-    expect(calls).toEqual([
-      'GET http://127.0.0.1:45010/api/v1/health',
-      'GET http://127.0.0.1:45010/api/v1/proxy/routes',
-      'PUT http://127.0.0.1:45010/api/v1/proxy/routes/gitea-id',
-    ]);
-
-    state = 'empty';
-    calls.length = 0;
-    const created = await ensureGiteaRoute(config, desired, { fetch: fetchImpl });
-    expect(created).toMatchObject({ source: 'api', action: 'created' });
-    expect(created.route.id).toBe('new-id');
-    expect(calls).toContain('POST http://127.0.0.1:45010/api/v1/proxy/routes');
-  });
-
-  it('builds the desired route from wizard answers with stripPrefix=true for path mode', () => {
-    const dir = newDir();
-    const answers = makeTestAnswers({ dir });
-    const route = deriveGiteaRoute(answers);
-    expect(route).not.toBeNull();
-    expect(route?.stripPrefix).toBe(true);
-    expect(route?.prefix).toBe('/gitea');
-    expect(route?.healthCheck?.path).toBe('/api/healthz');
   });
 });
 

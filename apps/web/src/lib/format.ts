@@ -39,18 +39,6 @@ export function formatClock(timestamp: number | null | undefined): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
-/** Format ISO-ish strings returned by Docker (e.g. `2026-12-22T08:00:00Z`). */
-export function formatIsoDateTime(value: string | null | undefined): string {
-  if (!value) {
-    return '—';
-  }
-  const timestamp = Date.parse(value);
-  if (Number.isNaN(timestamp)) {
-    return value;
-  }
-  return formatDateTime(timestamp);
-}
-
 /**
  * Frontmatter dates are free-form strings; keep the date part of ISO values and
  * return other strings untouched. Never shifts date-only values across timezones.
@@ -113,23 +101,6 @@ export function formatPercent(part: number, total: number): number {
     return 0;
   }
   return Math.min(100, Math.round((part / total) * 100));
-}
-
-// Control characters are built at runtime so the regex literals stay free of
-// raw control bytes (and eslint's no-control-regex stays satisfied).
-const ESC = String.fromCharCode(0x1b);
-const BEL = String.fromCharCode(0x07);
-const ANSI_CSI_PATTERN = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g');
-const ANSI_OSC_PATTERN = new RegExp(`${ESC}\\][^${BEL}]*(?:${BEL}|${ESC}\\\\)`, 'g');
-
-/** Remove ANSI CSI / OSC escape sequences from container logs. */
-export function stripAnsi(text: string): string {
-  return text.replace(ANSI_CSI_PATTERN, '').replace(ANSI_OSC_PATTERN, '');
-}
-
-/** Make raw container logs safe and tidy for plain-text display. */
-export function cleanLogText(text: string): string {
-  return stripAnsi(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/, '');
 }
 
 const HTML_ENTITIES: Record<string, string> = {

@@ -3,9 +3,10 @@ import type { DocCategory } from '@devdock/shared';
 import { requestOpenTokenDialog } from '../lib/api';
 import { CATEGORY_LABELS } from '../lib/categories';
 import { cx } from '../lib/class-names';
-import type { Tone } from '../lib/docker-labels';
 import { ApiError, getErrorMessage, getErrorHint } from '../lib/errors';
 import { Icon, type IconName } from './icon';
+
+export type Tone = 'green' | 'amber' | 'red' | 'slate' | 'blue' | 'teal' | 'purple';
 
 export interface SpinnerProps {
   size?: 'sm' | 'md' | 'lg';

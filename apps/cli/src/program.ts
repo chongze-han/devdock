@@ -1,11 +1,10 @@
 import { Command } from 'commander';
+import cliPackage from '../package.json';
 import type { CliRuntime } from './lib/context.js';
 import { withConfigPath } from './lib/context.js';
 import type { InitOptions } from './commands/init.js';
 import type { ServeOptions } from './commands/serve.js';
-import type { DownOptions } from './commands/down.js';
 import type { StatusOptions } from './commands/status.js';
-import type { LogsOptions } from './commands/logs.js';
 import type {
   RoutesAddOptions,
   RoutesListOptions,
@@ -15,20 +14,20 @@ import type { IndexOptions } from './commands/index.js';
 import type { DoctorOptions } from './commands/doctor.js';
 import type { DocsAddOptions, DocsListOptions, DocsSyncOptions } from './commands/docs.js';
 
-// Keep in sync with the root package.json / APP_VERSION in @devdock/shared.
-// Inlined so `--help`/`--version` do not load zod/shared at startup.
-const CLI_VERSION = '0.2.0';
+// Read from apps/cli/package.json (bundled by tsup) so `--version` stays in
+// sync with the release version without loading zod/shared at startup.
+const CLI_VERSION: string = cliPackage.version;
 
 function collectValue(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 
 /**
- * Build the commander program. Command modules are imported dynamically in
- * each action so `--help` only loads commander and the tiny core helpers
- * (instead of Docker, SQLite, the Markdown pipeline and every command module).
- * All actions run through `invoke` so the exit code returned by a handler is
- * propagated to `runCli`; thrown CliErrors are handled centrally there.
+ * Build the commander program (v0.3.0: no Docker/Gitea/runner deployment).
+ * Command modules are imported dynamically in each action so `--help` only
+ * loads commander and tiny core helpers. All actions run through `invoke` so
+ * the exit code returned by a handler is propagated to `runCli`; thrown
+ * CliErrors are handled centrally there.
  */
 export function buildProgram(runtime: CliRuntime): Command {
   const contextFor = (command: Command): CliRuntime => {
@@ -48,7 +47,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .name('devdock')
     .description(
-      'devdock — 本地开发坞：Docker 服务编排（Gitea / runner）、Markdown 文档库、中文全文搜索与热更新反向代理',
+      'devdock — 本地开发坞：Markdown 文档库、中文全文搜索、通用热更新反向代理与 GitHub / Gitea 文档导入',
     )
     .usage('<command> [options]')
     .version(CLI_VERSION, '-V, --version', '显示版本号')
@@ -71,24 +70,23 @@ export function buildProgram(runtime: CliRuntime): Command {
 
   program
     .command('init')
-    .description('交互式初始化：检查环境 → 写配置 → 启动 Docker 与网关/控制台 → 验证连通性')
-    .option('--yes', '非交互模式：使用默认答案（需要 Docker 可用；不可用时直接失败且不写任何文件）')
+    .description('交互式初始化：写配置 → 初始化数据库 → 可选构建 Web 并启动控制台/网关')
+    .option('--yes', '非交互模式：使用默认答案（端口冲突自动选择空闲端口；不需要 Docker）')
     .addHelpText(
       'after',
       [
         '',
         '说明：',
         '  - 非 TTY 环境（CI / 管道）必须加 --yes，否则以退出码 2 报错。',
-        '  - 交互向导会检测端口冲突并建议空闲端口；Docker 不可用时可选择“仅文档模式”（跳过容器，只启动控制台/网关）。',
-        '  - 管理员密码默认 24 位随机，仅在成功摘要显示一次；写入 0600 配置，绝不进入日志。',
-        '  - 已存在配置时沿用现有数据目录/端口/管理员密码/部署选项（幂等）；覆盖前先确认。',
-        '  - 若 apps/web/dist 缺失，会自动尝试 `pnpm --filter @devdock/web build`（DEVDOCK_SKIP_WEB_BUILD=1 可跳过）。',
-        '  - 启动控制台/网关默认最多等待健康检查 120 秒，可用 DEVDOCK_SERVE_TIMEOUT_MS（1000-600000 毫秒）调整。',
-        '  - 可用 DEVDOCK_DATA_DIR 预设数据目录；DEVDOCK_GITEA_WEB_PORT / DEVDOCK_GITEA_SSH_PORT 预设 Gitea 端口（便于隔离 e2e）；DEVDOCK_COMPOSE_PROJECT 透传给 Docker 编排。',
+        '  - 仅检查 Node.js（>= 20）；git 可用性只做提示（仅 `devdock docs add/sync` 需要 git），不会阻止初始化。',
+        '  - 交互向导：数据目录 → 文档目录/根名 → 控制台与网关端口（冲突时建议空闲端口，已运行的本项目服务则沿用）→ 是否启动服务（默认是）。',
+        '  - 不写任何 Docker / Gitea / runner / 管理员 / token 配置；v0.2 旧配置中的 gitea/runner 段会被忽略并在保存后消失（其余配置与数据保留）。',
+        '  - 启动时若 apps/web/dist 缺失会自动尝试 `pnpm --filter @devdock/web build`（DEVDOCK_SKIP_WEB_BUILD=1 可跳过）；daemon 默认最多等待健康检查 120 秒（DEVDOCK_SERVE_TIMEOUT_MS 可调）。',
+        '  - 可用 DEVDOCK_DATA_DIR 预设数据目录；DEVDOCK_PORT / DEVDOCK_GATEWAY_PORT / DEVDOCK_HOST / DEVDOCK_GATEWAY_HOST 预设监听；DEVDOCK_CONFIG 指定配置路径。',
         '示例：',
         '  $ devdock init',
         '  $ devdock init --yes',
-        '  $ devdock --config /tmp/devdock/config.yaml init --yes',
+        '  $ DEVDOCK_DATA_DIR=/tmp/devdock-data devdock init --yes',
       ].join('\n'),
     )
     .action(async (options: InitOptions, command: Command) => {
@@ -105,7 +103,7 @@ export function buildProgram(runtime: CliRuntime): Command {
       '--daemon',
       '后台启动：日志 <dataDir>/logs/server.log，pid <dataDir>/devdock.pid，并等待健康检查',
     )
-    .option('--stop', '停止由 pid 文件管理的 devdock 服务进程（Docker 容器不受影响）')
+    .option('--stop', '停止由 pid 文件管理的 devdock 服务进程（不影响数据与配置）')
     .addHelpText(
       'after',
       [
@@ -130,62 +128,23 @@ export function buildProgram(runtime: CliRuntime): Command {
     });
 
   program
-    .command('up')
-    .description('启动 Gitea / runner 容器（DockerService.up；幂等，不自动启动 server 进程）')
-    .addHelpText(
-      'after',
-      '\n说明：仅管理 Docker 容器；控制台/网关用 `devdock serve --daemon` 启动。配置未启用 Docker 服务时为无操作并返回 0。\n示例：\n  $ devdock up\n',
-    )
-    .action(async (_options: Record<string, unknown>, command: Command) => {
-      await invoke(command, async (ctx) => {
-        const { runUp } = await import('./commands/up.js');
-        return runUp(ctx);
-      });
-    });
-
-  program
-    .command('down')
-    .description('停止并移除 devdock 容器（默认保留数据卷）')
-    .option(
-      '--volumes',
-      '同时删除数据卷（gitea_data / runner_data；数据不可恢复，执行前会明确警告）',
-    )
-    .addHelpText(
-      'after',
-      '\n说明：只管理 Docker 容器；后台控制台/网关用 `devdock serve --stop` 停止。\n示例：\n  $ devdock down\n  $ devdock down --volumes\n',
-    )
-    .action(async (options: DownOptions, command: Command) => {
-      await invoke(command, async (ctx) => {
-        const { runDown } = await import('./commands/down.js');
-        return runDown(ctx, options);
-      });
-    });
-
-  program
-    .command('restart [service]')
-    .description('重启容器：gitea | runner | all（默认 all）')
-    .addHelpText(
-      'after',
-      '\n示例：\n  $ devdock restart\n  $ devdock restart gitea\n  $ devdock restart runner\n',
-    )
-    .action(
-      async (service: string | undefined, _options: Record<string, unknown>, command: Command) => {
-        await invoke(command, async (ctx) => {
-          const { runRestart } = await import('./commands/restart.js');
-          return runRestart(ctx, service);
-        });
-      },
-    );
-
-  program
     .command('status')
     .description(
-      '显示 Docker 环境、容器状态、访问地址与控制 API 在线状态（Docker 不可用时中文提示并非 0）',
+      '显示控制 API 在线状态、文档索引统计、代理路由与配置/数据目录（服务离线时中文提示并非 0）',
     )
     .option('--json', '以 JSON 输出（stdout 仅 JSON）')
     .addHelpText(
       'after',
-      '\n说明：Docker 不可用 / daemon 未启动 / 无权限 / 缺 Compose 时显示清晰表格与修复提示，并返回非 0（不打印堆栈）。\n示例：\n  $ devdock status\n  $ devdock status --json\n',
+      [
+        '',
+        '说明：',
+        '  - 查询 `GET /api/v1/health`、`/api/v1/docs/stats`、`/api/v1/proxy/routes`（控制 API 带配置的 apiToken / DEVDOCK_API_TOKEN）。',
+        '  - 控制服务未运行时给出清晰中文提示并返回 1；可用 `devdock serve --daemon` 启动。',
+        '  - `--json` 输出 { configPath, dataDir, dbPath, serverLogFile, control:{online,url}, gateway:{url}, docs, routes:{count,items}, errors }。',
+        '示例：',
+        '  $ devdock status',
+        '  $ devdock status --json',
+      ].join('\n'),
     )
     .action(async (options: StatusOptions, command: Command) => {
       await invoke(command, async (ctx) => {
@@ -194,26 +153,11 @@ export function buildProgram(runtime: CliRuntime): Command {
       });
     });
 
-  program
-    .command('logs [service]')
-    .description('查看容器日志：service 为 gitea（默认）或 runner')
-    .option('--tail <n>', '显示最近 n 行（默认 100，范围 1-2000）', '100')
-    .addHelpText(
-      'after',
-      '\n说明：直接通过 DockerService 读取容器日志（不依赖 server 进程）。\n示例：\n  $ devdock logs\n  $ devdock logs runner --tail 50\n',
-    )
-    .action(async (service: string | undefined, options: LogsOptions, command: Command) => {
-      await invoke(command, async (ctx) => {
-        const { runLogs } = await import('./commands/logs.js');
-        return runLogs(ctx, service, options);
-      });
-    });
-
   /* --------------------------------- routes --------------------------------- */
   const routes = program
     .command('routes')
     .description(
-      '管理网关代理路由：list / add / remove（API 优先并热更新；服务未运行时回退本地数据库并提示）',
+      '管理通用反向代理路由：list / add / remove（API 优先并热更新；服务未运行时回退本地数据库并提示）',
     )
     .addHelpText(
       'after',
@@ -222,12 +166,12 @@ export function buildProgram(runtime: CliRuntime): Command {
         '说明：',
         '  - 控制 API 可达时全部通过 API 操作，写操作立即热更新生效；API 不可达时直接读写 <dataDir>/devdock.db，并在启动服务后生效。',
         '  - 本地回退同样执行 shared schema 校验与 SSRF（assertUpstreamAllowed）校验。',
-        '  - 自动 Gitea 路由（init 创建）：path 模式 prefix=<pathPrefix>、stripPrefix=true；subdomain 模式 host=gitea.<domain>、prefix=/、stripPrefix=false。',
+        '  - host 路由按 Host 主机名匹配（如 `app.localhost`）；prefix 按路径段边界匹配；多条 upstream 轮询并支持健康检查剔除。',
         '示例：',
         '  $ devdock routes list',
-        '  $ devdock routes add --name docs --prefix /docs --upstream http://127.0.0.1:4000',
+        '  $ devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
         '  $ devdock routes add --name api --host api.localhost --upstream http://127.0.0.1:5000 --strip-prefix',
-        '  $ devdock routes remove docs',
+        '  $ devdock routes remove app',
       ].join('\n'),
     );
   routes.action(function routesRootAction(this: Command): void {
@@ -277,7 +221,7 @@ export function buildProgram(runtime: CliRuntime): Command {
       [
         '',
         '示例：',
-        '  $ devdock routes add --name docs --prefix /docs --upstream http://127.0.0.1:4000',
+        '  $ devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
         '  $ devdock routes add --name web --host web.localhost --upstream http://127.0.0.1:5173 --upstream http://127.0.0.1:5174 --header "X-Demo: 1"',
         '',
         '说明：可重复的 --upstream / --header 每次出现对应一个值；--no-health-check 关闭健康检查；--no-remove-unhealthy 保留不健康的 upstream。',
@@ -297,7 +241,7 @@ export function buildProgram(runtime: CliRuntime): Command {
     .option('--json', '以 JSON 输出 {source, id, name, deleted:true}（stdout 仅 JSON）')
     .addHelpText(
       'after',
-      '\n示例：\n  $ devdock routes remove gitea\n  $ devdock routes remove 3f2c1a9e-...\n',
+      '\n示例：\n  $ devdock routes remove app\n  $ devdock routes remove 3f2c1a9e-...\n',
     )
     .action(async (target: string, options: RoutesRemoveOptions, command: Command) => {
       await invoke(command, async (ctx) => {
@@ -325,7 +269,7 @@ export function buildProgram(runtime: CliRuntime): Command {
         '示例：',
         '  $ devdock docs add https://github.com/owner/repo',
         '  $ devdock docs add https://github.com/owner/repo/tree/main/docs/guide --name guide --no-index',
-        '  $ devdock docs add http://localhost:8080/gitea/owner/repo/src/branch/main/docs',
+        '  $ devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs',
         '  $ devdock docs sync',
         '  $ devdock docs sync guide --json',
         '  $ devdock docs list --json',
@@ -362,7 +306,7 @@ export function buildProgram(runtime: CliRuntime): Command {
         '            http(s)://<host>[/<部署前缀>]/<owner>/<repo>/src/branch/<ref>[/<subdir>]',
         '            http(s)://<host>[/<部署前缀>]/<owner>/<repo>/src/tag/<ref>[/<subdir>]',
         '  - 默认 ref=远端默认分支，默认 subdir=docs；tree/src 链接给出的 ref/子目录会被采用，--path / --ref 可覆盖。',
-        '  - 本地 devdock Gitea 路径代理示例：http://localhost:8080/gitea/<owner>/<repo>（clone URL 保留 /gitea 前缀）。',
+        '  - 例如自建 Gitea：https://gitea.example.com/team/handbook 或 http://localhost:8080/gitea/team/handbook（clone URL 保留部署前缀）。',
         '说明：',
         '  - 仅支持 http/https；拒绝 URL 中的用户名/密码、查询串与片段；不会把凭据/查询串写入日志或来源元数据。',
         '  - 私有仓库：配置 git credential helper，或在 git 配置中用 url.<ssh>.insteadOf 把 https 地址改写为 SSH（不要把 token 放进 URL）。',
@@ -468,7 +412,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('open [target]')
     .description(
-      '用默认浏览器打开控制台（web，默认）或 Gitea（gitea）；DEVDOCK_NO_OPEN=1 时只打印 URL',
+      '用默认浏览器打开控制台（target 仅支持 web，默认）；DEVDOCK_NO_OPEN=1 时只打印 URL',
     )
     .addHelpText(
       'after',
@@ -476,12 +420,13 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - 跨平台：Linux 使用 xdg-open，macOS 使用 open，Windows 使用 cmd /c start；服务未运行也可打印/尝试打开地址。',
+        '  - v0.3.0 起仅支持 web（控制台）；Gitea/runner 部署已移除，其他目标会报用法错误（退出码 2）。',
         '  - DEVDOCK_NO_OPEN=1：只把 URL 输出到 stdout（不启动浏览器，适合脚本/远程环境）。',
         '  - 打开失败（如缺少 xdg-open）会给出可操作提示并返回非 0。',
         '示例：',
         '  $ devdock open',
-        '  $ devdock open gitea',
-        '  $ DEVDOCK_NO_OPEN=1 devdock open gitea',
+        '  $ devdock open web',
+        '  $ DEVDOCK_NO_OPEN=1 devdock open',
       ].join('\n'),
     )
     .action(
@@ -497,12 +442,12 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('doctor')
     .description(
-      '环境自检：Node / 配置 / 数据目录 / SQLite / Docker / 控制 API / Web 静态资源 / 仓库入口',
+      '环境自检：Node / 配置 / 数据目录 / SQLite / git / Web 静态资源 / 服务端入口 / 控制 API',
     )
     .option('--json', '以 JSON 输出自检报告（stdout 仅 JSON）')
     .addHelpText(
       'after',
-      '\n说明：只读检查，不修改任何配置或容器；发现阻塞项返回非 0，警告项不影响退出码。\n示例：\n  $ devdock doctor\n',
+      '\n说明：只读检查，不修改任何配置或数据；发现阻塞项返回非 0，警告项不影响退出码（git 未安装仅为警告，仅影响 docs add/sync）。\n示例：\n  $ devdock doctor\n  $ devdock doctor --json\n',
     )
     .action(async (options: DoctorOptions, command: Command) => {
       await invoke(command, async (ctx) => {

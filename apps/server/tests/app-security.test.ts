@@ -454,10 +454,8 @@ describe('Swagger /api/docs', () => {
     };
     expect(spec.openapi).toBe('3.0.3');
     expect(spec.info.title).toContain('devdock');
-    expect(spec.info.version).toBe('0.2.0');
-    expect(spec.tags.map((tag) => tag.name)).toEqual(
-      expect.arrayContaining(['system', 'docs', 'search', 'proxy', 'docker']),
-    );
+    expect(spec.info.version).toBe('0.3.0');
+    expect(spec.tags.map((tag) => tag.name)).toEqual(['system', 'docs', 'search', 'proxy']);
 
     const expectedPaths: Record<string, string[]> = {
       '/api/v1/health': ['get'],
@@ -470,11 +468,6 @@ describe('Swagger /api/docs', () => {
       '/api/v1/proxy/routes': ['get', 'post'],
       '/api/v1/proxy/routes/{id}': ['get', 'put', 'delete'],
       '/api/v1/proxy/whitelist': ['get'],
-      '/api/v1/docker/status': ['get'],
-      '/api/v1/docker/up': ['post'],
-      '/api/v1/docker/down': ['post'],
-      '/api/v1/docker/restart': ['post'],
-      '/api/v1/docker/logs': ['get'],
     };
     for (const [path, methods] of Object.entries(expectedPaths)) {
       const operations = spec.paths[path];
@@ -488,9 +481,11 @@ describe('Swagger /api/docs', () => {
       }
     }
 
+    // v0.3.0: no service-deployment endpoints are published any more.
+    expect(Object.keys(spec.paths)).toEqual(Object.keys(expectedPaths));
+
     // Request bodies are derived from the shared zod schemas.
     expect(spec.paths['/api/v1/proxy/routes']?.['post']?.requestBody).toBeDefined();
-    expect(spec.paths['/api/v1/docker/down']?.['post']?.requestBody).toBeDefined();
     expect(spec.paths['/api/v1/search']?.['get']).toBeDefined();
 
     const components = (
@@ -513,6 +508,38 @@ describe('unknown routes and API body errors', () => {
       expect(response.statusCode, `${method} ${url}`).toBe(404);
       expect(response.headers['content-type'], `${method} ${url}`).toContain('application/json');
       expect(errorOf(response).code).toBe('NOT_FOUND');
+    }
+  });
+
+  it('has no service-deployment endpoints: /api/v1/docker/* all return the unified JSON 404', async () => {
+    const t = await setup();
+    for (const [method, url] of [
+      ['GET', '/api/v1/docker/status'],
+      ['POST', '/api/v1/docker/up'],
+      ['POST', '/api/v1/docker/down'],
+      ['POST', '/api/v1/docker/restart'],
+      ['GET', '/api/v1/docker/logs?service=app&tail=50'],
+      ['DELETE', '/api/v1/docker/up'],
+    ] as const) {
+      const response = await t.app.inject({ method, url });
+      expect(response.statusCode, `${method} ${url}`).toBe(404);
+      expect(response.headers['content-type'], `${method} ${url}`).toContain('application/json');
+      expect(response.body, `${method} ${url}`).not.toContain('<html');
+      const error = errorOf(response);
+      expect(error.code, `${method} ${url}`).toBe('NOT_FOUND');
+      expect(error.requestId, `${method} ${url}`).toEqual(expect.any(String));
+      expect(response.headers['x-request-id'], `${method} ${url}`).toBe(error.requestId);
+      const warn = t.logs
+        .lines()
+        .find(
+          (line) =>
+            line.requestId === error.requestId &&
+            line.msg === 'request rejected' &&
+            line.path === (url.split('?')[0] ?? url),
+        );
+      expect(warn?.level, `${method} ${url}`).toBe(40);
+      expect(warn?.status, `${method} ${url}`).toBe(404);
+      expect(warn?.code, `${method} ${url}`).toBe('NOT_FOUND');
     }
   });
 

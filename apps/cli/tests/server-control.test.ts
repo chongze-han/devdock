@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { APP_VERSION } from '@devdock/shared';
 import { runCli } from '../src/lib/run-cli.js';
 import { CliError, UsageError } from '../src/lib/errors.js';
 import {
@@ -22,8 +23,6 @@ import {
   resolveOpenCommand,
   type OpenerChild,
 } from '../src/lib/open-url.js';
-import { parseRestartTarget } from '../src/commands/restart.js';
-import { parseLogsArgs } from '../src/commands/logs.js';
 import { parseOpenTarget, resolveOpenUrl } from '../src/commands/open.js';
 import { createMemoryIO } from '../src/ui/io.js';
 import type { CliDeps } from '../src/lib/context.js';
@@ -56,7 +55,7 @@ const FAKE_SERVER = [
   'const server = http.createServer((req, res) => {',
   "  if (req.url === '/api/v1/health') {",
   "    res.writeHead(200, { 'content-type': 'application/json' });",
-  "    res.end(JSON.stringify({ status: 'ok', name: 'devdock', version: '0.2.0', uptimeSeconds: 1, timestamp: Date.now() }));",
+  "    res.end(JSON.stringify({ status: 'ok', name: 'devdock', version: process.env.FAKE_VERSION, uptimeSeconds: 1, timestamp: Date.now() }));",
   '    return;',
   '  }',
   "  res.writeHead(404, { 'content-type': 'application/json' });",
@@ -211,32 +210,21 @@ describe('server launch resolution', () => {
 });
 
 describe('argument/command helpers', () => {
-  it('parses restart/logs/open arguments', () => {
-    expect(parseRestartTarget(undefined)).toEqual({ target: 'all', services: undefined });
-    expect(parseRestartTarget('all')).toEqual({ target: 'all', services: undefined });
-    expect(parseRestartTarget('gitea')).toEqual({ target: 'gitea', services: ['gitea'] });
-    expect(parseRestartTarget('RUNNER')).toEqual({ target: 'runner', services: ['runner'] });
-    expect(() => parseRestartTarget('bad')).toThrow(UsageError);
-
-    expect(parseLogsArgs(undefined, undefined)).toEqual({ service: 'gitea', tail: 100 });
-    expect(parseLogsArgs('runner', '25')).toEqual({ service: 'runner', tail: 25 });
-    expect(parseLogsArgs('GITEA', 2000)).toEqual({ service: 'gitea', tail: 2000 });
-    expect(() => parseLogsArgs('bad', '1')).toThrow(UsageError);
-    expect(() => parseLogsArgs('gitea', '0')).toThrow(UsageError);
-    expect(() => parseLogsArgs('gitea', '2001')).toThrow(UsageError);
-    expect(() => parseLogsArgs('gitea', 'abc')).toThrow(UsageError);
-
+  it('parses the open target (web only in v0.3.0)', () => {
     expect(parseOpenTarget(undefined)).toBe('web');
     expect(parseOpenTarget('web')).toBe('web');
-    expect(parseOpenTarget('GITEA')).toBe('gitea');
+    expect(parseOpenTarget('WEB')).toBe('web');
+    expect(parseOpenTarget('')).toBe('web');
+    expect(() => parseOpenTarget('gitea')).toThrow(UsageError);
     expect(() => parseOpenTarget('docs')).toThrow(UsageError);
   });
 
   it('resolves open URLs and platform commands', () => {
     const dir = newDir();
     const config = makeTestConfig({ dir });
-    expect(resolveOpenUrl(config, 'web')).toBe('http://127.0.0.1:3001/');
-    expect(resolveOpenUrl(config, 'gitea')).toBe('http://localhost:8080/gitea/');
+    expect(resolveOpenUrl(config)).toBe('http://127.0.0.1:3001/');
+    const custom = makeTestConfig({ dir: newDir(), server: { port: 45099, gatewayPort: 45098 } });
+    expect(resolveOpenUrl(custom)).toBe('http://127.0.0.1:45099/');
     expect(resolveOpenCommand('http://x', 'win32')).toEqual({
       command: 'cmd',
       args: ['/c', 'start', '', 'http://x'],
@@ -483,7 +471,12 @@ describe('daemon lifecycle with a real fake server process', () => {
     const options: BackgroundServerOptions = {
       config,
       configPath,
-      env: { ...process.env, HOME: join(dir, 'home'), FAKE_PORT: String(port) },
+      env: {
+        ...process.env,
+        HOME: join(dir, 'home'),
+        FAKE_PORT: String(port),
+        FAKE_VERSION: APP_VERSION,
+      },
       cwd: dir,
       repoRoot: repo,
       mode: 'dist',

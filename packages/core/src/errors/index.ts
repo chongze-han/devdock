@@ -91,28 +91,6 @@ export class ConfigError extends AppError {
   }
 }
 
-export interface DockerErrorOptions extends AppErrorOptions {
-  status?: number;
-  hint?: string;
-}
-
-export class DockerError extends AppError {
-  readonly hint: string | undefined;
-
-  constructor(message: string, options: DockerErrorOptions = {}) {
-    super(
-      options.status ?? 503,
-      options.code ?? 'DOCKER_ERROR',
-      message,
-      options.details === undefined && options.hint !== undefined
-        ? { ...options, details: { hint: options.hint } }
-        : options,
-    );
-    this.name = 'DockerError';
-    this.hint = options.hint;
-  }
-}
-
 export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }

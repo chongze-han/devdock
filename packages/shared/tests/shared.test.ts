@@ -128,16 +128,17 @@ describe('config schema', () => {
     docs: { roots: [{ name: 'notes', path: '/tmp/docs' }] },
   };
 
-  it('fills defaults for server/gateway/security/gitea/runner', () => {
+  it('fills defaults for server/gateway/security', () => {
     const config = devdockConfigSchema.parse(minimal);
     expect(config.version).toBe(1);
     expect(config.server).toMatchObject({ host: '127.0.0.1', port: 3001, gatewayPort: 8080 });
     expect(config.gateway.maxBodyBytes).toBe(10 * 1024 * 1024);
-    expect(config.gitea.exposure).toEqual({ mode: 'path', pathPrefix: '/gitea' });
-    expect(config.runner.deploy).toBe(false);
+    expect(config.security).toEqual({ allowedUpstreamHosts: [] });
+    expect('gitea' in config).toBe(false);
+    expect('runner' in config).toBe(false);
   });
 
-  it('enforces port, duplicate-root, runner and non-loopback token constraints', () => {
+  it('enforces port, duplicate-root and non-loopback token constraints', () => {
     expect(
       devdockConfigSchema.safeParse({
         ...minimal,
@@ -155,20 +156,17 @@ describe('config schema', () => {
         server: { host: '127.0.0.1', port: 8080, gatewayPort: 8080 },
       }).success,
     ).toBe(false);
+    // Obsolete Docker deployment keys are not part of the config schema anymore.
     expect(
       devdockConfigSchema.safeParse({
         ...minimal,
-        runner: { deploy: true },
+        gitea: { deploy: true },
       }).success,
     ).toBe(false);
     expect(
       devdockConfigSchema.safeParse({
         ...minimal,
-        gitea: {
-          deploy: true,
-          admin: { username: 'admin', email: 'admin@example.com', password: 'password123' },
-        },
-        runner: { deploy: true, autoGenerateToken: false },
+        runner: { deploy: true },
       }).success,
     ).toBe(false);
     expect(

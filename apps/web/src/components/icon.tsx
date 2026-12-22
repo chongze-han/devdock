@@ -17,7 +17,6 @@ export type IconName =
   | 'copy'
   | 'check'
   | 'check-circle'
-  | 'circle-x'
   | 'alert'
   | 'info'
   | 'clock'
@@ -29,10 +28,6 @@ export type IconName =
   | 'arrow-up'
   | 'chevron-right'
   | 'chevron-down'
-  | 'play'
-  | 'stop'
-  | 'restart'
-  | 'terminal'
   | 'shield'
   | 'file-text'
   | 'sparkles'
@@ -131,12 +126,6 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
       <path d="m8 12.2 2.7 2.7L16 9.5" />
     </>
   ),
-  'circle-x': (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m9 9 6 6M15 9l-6 6" />
-    </>
-  ),
   alert: (
     <>
       <path d="M12 3.5 2.8 19a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2L12 3.5Z" />
@@ -192,20 +181,6 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
   ),
   'chevron-right': <path d="m9 6 6 6-6 6" />,
   'chevron-down': <path d="m6 9 6 6 6-6" />,
-  play: <path d="M7.5 4.8v14.4L19.5 12 7.5 4.8Z" fill="currentColor" stroke="none" />,
-  stop: <rect x="6" y="6" width="12" height="12" rx="2.2" fill="currentColor" stroke="none" />,
-  restart: (
-    <>
-      <path d="M4 11a8 8 0 1 1 2.3 6.1" />
-      <path d="M4 4v7h7" />
-    </>
-  ),
-  terminal: (
-    <>
-      <path d="m5 7 5 5-5 5" />
-      <path d="M12 17h7" />
-    </>
-  ),
   shield: (
     <>
       <path d="M12 3 4.5 6v5.5c0 4.5 3.1 7.8 7.5 9.5 4.4-1.7 7.5-5 7.5-9.5V6L12 3Z" />

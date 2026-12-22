@@ -13,12 +13,7 @@ import {
   routeTableRow,
   ROUTE_TABLE_HEAD,
 } from '../src/lib/format.js';
-import {
-  createFakeDocker,
-  makeDockerEnvironment,
-  makeDockerStatus,
-  makeRouteView,
-} from './helpers.js';
+import { makeRouteView } from './helpers.js';
 
 describe('display width & table formatting', () => {
   it('counts CJK/wide characters as two cells and ignores ANSI codes', () => {
@@ -121,13 +116,13 @@ describe('value formatting', () => {
 
   it('builds route table rows for API views and local fallback rows', () => {
     expect(ROUTE_TABLE_HEAD[0]).toBe('ID');
-    const view = makeRouteView({ host: 'gitea.localhost', prefix: '/gitea', stripPrefix: false });
+    const view = makeRouteView({ host: 'app.localhost', prefix: '/app', stripPrefix: false });
     const row = routeTableRow(view);
     expect(row[0]).toBe(view.id);
-    expect(row[1]).toBe('gitea');
-    expect(row[2]).toBe('gitea.localhost');
-    expect(row[3]).toBe('/gitea');
-    expect(row[4]).toBe('http://127.0.0.1:3000');
+    expect(row[1]).toBe('docs');
+    expect(row[2]).toBe('app.localhost');
+    expect(row[3]).toBe('/app');
+    expect(row[4]).toBe('http://127.0.0.1:4000');
     expect(row[5]).toBe('否');
     expect(row[6]).toBe('启用');
     expect(row[7]).toContain('正常');
@@ -207,20 +202,5 @@ describe('Ui facade', () => {
     expect(detectColor({ TERM: 'dumb' }, true)).toBe(false);
     expect(detectColor({}, true)).toBe(true);
     expect(detectColor({}, false)).toBe(false);
-  });
-});
-
-describe('fake helpers sanity', () => {
-  it('createFakeDocker records calls', async () => {
-    const { docker, calls } = createFakeDocker({
-      environment: makeDockerEnvironment({ composeAvailable: false }),
-    });
-    expect((await docker.environment()).composeAvailable).toBe(false);
-    expect((await docker.status()).projectName).toBe('devdock');
-    expect((await docker.up()).notes).toEqual(['Gitea 已就绪']);
-    await docker.restart(['gitea']);
-    await docker.logs('runner', 5);
-    expect(calls).toEqual(['environment', 'status', 'up', 'restart:gitea', 'logs:runner:5']);
-    expect(makeDockerStatus().gitea.state).toBe('running');
   });
 });

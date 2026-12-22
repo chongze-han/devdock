@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { ZodError } from 'zod';
+import { parse as parseYaml } from 'yaml';
 import { loadConfig, resolveConfigPath, saveConfig } from '@devdock/core/config';
 import { isAppError } from '@devdock/core/errors';
 import { devdockConfigSchema, type DevdockConfig } from '@devdock/shared';
@@ -114,6 +116,28 @@ export interface ExistingConfigResult {
   config: DevdockConfig | null;
   error: unknown;
   configPath: string;
+}
+
+/**
+ * Detect v0.2.x deployment sections (`gitea`, `runner`) that the core config
+ * loader now strips. Used by `init` for a migration notice; never used to
+ * re-introduce those fields. Returns [] when the file is unreadable/malformed.
+ */
+export function detectLegacyConfigKeys(configPath: string): string[] {
+  try {
+    const raw: unknown = parseYaml(readFileSync(configPath, 'utf8'), {
+      uniqueKeys: true,
+      maxAliasCount: 100,
+      prettyErrors: false,
+    });
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      return [];
+    }
+    const record = raw as Record<string, unknown>;
+    return ['gitea', 'runner'].filter((key) => key in record);
+  } catch {
+    return [];
+  }
 }
 
 /** Like loadCliConfig, but a missing config is not an error (used by init). */

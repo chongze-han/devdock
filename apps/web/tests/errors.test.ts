@@ -45,14 +45,14 @@ describe('parseApiErrorBody', () => {
         error: {
           code: 'ROUTE_NAME_CONFLICT',
           message: '路由名称已存在',
-          details: { name: 'gitea' },
+          details: { name: 'dashboard' },
           requestId: 'req-abc',
         },
       }),
     ).toEqual({
       code: 'ROUTE_NAME_CONFLICT',
       message: '路由名称已存在',
-      details: { name: 'gitea' },
+      details: { name: 'dashboard' },
       requestId: 'req-abc',
     });
   });
@@ -105,7 +105,7 @@ describe('toApiError / messages / hints', () => {
   });
 
   it('extracts hints from details.hint or details.reason only', () => {
-    expect(getErrorHint({ hint: '  请启动 Docker  ' })).toBe('请启动 Docker');
+    expect(getErrorHint({ hint: '  请检查上游服务状态  ' })).toBe('请检查上游服务状态');
     expect(getErrorHint({ reason: '私有地址不在白名单中' })).toBe('私有地址不在白名单中');
     expect(getErrorHint({ hint: '  ', reason: '原因' })).toBe('原因');
     expect(getErrorHint({ hint: 123 })).toBeNull();

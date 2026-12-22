@@ -1,4 +1,4 @@
-import type { DocCategory, DockerService } from '@devdock/shared';
+import type { DocCategory } from '@devdock/shared';
 import { encodeDocId } from './doc-id';
 
 export const API_BASE_PATH = '/api/v1';
@@ -77,18 +77,4 @@ export function proxyRoutesUrl(): string {
 
 export function proxyRouteUrl(id: string): string {
   return buildApiUrl(`/proxy/routes/${encodeURIComponent(id)}`);
-}
-
-export function dockerStatusUrl(): string {
-  return buildApiUrl('/docker/status');
-}
-
-export function dockerLogsUrl(service: DockerService, tail = 100): string {
-  return buildApiUrl('/docker/logs', { service, tail });
-}
-
-export type DockerAction = 'up' | 'down' | 'restart';
-
-export function dockerActionUrl(action: DockerAction): string {
-  return buildApiUrl(`/docker/${action}`);
 }

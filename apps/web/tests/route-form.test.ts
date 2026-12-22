@@ -13,9 +13,9 @@ function validForm(): RouteFormValues {
   const base = emptyRouteFormValues();
   return {
     ...base,
-    name: 'gitea',
-    host: 'gitea.localhost',
-    prefix: '/gitea',
+    name: 'dashboard',
+    host: 'dashboard.localhost',
+    prefix: '/dashboard',
     upstreams: ['http://127.0.0.1:3000'],
   };
 }
@@ -56,9 +56,9 @@ describe('validateRouteForm — happy path', () => {
   it('normalises a complete form into the shared ProxyRouteCreate payload', () => {
     const form: RouteFormValues = {
       ...validForm(),
-      name: '  gitea  ',
-      host: '  Gitea.LocalHost  ',
-      prefix: '/gitea/',
+      name: '  dashboard  ',
+      host: '  Dashboard.LocalHost  ',
+      prefix: '/dashboard/',
       upstreams: ['http://127.0.0.1:3000/', '', '  http://localhost:3001  '],
       stripPrefix: true,
       headers: [
@@ -80,9 +80,9 @@ describe('validateRouteForm — happy path', () => {
     const result = validateRouteForm(form);
     expect(result.errors).toEqual({});
     expect(result.payload).toEqual({
-      name: 'gitea',
-      host: 'gitea.localhost',
-      prefix: '/gitea',
+      name: 'dashboard',
+      host: 'dashboard.localhost',
+      prefix: '/dashboard',
       upstreams: ['http://127.0.0.1:3000', 'http://localhost:3001'],
       stripPrefix: true,
       headers: { 'x-forwarded-user': 'admin', 'x-empty': '' },
@@ -150,9 +150,9 @@ describe('validateRouteForm — basic field validation', () => {
 
   it('rejects hosts containing a port, scheme, path or invalid characters', () => {
     for (const host of [
-      'gitea.localhost:8080',
-      'http://gitea.localhost',
-      'gitea.localhost/path',
+      'dashboard.localhost:8080',
+      'http://dashboard.localhost',
+      'dashboard.localhost/path',
       'bad host',
       '-bad.localhost',
       'bad-.localhost',
@@ -167,11 +167,24 @@ describe('validateRouteForm — basic field validation', () => {
   });
 
   it('validates prefix syntax and strips trailing slashes', () => {
-    for (const prefix of ['', 'gitea', '/a?x=1', '/a#b', '/a\\b', '/a//b', '/a/../b', '/a/./b']) {
+    for (const prefix of [
+      '',
+      'dashboard',
+      '/a?x=1',
+      '/a#b',
+      '/a\\b',
+      '/a//b',
+      '/a/../b',
+      '/a/./b',
+    ]) {
       expect(errorsFor({ prefix }).prefix, prefix).toBeDefined();
     }
-    expect(validateRouteForm({ ...validForm(), prefix: '/gitea///' }).errors.prefix).toBeDefined();
-    expect(validateRouteForm({ ...validForm(), prefix: '/gitea/' }).payload?.prefix).toBe('/gitea');
+    expect(
+      validateRouteForm({ ...validForm(), prefix: '/dashboard///' }).errors.prefix,
+    ).toBeDefined();
+    expect(validateRouteForm({ ...validForm(), prefix: '/dashboard/' }).payload?.prefix).toBe(
+      '/dashboard',
+    );
     expect(validateRouteForm({ ...validForm(), prefix: '/' }).payload?.prefix).toBe('/');
     expect(
       validateRouteForm({ ...validForm(), prefix: `/a${'b'.repeat(500)}` }).errors.prefix,
@@ -346,9 +359,9 @@ describe('validateRouteForm — health check', () => {
 describe('routeToFormValues', () => {
   const view: ProxyRouteView = {
     id: 'route-1',
-    name: 'gitea',
-    host: 'gitea.localhost',
-    prefix: '/gitea',
+    name: 'dashboard',
+    host: 'dashboard.localhost',
+    prefix: '/dashboard',
     upstreams: ['http://127.0.0.1:3000', 'http://127.0.0.1:3001'],
     stripPrefix: false,
     headers: { 'x-forwarded-user': 'admin' },
@@ -370,9 +383,9 @@ describe('routeToFormValues', () => {
   it('maps a server view into editable string values and back to a payload', () => {
     const form = routeToFormValues(view);
     expect(form).toMatchObject({
-      name: 'gitea',
-      host: 'gitea.localhost',
-      prefix: '/gitea',
+      name: 'dashboard',
+      host: 'dashboard.localhost',
+      prefix: '/dashboard',
       upstreams: ['http://127.0.0.1:3000', 'http://127.0.0.1:3001'],
       stripPrefix: false,
       headers: [{ name: 'x-forwarded-user', value: 'admin' }],
@@ -390,9 +403,9 @@ describe('routeToFormValues', () => {
     const result = validateRouteForm(form);
     expect(result.errors).toEqual({});
     expect(result.payload).toEqual({
-      name: 'gitea',
-      host: 'gitea.localhost',
-      prefix: '/gitea',
+      name: 'dashboard',
+      host: 'dashboard.localhost',
+      prefix: '/dashboard',
       upstreams: ['http://127.0.0.1:3000', 'http://127.0.0.1:3001'],
       stripPrefix: false,
       headers: { 'x-forwarded-user': 'admin' },

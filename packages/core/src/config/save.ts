@@ -32,7 +32,7 @@ function tryUnlink(path: string): void {
  * `resolveConfigPath` (argument > DEVDOCK_CONFIG > default). Parent directories
  * are created recursively, every path is written as an absolute path relative
  * to the config file's directory, and the file is replaced atomically with
- * mode 0600 on POSIX (the config may contain admin/API secrets).
+ * mode 0600 on POSIX (the config may contain API tokens or other secrets).
  *
  * @returns the absolute path that was written.
  */

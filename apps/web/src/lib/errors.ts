@@ -123,7 +123,7 @@ export function getErrorMessage(error: unknown): string {
   return '请求失败，请稍后重试。';
 }
 
-/** Optional actionable hint supplied by the server (Docker hints, SSRF reasons, …). */
+/** Optional actionable hint supplied by the server (for example an SSRF rejection reason). */
 export function getErrorHint(details: unknown): string | null {
   if (!isRecord(details)) {
     return null;

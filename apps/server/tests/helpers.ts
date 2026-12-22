@@ -19,8 +19,6 @@ import {
   type DevdockConfig,
   type DocCategory,
   type DocStats,
-  type DockerService as DockerServiceName,
-  type DockerStatus,
   type ReindexResponse,
   type SearchQuery,
   type SearchResponse,
@@ -29,7 +27,7 @@ import type { FastifyInstance } from 'fastify';
 import pino, { type Logger } from 'pino';
 import { buildApp } from '../src/app.js';
 import { buildGateway } from '../src/gateway/index.js';
-import type { DockerServiceLike, IndexerLike, SearchEngineLike } from '../src/types/app.js';
+import type { IndexerLike, SearchEngineLike } from '../src/types/app.js';
 
 export interface TestWorkspace {
   dir: string;
@@ -255,92 +253,6 @@ export function createFakeSearch(): FakeSearch {
   return fake;
 }
 
-export function makeDockerStatus(overrides: Partial<DockerStatus> = {}): DockerStatus {
-  return {
-    environment: {
-      dockerInstalled: true,
-      daemonRunning: true,
-      composeAvailable: true,
-      permissionDenied: false,
-      dockerVersion: '29.0.0',
-      composeVersion: '2.30.0',
-      message: null,
-    },
-    projectName: 'devdock',
-    gitea: {
-      service: 'gitea',
-      state: 'running',
-      health: 'healthy',
-      statusText: 'Up 10 seconds',
-      image: 'gitea/gitea:1.26',
-      containerId: 'abc123',
-      startedAt: '2026-01-01T00:00:00.000Z',
-      exitCode: null,
-    },
-    runner: {
-      service: 'runner',
-      state: 'missing',
-      health: 'none',
-      statusText: 'missing',
-      image: null,
-      containerId: null,
-      startedAt: null,
-      exitCode: null,
-    },
-    endpoints: {
-      controlUrl: 'http://127.0.0.1:3001',
-      gatewayUrl: 'http://127.0.0.1:8080',
-      giteaUrl: 'http://localhost:3000',
-      giteaSsh: { host: 'localhost', port: 2222 },
-      proxyMode: 'path',
-    },
-    dockerJobs: true,
-    ...overrides,
-  };
-}
-
-export interface FakeDocker extends DockerServiceLike {
-  calls: string[];
-  statusResult: DockerStatus;
-  notes: string[];
-  upError: Error | undefined;
-  logsResult: string;
-}
-
-export function createFakeDocker(): FakeDocker {
-  const fake: FakeDocker = {
-    calls: [],
-    statusResult: makeDockerStatus(),
-    notes: [],
-    upError: undefined,
-    logsResult: 'gitea log line 1\ngitea log line 2',
-    status() {
-      fake.calls.push('status');
-      return Promise.resolve(fake.statusResult);
-    },
-    up() {
-      fake.calls.push('up');
-      if (fake.upError !== undefined) {
-        return Promise.reject(fake.upError);
-      }
-      return Promise.resolve({ status: fake.statusResult, notes: fake.notes });
-    },
-    down(options) {
-      fake.calls.push(`down:${String(options?.removeVolumes ?? false)}`);
-      return Promise.resolve();
-    },
-    restart(services) {
-      fake.calls.push(`restart:${(services ?? []).join(',')}`);
-      return Promise.resolve();
-    },
-    logs(service: DockerServiceName, tail?: number) {
-      fake.calls.push(`logs:${service}:${String(tail ?? '')}`);
-      return Promise.resolve(fake.logsResult);
-    },
-  };
-  return fake;
-}
-
 // ---------------------------------------------------------------------------
 // Docs fixtures
 // ---------------------------------------------------------------------------
@@ -402,7 +314,6 @@ export interface CreateTestAppOptions extends ConfigOptions {
   probe?: ProxyProbe;
   indexer?: FakeIndexer;
   search?: FakeSearch;
-  docker?: FakeDocker;
   seed?: DocsInsert[];
   logFile?: string;
 }
@@ -415,7 +326,6 @@ export interface TestApp {
   registry: ProxyRegistry;
   indexer: FakeIndexer;
   search: FakeSearch;
-  docker: FakeDocker;
   logs: LogCapture;
   app: FastifyInstance;
   close: () => Promise<void>;
@@ -437,7 +347,6 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
   });
   const indexer = options.indexer ?? createFakeIndexer();
   const search = options.search ?? createFakeSearch();
-  const docker = options.docker ?? createFakeDocker();
   const logs = createLogCapture();
   if (options.webFiles !== undefined) {
     for (const [relativePath, content] of Object.entries(options.webFiles)) {
@@ -453,7 +362,6 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     searchService: search,
     proxyRepository: repo,
     registry,
-    dockerService: docker,
     webDistDir:
       options.webDistDir ??
       (options.webFiles !== undefined ? ws.webDir : join(ws.dir, 'web-missing')),
@@ -468,7 +376,6 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
     registry,
     indexer,
     search,
-    docker,
     logs,
     app,
     close: async () => {

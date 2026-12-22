@@ -2,8 +2,6 @@ import type { DatabaseHandle, DevdockDb } from '@devdock/core/db';
 import type {
   DevdockConfig,
   DocStats,
-  DockerService as DockerServiceName,
-  DockerStatus,
   ProxyRoute,
   ProxyRouteCreate,
   ProxyRouteView,
@@ -59,14 +57,6 @@ export interface ProxyRepositoryLike {
   remove(id: string): boolean;
 }
 
-export interface DockerServiceLike {
-  status(): Promise<DockerStatus>;
-  up(): Promise<{ status: DockerStatus; notes: string[] }>;
-  down(options?: { removeVolumes?: boolean }): Promise<void>;
-  restart(services?: DockerServiceName[]): Promise<void>;
-  logs(service: DockerServiceName, tail?: number): Promise<string>;
-}
-
 /** TLS credentials shared by both listeners (from config.server.tls). */
 export interface TlsCredentials {
   key: Buffer | string;
@@ -81,7 +71,6 @@ export interface AppDeps {
   searchService: SearchEngineLike;
   proxyRepository: ProxyRepositoryLike;
   registry: ProxyRegistryLike;
-  dockerService: DockerServiceLike;
   /** Built Web assets directory (apps/web/dist). Defaults to auto-detection. */
   webDistDir?: string;
   /** Injected pino logger (tests capture logs with this). */

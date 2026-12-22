@@ -1,8 +1,8 @@
 {
   "name": "@devdock/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "devdock 命令行：init 向导、服务控制、容器编排、代理路由与文档索引",
+  "description": "devdock 命令行：init 向导、服务控制、通用反向代理路由、文档导入与索引",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
@@ -26,7 +26,6 @@
     "better-sqlite3": "^12.11.1",
     "chokidar": "^4.0.3",
     "commander": "^15.1.0",
-    "dockerode": "^5.0.1",
     "drizzle-orm": "^0.45.4",
     "gray-matter": "^4.0.3",
     "highlight.js": "^11.13.0",

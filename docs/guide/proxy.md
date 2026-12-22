@@ -1,6 +1,6 @@
 # 反向代理与路由
 
-> 适用于 devdock 0.2.x。网关默认监听 `http://127.0.0.1:8080`，与控制 API/Web 的 `3001` 端口相互独立。
+> 适用于 devdock 0.3.x。网关默认监听 `http://127.0.0.1:8080`，与控制 API/Web 的 `3001` 端口相互独立。
 
 devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Host` + 路径前缀匹配到一条路由，再从该路由的 upstream 列表中轮询选择健康目标并转发。它支持 HTTP、SSE、WebSocket，内置健康检查与 SSRF 策略。
 
@@ -8,20 +8,20 @@ devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Hos
 
 ```text
 浏览器 / curl / WebSocket 客户端
-        │  Host: gitea.localhost:8080   path: /api/healthz
+        │  Host: app.localhost:8080   path: /hello
         ▼
 网关 127.0.0.1:8080
         │  registry.resolve({ host, path, search })
         │   ① 只看启用的路由 ② host 精确匹配优先 ③ 路径段边界 + 最长 prefix
         │   ④ 轮询健康 upstream ⑤ 每次连接前做 SSRF 校验
         ▼
-上游 dev 服务 / Gitea / 容器（http://127.0.0.1:<port> 等）
+上游 dev 服务（http://127.0.0.1:<port> 等；也可以是你自己的 Gitea）
 ```
 
 几条容易踩坑的规则，先说在前面：
 
-1. **`host` 是主机名，不含端口**：`Host: gitea.localhost:8080` 匹配路由里写的 `gitea.localhost`。
-2. **用 `localhost` 而不是 `127.0.0.1` 访问基于 host 的路由**：`gitea.localhost` 只有在 Host 头是它时才会命中；直接访问 `http://127.0.0.1:8080` 的 Host 是 `127.0.0.1`。
+1. **`host` 是主机名，不含端口**：`Host: app.localhost:8080` 匹配路由里写的 `app.localhost`。
+2. **用 `localhost` 而不是 `127.0.0.1` 访问基于 host 的路由**：`app.localhost` 只有在 Host 头是它时才会命中；直接访问 `http://127.0.0.1:8080` 的 Host 是 `127.0.0.1`。
 3. **`prefix` 按路径段边界匹配**：`/api` 能匹配 `/api` 与 `/api/users`，但**不匹配** `/apix`。
 4. **路由通过控制 API 修改后立即生效**（写入 DB 后 `registry.refresh()`）；直接改数据库不会触发热更新，需要重启服务或通过 API/CLI 写入。
 
@@ -29,16 +29,16 @@ devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Hos
 
 `POST /api/v1/proxy/routes` 与 `PUT /api/v1/proxy/routes/:id` 使用同一套校验（`proxyRouteCreateSchema`）：
 
-| 字段          | 必填 | 默认                  | 约束                                                                                                                    |
-| ------------- | ---- | --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `name`        | 是   | —                     | 1–60 字符，`[A-Za-z0-9][A-Za-z0-9._-]*`，全局唯一（重名 409）                                                           |
-| `host`        | 否   | `null`（不限制 Host） | 合法主机名（如 `gitea.localhost`、`api.dev.local`）；自动转小写；**不能带协议、端口、路径**；空字符串/null 等价于不限制 |
-| `prefix`      | 否   | `/`                   | 以 `/` 开头，≤500 字符；不能含 `?`、`#`、`\`、连续斜杠或 `.`/`..` 段；末尾 `/` 会被去掉（根 `/` 除外）                  |
-| `upstreams`   | 是   | —                     | 1–8 个，不重复；`http://` 或 `https://` URL；**不能包含用户名/密码、query 或 fragment**；末尾 `/` 会被去掉              |
-| `stripPrefix` | 否   | `false`               | 为 `true` 时，转发前从路径中去掉匹配到的 `prefix`（query 保留）                                                         |
-| `headers`     | 否   | `{}`                  | 最多 30 个自定义请求头；名称转小写；不能覆盖保留头（见下）；值 ≤2000 字符且不能含 CR/LF/NUL                             |
-| `healthCheck` | 否   | 见 §4                 | `{enabled, path, intervalMs, timeoutMs, failThreshold, recoverThreshold, removeUnhealthy}`                              |
-| `enabled`     | 否   | `true`                | `false` 时不参与匹配与探测                                                                                              |
+| 字段          | 必填 | 默认                  | 约束                                                                                                                  |
+| ------------- | ---- | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `name`        | 是   | —                     | 1–60 字符，`[A-Za-z0-9][A-Za-z0-9._-]*`，全局唯一（重名 409）                                                         |
+| `host`        | 否   | `null`（不限制 Host） | 合法主机名（如 `app.localhost`、`api.dev.local`）；自动转小写；**不能带协议、端口、路径**；空字符串/null 等价于不限制 |
+| `prefix`      | 否   | `/`                   | 以 `/` 开头，≤500 字符；不能含 `?`、`#`、`\`、连续斜杠或 `.`/`..` 段；末尾 `/` 会被去掉（根 `/` 除外）                |
+| `upstreams`   | 是   | —                     | 1–8 个，不重复；`http://` 或 `https://` URL；**不能包含用户名/密码、query 或 fragment**；末尾 `/` 会被去掉            |
+| `stripPrefix` | 否   | `false`               | 为 `true` 时，转发前从路径中去掉匹配到的 `prefix`（query 保留）                                                       |
+| `headers`     | 否   | `{}`                  | 最多 30 个自定义请求头；名称转小写；不能覆盖保留头（见下）；值 ≤2000 字符且不能含 CR/LF/NUL                           |
+| `healthCheck` | 否   | 见 §4                 | `{enabled, path, intervalMs, timeoutMs, failThreshold, recoverThreshold, removeUnhealthy}`                            |
+| `enabled`     | 否   | `true`                | `false` 时不参与匹配与探测                                                                                            |
 
 **保留请求头（不可自定义覆盖）**：`connection`、`keep-alive`、`proxy-authenticate`、`proxy-authorization`、`te`、`trailer`、`trailers`、`transfer-encoding`、`upgrade`、`host`、`content-length`、`expect`。
 
@@ -68,13 +68,13 @@ devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Hos
 
 示例：
 
-| 路由                                                            | 请求                                    | 结果                                                   |
-| --------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------ |
-| A: host=`gitea.localhost`, prefix=`/`；B: host=null, prefix=`/` | `Host: gitea.localhost`、`/api/healthz` | A（host 精确优先）                                     |
-| A: host=null, prefix=`/api`；B: host=null, prefix=`/`           | `/api/users`                            | A                                                      |
-| A: prefix=`/api`                                                | `/apix`                                 | 不匹配 A；若有 `/` 路由则命中 `/`，否则 404 `NO_ROUTE` |
-| 路由 prefix=`/api`，`stripPrefix: true`                         | `/api/users?id=1`                       | 转发到 `http://127.0.0.1:9000/users?id=1`              |
-| 路由 prefix=`/api`，`stripPrefix: false`                        | `/api/users?id=1`                       | 转发到 `http://127.0.0.1:9000/api/users?id=1`          |
+| 路由                                                          | 请求                            | 结果                                                   |
+| ------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
+| A: host=`app.localhost`, prefix=`/`；B: host=null, prefix=`/` | `Host: app.localhost`、`/hello` | A（host 精确优先）                                     |
+| A: host=null, prefix=`/api`；B: host=null, prefix=`/`         | `/api/users`                    | A                                                      |
+| A: prefix=`/api`                                              | `/apix`                         | 不匹配 A；若有 `/` 路由则命中 `/`，否则 404 `NO_ROUTE` |
+| 路由 prefix=`/api`，`stripPrefix: true`                       | `/api/users?id=1`               | 转发到 `http://127.0.0.1:9000/users?id=1`              |
+| 路由 prefix=`/api`，`stripPrefix: false`                      | `/api/users?id=1`               | 转发到 `http://127.0.0.1:9000/api/users?id=1`          |
 
 > 不安全路径（`.`/`..` 段、反斜杠、NUL，包括百分号编码与多重编码形式）会在匹配前被拒绝：`400 INVALID_PATH`。
 
@@ -120,57 +120,33 @@ healthCheck:
 - 记录每个 upstream 的 `status`、`consecutiveFailures`、`consecutiveSuccesses`、`lastCheckedAt`、`lastLatencyMs`、`lastError`；
 - `GET /api/v1/proxy/routes` 与 Web `/routes` 页面展示这些状态；`registry.start()` 后到期的探测会立即执行，之后按 `intervalMs` 周期探测；未 `start()` 不会自动探测（可手动 `checkNow()`），`stop()` 清理定时器。
 
-> 健康检查路径是相对于 **upstream** 的路径，不包含路由的 `prefix`。例如 Gitea 路由的 `healthCheck.path` 是 `/api/healthz`，不是 `/gitea/api/healthz`。
+> 健康检查路径是相对于 **upstream** 的路径，不包含路由的 `prefix`。例如 upstream `http://127.0.0.1:9000` + 路由 `prefix=/app` 时，`healthCheck.path` 应写 `/healthz`（转发到 `http://127.0.0.1:9000/healthz`），不是 `/app/healthz`。
 
-## 5. Gitea 的三种暴露方式与自动路由
+## 5. Gitea 自动路由已移除（v0.3.0）
 
-`pnpm devdock init` 会按 `gitea.exposure.mode` 创建（或复用）名为 `gitea` 的路由。三种模式如下（默认 `path`）：
+v0.3.0 起 devdock 不再部署 Gitea，也不再由 `init` 自动创建/维护 `gitea` 路由；Gitea 等只是**外部 upstream**，按通用路由接入即可。下面给出常见接入方式的**手动示例**（具体以你的 Gitea 版本、`ROOT_URL` 与网络为准）：
 
-| `gitea.exposure.mode`                | Gitea `ROOT_URL`                       | 自动路由                                                                                                                                      | 访问入口                       |
-| ------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `path`（默认，`pathPrefix: /gitea`） | `http://<domain>:<gatewayPort>/gitea/` | `name=gitea`、无 `host`、`prefix=/gitea`、**`stripPrefix: true`**、`upstream=http://127.0.0.1:<webPort>`、`healthCheck.path=/api/healthz`     | `http://localhost:8080/gitea/` |
-| `subdomain`                          | `http://gitea.<domain>:<gatewayPort>/` | `name=gitea`、`host=gitea.<domain>`、`prefix=/`、`stripPrefix: false`、`upstream=http://127.0.0.1:<webPort>`、`healthCheck.path=/api/healthz` | `http://gitea.localhost:8080/` |
-| `direct`                             | `http://<domain>:<webPort>/`           | 不创建代理路由                                                                                                                                | `http://localhost:3000/`       |
-
-### 5.1 path 模式为什么要 `stripPrefix: true`
-
-实测 Gitea 1.26：当 `ROOT_URL=http://localhost:8080/gitea/` 时，Gitea 的 HTTP 路由**仍然挂在自身根路径**（`/api/healthz` 返回 200），并不会自动加 `/gitea` 前缀。因此：
-
-- 浏览器访问 `http://localhost:8080/gitea/...`；
-- 网关匹配 `prefix=/gitea` 并**去掉该前缀**，把 `/api/healthz`、`/user/login` 等转发给 `http://127.0.0.1:3000`；
-- `ROOT_URL` 里的 `/gitea/` 让 Gitea 生成带前缀的页面链接、重定向与资源地址，浏览器继续走网关；
-- 若手动把路由配成 `stripPrefix: false`，会转发 `/gitea/api/healthz` 到 Gitea 并得到 **404**（或者由 Gitea 返回 404 页面）——这是 path 模式最常见的配置错误。
-
-验证（path 模式）：
+| 访问方式                                                                                       | 路由建议                                                                                                            |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 子域名（如 `http://gitea.localhost:8080/`，Gitea 的 `ROOT_URL` 也用该地址）                    | `host=gitea.localhost`、`prefix=/`、`stripPrefix=false`、upstream `http://127.0.0.1:3000`                           |
+| 路径前缀（如 `ROOT_URL=http://localhost:8080/gitea/`；实测 Gitea 1.26 的 HTTP 路由仍在根路径） | 无 host、`prefix=/gitea`、**`stripPrefix=true`**、upstream `http://127.0.0.1:3000`、`healthCheck.path=/api/healthz` |
+| 直连 Gitea 端口                                                                                | 不建路由                                                                                                            |
 
 ```bash
-# 经网关 → strip /gitea → Gitea /api/healthz → 200
-curl -i http://localhost:8080/gitea/api/healthz
+# 把自建/托管的 Gitea（这里假设本机 127.0.0.1:3000）挂到网关
+pnpm devdock routes add --name my-gitea --host gitea.localhost --prefix / \
+  --upstream http://127.0.0.1:3000 --health-path /api/healthz
 
-# 直连 Gitea 自身 → 200
-curl -i http://127.0.0.1:3000/api/healthz
+# 或路径前缀方式（Gitea ROOT_URL=http://localhost:8080/gitea/，自身路由在根路径时）
+pnpm devdock routes add --name my-gitea --prefix /gitea --strip-prefix \
+  --upstream http://127.0.0.1:3000 --health-path /api/healthz
 ```
 
-### 5.2 subdomain 模式
-
-- 浏览器访问 `http://gitea.localhost:8080/`；路由 `host=gitea.localhost`、`prefix=/`、`stripPrefix=false`；
-- `*.localhost` 在多数现代浏览器/系统中会解析到回环地址；如果你的环境不解析，请在 hosts 文件中加入 `127.0.0.1 gitea.localhost`（Windows：`C:\Windows\System32\drivers\etc\hosts`；Linux/macOS：`/etc/hosts`）；
-- 自定义 `gitea.domain`（如 `dev.test`）时，需要自行把 `gitea.dev.test` 解析到网关所在主机；
-- 网关监听在 `127.0.0.1` 时，只能从本机访问；远程访问需调整 `server.gatewayHost` 并自行处理防火墙/名称解析。
-
-验证：
-
-```bash
-curl -i -H 'Host: gitea.localhost:8080' http://127.0.0.1:8080/api/healthz
-# 或（Host 解析生效时）
-curl -i http://gitea.localhost:8080/api/healthz
-```
-
-### 5.3 direct 模式
-
-- 不经过网关；Gitea 直接监听 `http://localhost:3000/`（`ROOT_URL=http://localhost:3000/`）；
-- `init` 不创建 `gitea` 代理路由（已有同名路由也不会被自动删除，可手动清理）；
-- 端口是 `gitea.webPort`，不是网关端口；如果 `webPort` 改过，以配置为准。
+- **`stripPrefix` 的取舍**：Gitea 1.26 在 `ROOT_URL` 带 `/gitea/` 时 HTTP 路由仍在根路径（直连 `/gitea/api/healthz` 404、`/api/healthz` 200）；网关需先去掉前缀再转发，而 `ROOT_URL` 负责让 Gitea 生成带前缀的浏览器链接。若你的版本/反向代理行为不同，以实际直连测试为准；
+- 子域方式依赖 `*.localhost` 解析（否则在 hosts 加 `127.0.0.1 gitea.localhost`）；网关默认仅监听回环；
+- Gitea 可以部署在别的主机/网络：upstream 用其可达地址；公网地址需先加入 `security.allowedUpstreamHosts`；健康检查路径是 upstream 自身路径（如 `/api/healthz`），不是带路由前缀的路径；
+- 若 Gitea 自身使用 HTTPS，upstream 用 `https://...`，证书需被网关所在系统信任；devdock 不管理 Gitea 的配置/证书/数据库（SQLite/Postgres 等由你自行部署）；
+- 浏览器访问地址需与 `ROOT_URL`/域名一致，否则登录跳转、Cookie 与静态资源可能异常。
 
 ## 6. 用 CLI 管理路由
 
@@ -350,7 +326,6 @@ curl -s http://127.0.0.1:3001/api/v1/proxy/whitelist
 ## 11. 相关阅读
 
 - [故障排查](./troubleshooting.md)（502/504/403/404/503 的逐项排查）
-- [Docker 部署：Gitea 与 Runner](./docker.md)（三种暴露模式与自动路由的实际部署）
 - [安全边界](./security.md)
 - [配置参考](./configuration.md)
 - [README](../../README.md)

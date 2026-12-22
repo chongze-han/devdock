@@ -1,8 +1,5 @@
-import type { DevdockConfig } from '@devdock/shared';
 import { createProcessIO, createUi, type CliIO, type Ui } from '../ui/index.js';
 import { homeDirFromEnv } from './home.js';
-import type { RandomSource } from '../prompts/wizard.js';
-import type { GiteaConnectivityResult } from './gateway.js';
 import type {
   BackgroundServerOptions,
   BackgroundServerResult,
@@ -11,7 +8,6 @@ import type {
   StopServerOptions,
   StopServerResult,
 } from './server-control.js';
-import type { DockerFactory } from './docker-ops.js';
 import type { IndexerFactory } from './indexer-ops.js';
 import type { GitExec } from './docs-import.js';
 
@@ -19,7 +15,7 @@ export type Opener = (url: string, platform: NodeJS.Platform) => Promise<void>;
 
 /**
  * Injectable dependencies. Every field is optional; production uses the
- * defaults (real process IO, real fetch, real DockerService, real spawn...).
+ * defaults (real process IO, real fetch, real spawn, real git...).
  */
 export interface CliDeps {
   io?: CliIO;
@@ -30,18 +26,15 @@ export interface CliDeps {
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
-  randomSource?: RandomSource;
   debug?: boolean;
   configPath?: string;
-  dockerFactory?: DockerFactory;
   indexerFactory?: IndexerFactory;
-  /** Replace the system `git` runner used by `docs add/sync` (tests/tooling). */
+  /** Replace the system `git` runner used by `docs add/sync` and init's git probe. */
   git?: GitExec;
   open?: Opener;
   daemon?: (options: BackgroundServerOptions) => Promise<BackgroundServerResult>;
   foreground?: (options: ForegroundServerOptions) => Promise<ForegroundServerResult>;
   stop?: (options: StopServerOptions) => Promise<StopServerResult>;
-  verifyGateway?: (config: DevdockConfig) => Promise<GiteaConnectivityResult>;
   onExitCode?: (code: number) => void;
 }
 

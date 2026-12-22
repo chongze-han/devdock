@@ -9,14 +9,11 @@ import { SearchService } from './features/search/search.service.js';
 import { registerSearchRoutes } from './features/search/search.routes.js';
 import { ProxyService } from './features/proxy/proxy.service.js';
 import { registerProxyRoutes } from './features/proxy/proxy.routes.js';
-import { DockerRepository } from './features/docker/docker.repository.js';
-import { DockerService } from './features/docker/docker.service.js';
-import { registerDockerRoutes } from './features/docker/docker.routes.js';
 import { registerLocalOnlyGuard } from './middlewares/local-only-guard.js';
 
 export type ApiRouteDeps = Pick<
   AppDeps,
-  'config' | 'db' | 'indexer' | 'searchService' | 'proxyRepository' | 'registry' | 'dockerService'
+  'config' | 'db' | 'indexer' | 'searchService' | 'proxyRepository' | 'registry'
 > & {
   startedAt: number;
 };
@@ -32,7 +29,7 @@ export function buildHealthResponse(startedAt: number, now: number = Date.now())
 }
 
 /**
- * Compose the feature services and mount every control API route under
+ * Assemble the feature services and mount every control API route under
  * `/api/v1` (health included). All request validation happens in the feature
  * controllers via the shared zod schemas; Fastify's schema validators are
  * disabled instance-wide, so route schemas are documentation only.
@@ -50,9 +47,6 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
     config: deps.config,
     repository: deps.proxyRepository,
     registry: deps.registry,
-  });
-  const dockerService = new DockerService({
-    repository: new DockerRepository(deps.dockerService),
   });
 
   await app.register(
@@ -79,7 +73,6 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
       registerDocsRoutes(api, { service: docsService });
       registerSearchRoutes(api, { service: searchService });
       registerProxyRoutes(api, { service: proxyService });
-      registerDockerRoutes(api, { service: dockerService });
       done();
     },
     { prefix: API_PREFIX },

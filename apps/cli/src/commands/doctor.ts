@@ -5,10 +5,9 @@ import type { CliRuntime } from '../lib/context.js';
 import { createControlApiClient } from '../lib/api-client.js';
 import { tryLoadExistingConfig } from '../lib/config.js';
 import { formatBytes } from '../lib/format.js';
-import { locateRepoRoot } from '../lib/runtime.js';
-import { createDockerFor } from '../lib/docker-ops.js';
+import { probeGitAvailability, type GitProbeResult } from '../lib/git-probe.js';
+import { locateRepoRoot, resolveServerLaunch, serverModePreference } from '../lib/runtime.js';
 import { deriveEndpoints } from '../prompts/wizard.js';
-import { dockerEnvironmentIssueLines, dockerEnvironmentReady } from '../ui/views.js';
 
 export type DoctorCheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -29,7 +28,26 @@ export interface DoctorOptions {
   json?: boolean;
 }
 
-/** Collect environment / config / DB / Docker / API / Web checks without throwing. */
+function gitCheck(probe: GitProbeResult): DoctorCheck {
+  if (probe.available) {
+    return {
+      name: 'git',
+      status: 'ok',
+      detail: `git ${probe.version ?? '可用'}（用于 docs add/sync）`,
+    };
+  }
+  return {
+    name: 'git',
+    status: 'warn',
+    detail: '未检测到 git（仅 `devdock docs add/sync` 需要）',
+    hint: '安装 git（建议 ≥ 2.25）后即可导入远程文档；不影响文档库、搜索、代理与 serve。',
+  };
+}
+
+/**
+ * Collect environment / config / DB / git / Web / server-entry / API checks
+ * without throwing. v0.3.0 no longer checks Docker.
+ */
 export async function collectDoctorReport(ctx: CliRuntime): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const nodeMajor = Number.parseInt(process.versions.node.split('.')[0] ?? '0', 10);
@@ -99,38 +117,65 @@ export async function collectDoctorReport(ctx: CliRuntime): Promise<DoctorReport
         hint: '运行 `devdock index` 或 `devdock init` 初始化数据库。',
       });
     }
+  }
 
+  // git is only needed for docs add/sync: check always, never fail the report.
+  checks.push(gitCheck(await probeGitAvailability(ctx)));
+
+  const repoRoot = locateRepoRoot({ cwd: ctx.cwd });
+  const webDistDir =
+    ctx.env.DEVDOCK_WEB_DIST_DIR !== undefined && ctx.env.DEVDOCK_WEB_DIST_DIR.trim().length > 0
+      ? ctx.env.DEVDOCK_WEB_DIST_DIR.trim()
+      : repoRoot !== null
+        ? join(repoRoot, 'apps', 'web', 'dist')
+        : null;
+  const distIndex = webDistDir !== null ? join(webDistDir, 'index.html') : null;
+  if (distIndex !== null && existsSync(distIndex)) {
+    checks.push({ name: 'Web 静态资源', status: 'ok', detail: distIndex });
+  } else {
+    checks.push({
+      name: 'Web 静态资源',
+      status: 'warn',
+      detail:
+        distIndex !== null
+          ? `未构建（${distIndex} 不存在）`
+          : '未找到仓库根目录，无法检查 apps/web/dist',
+      hint: '运行 `pnpm --filter @devdock/web build`（`devdock init` 也会自动尝试构建）；仅 API/网关也可用。',
+    });
+  }
+
+  if (repoRoot !== null) {
     try {
-      const docker = createDockerFor(ctx, config);
-      const status = await docker.status();
-      if (dockerEnvironmentReady(status.environment)) {
-        checks.push({
-          name: 'Docker',
-          status: 'ok',
-          detail: `Docker ${status.environment.dockerVersion ?? '?'} / Compose ${status.environment.composeVersion ?? '?'}；gitea=${status.gitea.state}，runner=${status.runner.state}`,
-        });
-      } else {
-        checks.push({
-          name: 'Docker',
-          status: 'fail',
-          detail: dockerEnvironmentIssueLines(status.environment).join(' ') || 'Docker 环境不可用',
-          hint: '按提示修复 Docker；若只需要文档服务，可在 `devdock init` 交互中选择“仅文档模式”。',
-        });
-      }
+      const prefer = serverModePreference(ctx.env);
+      const launch = resolveServerLaunch({ repoRoot, prefer });
+      checks.push({
+        name: '服务端入口',
+        status: 'ok',
+        detail: `${launch.mode === 'source' ? 'source（tsx）' : 'dist（node）'} → ${launch.entry}`,
+      });
     } catch (error) {
       checks.push({
-        name: 'Docker',
+        name: '服务端入口',
         status: 'fail',
         detail: error instanceof Error ? error.message : String(error),
-        hint: '运行 `devdock status` 查看详情，或确认 Docker 已安装并启动。',
+        hint: '在仓库根运行 `pnpm install`；或运行 `pnpm --filter @devdock/server build` 后再试。',
       });
     }
+  } else {
+    checks.push({
+      name: '服务端入口',
+      status: 'fail',
+      detail: '未找到 devdock 仓库根目录（pnpm-workspace.yaml + apps/server）',
+      hint: '`devdock serve` 需要从 devdock 仓库内运行；确认已完整安装项目。',
+    });
+  }
 
+  if (config !== null) {
     const endpoints = deriveEndpoints(config);
     const health = await createControlApiClient(config, {
       fetch: ctx.fetch,
-      timeoutMs: 1200,
-    }).health(1200);
+      timeoutMs: 1500,
+    }).health(1500);
     if (health !== null) {
       checks.push({
         name: '控制 API',
@@ -145,37 +190,6 @@ export async function collectDoctorReport(ctx: CliRuntime): Promise<DoctorReport
         hint: '运行 `devdock serve --daemon` 启动控制台/网关；若尚未初始化可运行 `devdock init --yes`。',
       });
     }
-
-    const repoRoot = locateRepoRoot({ cwd: ctx.cwd });
-    const distIndex =
-      repoRoot !== null
-        ? join(repoRoot, 'apps', 'web', 'dist', 'index.html')
-        : ctx.env.DEVDOCK_WEB_DIST_DIR !== undefined &&
-            ctx.env.DEVDOCK_WEB_DIST_DIR.trim().length > 0
-          ? join(ctx.env.DEVDOCK_WEB_DIST_DIR.trim(), 'index.html')
-          : null;
-    if (distIndex !== null && existsSync(distIndex)) {
-      checks.push({ name: 'Web 静态资源', status: 'ok', detail: distIndex });
-    } else {
-      checks.push({
-        name: 'Web 静态资源',
-        status: 'warn',
-        detail: '未构建（apps/web/dist/index.html 不存在）',
-        hint: '运行 `pnpm --filter @devdock/web build`（`devdock init` 也会自动尝试构建）。',
-      });
-    }
-  }
-
-  const repoRoot = locateRepoRoot({ cwd: ctx.cwd });
-  if (repoRoot !== null) {
-    checks.push({ name: '仓库 / server 入口', status: 'ok', detail: repoRoot });
-  } else {
-    checks.push({
-      name: '仓库 / server 入口',
-      status: 'warn',
-      detail: '未找到 devdock 仓库根目录（pnpm-workspace.yaml + apps/server）',
-      hint: '`devdock serve` 需要从 devdock 仓库内运行；确认已完整安装项目。',
-    });
   }
 
   return {
@@ -185,7 +199,7 @@ export async function collectDoctorReport(ctx: CliRuntime): Promise<DoctorReport
   };
 }
 
-/** `devdock doctor [--json]`: self-check environment/config/API readiness. */
+/** `devdock doctor [--json]`: self-check environment/config/git/Web/server/API readiness. */
 export async function runDoctor(ctx: CliRuntime, options: DoctorOptions = {}): Promise<number> {
   const report = await collectDoctorReport(ctx);
   if (options.json === true) {

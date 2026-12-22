@@ -1,6 +1,6 @@
 {
   "name": "@devdock/server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "devdock control API, hot-reload gateway, WebSocket proxy and static Web host",
@@ -28,7 +28,6 @@
     "@fastify/swagger-ui": "^6.1.5",
     "better-sqlite3": "^12.11.1",
     "chokidar": "^4.0.3",
-    "dockerode": "^5.0.1",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "gray-matter": "^4.0.3",

@@ -1,4 +1,4 @@
-import { DockerError, isAppError } from '@devdock/core/errors';
+import { isAppError } from '@devdock/core/errors';
 
 export const EXIT_OK = 0;
 export const EXIT_FAILURE = 1;
@@ -62,18 +62,6 @@ const CODE_HINTS: Readonly<Record<string, string>> = {
   NO_ROUTE: '网关没有匹配的路由：运行 `devdock routes list` 检查 host/prefix，或添加路由后重试。',
   NO_HEALTHY_UPSTREAM:
     '所有 upstream 均不健康：运行 `devdock routes list` 查看健康状态，或检查上游服务是否启动。',
-  DOCKER_NOT_INSTALLED:
-    '请安装 Docker Engine 或 Docker Desktop（WSL 中启用 Docker Desktop 集成），然后重新运行。',
-  DOCKER_DAEMON_NOT_RUNNING:
-    '请启动 Docker daemon（如 `sudo systemctl start docker`，或启动 Docker Desktop），然后重新运行。',
-  DOCKER_PERMISSION_DENIED:
-    '当前用户无权访问 Docker socket：把用户加入 docker 组（`sudo usermod -aG docker "$USER"`）后重新登录，或调整 socket 权限；也可用 sudo 运行。',
-  DOCKER_COMPOSE_MISSING:
-    '请安装 Docker Compose v2 插件（用 `docker compose version` 验证），然后重新运行。',
-  DOCKER_PORT_CONFLICT:
-    '端口被占用：释放端口或修改配置端口后重试（`devdock init --yes` 会自动选择空闲端口）。',
-  DOCKER_ERROR:
-    'Docker 操作失败：运行 `devdock status` 查看环境与容器状态，`devdock logs gitea` 查看日志。',
   VALIDATION_ERROR: '请检查输入参数后重试。',
 };
 
@@ -106,8 +94,7 @@ export function describeError(error: unknown, options: { debug?: boolean } = {})
     };
   }
   if (isAppError(error)) {
-    const hint =
-      (error instanceof DockerError ? error.hint : undefined) ?? hintFromDetails(error.details);
+    const hint = hintFromDetails(error.details);
     const message = error.message.trim().length > 0 ? error.message : '操作失败';
     return {
       message,

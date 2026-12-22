@@ -29,5 +29,3 @@ export {
   isUpstreamAllowed,
 } from './upstream-policy.js';
 export type { UpstreamPolicyOptions } from './upstream-policy.js';
-export { renderRunnerConfig } from '../docker/runner-config.js';
-export type { RenderRunnerConfigOptions } from '../docker/runner-config.js';

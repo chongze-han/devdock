@@ -265,7 +265,7 @@ export function RouteFormModal({ route, onClose, onSaved }: RouteFormModalProps)
                   patch({ name: event.target.value });
                   clearError('name');
                 }}
-                placeholder="例如 gitea"
+                placeholder="例如 dashboard"
                 maxLength={60}
                 autoComplete="off"
                 spellCheck={false}
@@ -275,7 +275,7 @@ export function RouteFormModal({ route, onClose, onSaved }: RouteFormModalProps)
               <FieldMessage
                 id="route-name-msg"
                 error={errors.name}
-                hint="仅字母、数字、点、下划线和连字符，例如 gitea 或 docs-api。"
+                hint="仅字母、数字、点、下划线和连字符，例如 dashboard 或 docs-api。"
               />
             </div>
             <div className="field">
@@ -290,7 +290,7 @@ export function RouteFormModal({ route, onClose, onSaved }: RouteFormModalProps)
                   patch({ host: event.target.value });
                   clearError('host');
                 }}
-                placeholder="例如 gitea.localhost"
+                placeholder="例如 dashboard.localhost"
                 maxLength={253}
                 autoComplete="off"
                 autoCapitalize="none"
@@ -316,7 +316,7 @@ export function RouteFormModal({ route, onClose, onSaved }: RouteFormModalProps)
                   patch({ prefix: event.target.value });
                   clearError('prefix');
                 }}
-                placeholder="/ 或 /gitea"
+                placeholder="/ 或 /dashboard"
                 maxLength={500}
                 autoComplete="off"
                 spellCheck={false}
@@ -344,7 +344,7 @@ export function RouteFormModal({ route, onClose, onSaved }: RouteFormModalProps)
                   patch({ stripPrefix: checked });
                 }}
                 label="转发时去掉路径前缀"
-                description="例如 prefix=/gitea 时，/gitea/api/healthz → /api/healthz。"
+                description="例如 prefix=/dashboard 时，/dashboard/api/healthz → /api/healthz。"
               />
             </div>
           </div>

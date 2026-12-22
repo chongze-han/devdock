@@ -7,7 +7,6 @@ import type {
   DocListResponse,
   DocStats,
   DocSummary,
-  DockerStatus,
   HealthResponse,
   ProxyRouteView,
   ProxyRoutesResponse,
@@ -94,7 +93,7 @@ const T0 = new Date(2026, 11, 22, 9, 0, 0).getTime();
 const healthFixture: HealthResponse = {
   status: 'ok',
   name: 'devdock',
-  version: '0.2.0',
+  version: '0.3.0',
   uptimeSeconds: 125,
   timestamp: T0,
 };
@@ -239,9 +238,9 @@ const detailStudy = makeDetail(
 
 const routeHealthy: ProxyRouteView = {
   id: 'route-1',
-  name: 'gitea',
-  host: 'gitea.localhost',
-  prefix: '/gitea',
+  name: 'dashboard',
+  host: 'dashboard.localhost',
+  prefix: '/dashboard',
   upstreams: ['http://127.0.0.1:3000', 'http://127.0.0.1:3001'],
   stripPrefix: false,
   headers: { 'x-forwarded-user': 'admin' },
@@ -284,47 +283,6 @@ const routeHealthy: ProxyRouteView = {
 const routesFixture: ProxyRoutesResponse = {
   items: [routeHealthy],
   gateway: { host: '127.0.0.1', port: 8080, baseUrl: 'http://127.0.0.1:8080' },
-};
-
-const statusFixture: DockerStatus = {
-  environment: {
-    dockerInstalled: true,
-    daemonRunning: true,
-    composeAvailable: true,
-    permissionDenied: false,
-    dockerVersion: '29.10.2',
-    composeVersion: '5.8.1',
-    message: null,
-  },
-  projectName: 'devdock',
-  gitea: {
-    service: 'gitea',
-    state: 'running',
-    health: 'healthy',
-    statusText: 'Up 3 minutes (healthy)',
-    image: 'gitea/gitea:1.26',
-    containerId: 'abcdef1234567890',
-    startedAt: new Date(2026, 11, 22, 9, 0, 0).toISOString(),
-    exitCode: null,
-  },
-  runner: {
-    service: 'runner',
-    state: 'running',
-    health: 'none',
-    statusText: 'Up 2 minutes',
-    image: 'gitea/act_runner:latest',
-    containerId: 'fedcba0987654321',
-    startedAt: null,
-    exitCode: null,
-  },
-  endpoints: {
-    controlUrl: 'http://127.0.0.1:3001',
-    gatewayUrl: 'http://127.0.0.1:8080',
-    giteaUrl: 'http://gitea.localhost:8080',
-    giteaSsh: { host: 'localhost', port: 2222 },
-    proxyMode: 'subdomain',
-  },
-  dockerJobs: true,
 };
 
 const indexStats: DocStats = {
@@ -602,7 +560,7 @@ describe('代理路由 `/routes`', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: '代理路由' })).toBeTruthy();
     expect(await screen.findByText('http://127.0.0.1:8080')).toBeTruthy();
-    expect(await screen.findByText('gitea')).toBeTruthy();
+    expect(await screen.findByText('dashboard')).toBeTruthy();
     expect(screen.getByText('connect ECONNREFUSED 127.0.0.1:3001')).toBeTruthy();
     expect(screen.getByText(/12 ms/)).toBeTruthy();
     expect(screen.getAllByText('健康').length).toBeGreaterThan(0);
@@ -663,7 +621,7 @@ describe('代理路由 `/routes`', () => {
           body: {
             error: {
               code: 'ROUTE_NAME_CONFLICT',
-              message: '路由名称「gitea」已存在',
+              message: '路由名称「dashboard」已存在',
               details: { fields: { name: '名称重复' } },
               requestId: 'req-409',
             },
@@ -682,13 +640,13 @@ describe('代理路由 `/routes`', () => {
       fireEvent.click(newButton);
     }
     const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/路由名称/), { target: { value: 'gitea' } });
+    fireEvent.change(within(dialog).getByLabelText(/路由名称/), { target: { value: 'dashboard' } });
     fireEvent.change(within(dialog).getByLabelText('上游地址 1'), {
       target: { value: 'http://127.0.0.1:3000' },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: /创建路由/ }));
 
-    expect(await within(dialog).findByText('路由名称「gitea」已存在')).toBeTruthy();
+    expect(await within(dialog).findByText('路由名称「dashboard」已存在')).toBeTruthy();
     expect(await within(dialog).findByText('名称重复')).toBeTruthy();
     expect(within(dialog).getByText('路由名称冲突')).toBeTruthy();
     expect(within(dialog).getByText(/req-409/)).toBeTruthy();
@@ -696,103 +654,46 @@ describe('代理路由 `/routes`', () => {
   });
 });
 
-describe('服务 `/services`', () => {
-  it('renders environment/containers/endpoints/logs, switches log service, and surfaces Docker action errors inside the confirm dialog', async () => {
+describe('已移除的 `/services` 与导航', () => {
+  it('shows only 文档库/代理路由/索引 in navigation and renders the friendly 404 page at /services without any service API calls', async () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
-      if (request.method === 'GET' && request.url === '/api/v1/docker/status')
-        return { body: statusFixture };
-      if (request.method === 'GET' && request.url === '/api/v1/docker/logs?service=gitea&tail=60') {
-        return {
-          body: {
-            service: 'gitea',
-            logs: '\u001b[32mGitea ready\u001b[0m\r\nListening on :3000',
-            tail: 60,
-          },
-        };
-      }
-      if (
-        request.method === 'GET' &&
-        request.url === '/api/v1/docker/logs?service=runner&tail=60'
-      ) {
-        return { body: { service: 'runner', logs: 'Runner registered', tail: 60 } };
-      }
-      if (request.method === 'POST' && request.url === '/api/v1/docker/up') {
-        return {
-          status: 503,
-          body: {
-            error: {
-              code: 'DOCKER_UNAVAILABLE',
-              message: 'Docker daemon 未运行',
-              details: { hint: '请先启动 Docker' },
-              requestId: 'req-docker',
-            },
-          },
-        };
-      }
       return {
-        status: 404,
+        status: 500,
         body: {
-          error: { code: 'NOT_FOUND', message: `unexpected ${request.method} ${request.url}` },
+          error: {
+            code: 'UNEXPECTED',
+            message: `unexpected ${request.method} ${request.url}`,
+          },
         },
       };
     });
 
     renderApp('/services');
 
-    expect(await screen.findByRole('heading', { level: 1, name: '服务' })).toBeTruthy();
-    expect(await screen.findByText('环境就绪')).toBeTruthy();
-    expect(screen.getByText('v29.10.2')).toBeTruthy();
-    expect(screen.getByText('v5.8.1')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Gitea' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Runner' })).toBeTruthy();
-    expect(screen.getByText('Up 3 minutes (healthy)')).toBeTruthy();
-    expect(screen.getAllByRole('link', { name: /打开 Gitea/ }).length).toBeGreaterThan(0);
-    for (const link of screen.getAllByRole('link', { name: /打开 Gitea/ })) {
-      expect(link.getAttribute('href')).toBe('http://gitea.localhost:8080');
-    }
-    expect(screen.getByText('http://127.0.0.1:3001')).toBeTruthy();
+    // /services no longer has a route: it falls through to the SPA 404 page.
+    expect(await screen.findByRole('heading', { name: '页面走丢了' })).toBeTruthy();
+    expect(screen.getByText('404 · PAGE NOT FOUND')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /返回文档库/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /返回上一页/ })).toBeTruthy();
+    expect(screen.getByText('页面未找到', { selector: '.topbar-context-current' })).toBeTruthy();
 
+    // Desktop + mobile navigation only expose the three remaining sections.
+    const sidebarItems = Array.from(document.querySelectorAll('.sidebar-nav .nav-item')).map(
+      (item) => (item.textContent ?? '').trim(),
+    );
+    expect(sidebarItems).toEqual(['文档库', '代理路由', '索引']);
+    const mobileItems = Array.from(document.querySelectorAll('.mobile-nav-item')).map((item) =>
+      (item.textContent ?? '').trim(),
+    );
+    expect(mobileItems).toEqual(['文档库', '代理路由', '索引']);
+    expect(screen.queryByRole('link', { name: '服务' })).toBeNull();
+
+    // Only the always-on layout health check may hit the API; no removed-service endpoints.
     await waitFor(() => {
-      const logs = document.querySelector('.logs-view');
-      expect(logs?.textContent).toContain('Gitea ready');
+      expect(requests.some((request) => request.url === '/api/v1/health')).toBe(true);
     });
-    const giteaLogs = document.querySelector('.logs-view')?.textContent ?? '';
-    expect(giteaLogs).not.toContain('\u001b');
-    expect(giteaLogs).toContain('Listening on :3000');
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Runner' }));
-    await waitFor(() => {
-      expect(document.querySelector('.logs-view')?.textContent).toContain('Runner registered');
-    });
-    expect(
-      requests.some((request) => request.url === '/api/v1/docker/logs?service=runner&tail=60'),
-    ).toBe(true);
-
-    // Stop requires confirmation; cancelling closes the dialog without calling the API.
-    fireEvent.click(screen.getByRole('button', { name: '停止' }));
-    let dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: '停止服务' })).toBeTruthy();
-    expect(within(dialog).getByText(/数据卷会保留/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).toBeNull();
-    });
-    expect(requests.some((request) => request.url === '/api/v1/docker/down')).toBe(false);
-
-    // Up failure keeps the dialog open and renders message + hint + request id.
-    fireEvent.click(screen.getByRole('button', { name: '启动服务' }));
-    dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: '启动服务' })).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: '启动服务' }));
-    expect(await within(dialog).findByText('操作失败')).toBeTruthy();
-    expect(within(dialog).getByText('Docker daemon 未运行')).toBeTruthy();
-    expect(within(dialog).getByText('请先启动 Docker')).toBeTruthy();
-    expect(within(dialog).getByText(/DOCKER_UNAVAILABLE/)).toBeTruthy();
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(
-      requests.some((request) => request.method === 'POST' && request.url === '/api/v1/docker/up'),
-    ).toBe(true);
+    expect(requests.every((request) => request.url === '/api/v1/health')).toBe(true);
   });
 });
 

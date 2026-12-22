@@ -7,9 +7,6 @@ import {
   docDetailUrl,
   docStatsUrl,
   docsListUrl,
-  dockerActionUrl,
-  dockerLogsUrl,
-  dockerStatusUrl,
   healthUrl,
   proxyRouteUrl,
   proxyRoutesUrl,
@@ -98,15 +95,9 @@ describe('resource URL builders', () => {
     expect(searchParams.get('page')).toBe('1');
   });
 
-  it('builds proxy and docker URLs', () => {
+  it('builds proxy URLs', () => {
     expect(proxyRoutesUrl()).toBe('/api/v1/proxy/routes');
     expect(proxyRouteUrl('abc-123')).toBe('/api/v1/proxy/routes/abc-123');
     expect(proxyRouteUrl('id with/slash')).toBe('/api/v1/proxy/routes/id%20with%2Fslash');
-    expect(dockerStatusUrl()).toBe('/api/v1/docker/status');
-    expect(dockerLogsUrl('gitea', 60)).toBe('/api/v1/docker/logs?service=gitea&tail=60');
-    expect(dockerLogsUrl('runner')).toBe('/api/v1/docker/logs?service=runner&tail=100');
-    expect(dockerActionUrl('up')).toBe('/api/v1/docker/up');
-    expect(dockerActionUrl('down')).toBe('/api/v1/docker/down');
-    expect(dockerActionUrl('restart')).toBe('/api/v1/docker/restart');
   });
 });

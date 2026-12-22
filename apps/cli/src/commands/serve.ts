@@ -34,7 +34,7 @@ function printRunningInfo(
     ['日志', paths.serverLogFile],
     ['配置', configPath],
   ]);
-  ctx.ui.dim('  停止后台服务: `devdock serve --stop`；停止容器: `devdock down`。');
+  ctx.ui.dim('  停止后台服务: `devdock serve --stop`。');
   ctx.ui.dim(`  实时查看日志: tail -f ${paths.serverLogFile}`);
 }
 
@@ -64,7 +64,7 @@ export async function runServe(ctx: CliRuntime, options: ServeOptions = {}): Pro
     switch (result.status) {
       case 'stopped':
         ctx.ui.success(`已停止 devdock 后台服务（pid ${result.pid ?? '未知'}）。`);
-        ctx.ui.dim('  Docker 容器不受影响；如需停止容器请运行 `devdock down`。');
+        ctx.ui.dim('  文档数据、配置与已导入的仓库均保留；重新启动用 `devdock serve --daemon`。');
         return 0;
       case 'not-running':
         ctx.ui.info('没有正在运行的 devdock 后台服务。');
@@ -100,20 +100,16 @@ export async function runServe(ctx: CliRuntime, options: ServeOptions = {}): Pro
     } else {
       ctx.ui.success(`devdock 服务已在后台启动（pid ${result.pid ?? '未知'}）。`);
     }
-    const endpoints = deriveEndpoints(config);
     ctx.ui.keyValue([
       ['控制台 / Web', result.controlUrl],
       ['网关', result.gatewayUrl],
-      ['Gitea Web', endpoints.giteaUrl ?? '未部署（gitea.deploy=false）'],
       ['PID', result.pid !== null ? String(result.pid) : '—（非本 CLI 启动/无法确认）'],
       ['PID 文件', result.pidFile],
       ['日志', result.logFile],
       ['配置', configPath],
     ]);
     ctx.ui.blank();
-    ctx.ui.dim(
-      '  停止后台服务: `devdock serve --stop`（或 kill $(cat <PID 文件>)）；停止容器: `devdock down`。',
-    );
+    ctx.ui.dim('  停止后台服务: `devdock serve --stop`（或 kill $(cat <PID 文件>)）。');
     ctx.ui.dim(`  实时查看日志: tail -f ${result.logFile}`);
     return 0;
   }
@@ -126,7 +122,6 @@ export async function runServe(ctx: CliRuntime, options: ServeOptions = {}): Pro
   ctx.ui.keyValue([
     ['控制台 / Web', endpoints.controlUrl],
     ['网关', endpoints.gatewayUrl],
-    ['Gitea Web', endpoints.giteaUrl ?? '未部署（gitea.deploy=false）'],
     ['配置', configPath],
   ]);
   ctx.ui.dim(`  日志由 server 直接输出到当前终端；PID 文件 ${paths.pidFile}`);

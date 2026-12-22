@@ -1,4 +1,4 @@
-import { createDocIndexer, type IndexerStatus } from '@devdock/core/indexing';
+import type { IndexerStatus } from '@devdock/core/indexing';
 import type { DevdockDb } from '@devdock/core/db';
 import type { DevdockConfig, ReindexResponse } from '@devdock/shared';
 
@@ -8,7 +8,12 @@ export interface IndexerLogger {
   error(message: string, fields?: Record<string, unknown>): void;
 }
 
-/** Structural subset of core DocIndexer used by the CLI (fakeable in tests). */
+/**
+ * Structural subset of core DocIndexer used by the CLI (fakeable in tests).
+ * The real implementation is imported lazily from `@devdock/core/indexing`
+ * inside `openLocalIndexer`, so API-first `devdock index` never loads the
+ * Markdown pipeline / SQLite driver.
+ */
 export interface IndexerLike {
   reindex(): Promise<ReindexResponse>;
   startWatching(): Promise<void>;
@@ -21,13 +26,3 @@ export type IndexerFactory = (options: {
   db: DevdockDb;
   logger?: IndexerLogger;
 }) => IndexerLike;
-
-/** Only referenced by tests/fakes; real CLI fallbacks import indexing lazily. */
-export function createIndexerFor(
-  ctx: { deps: { indexerFactory?: IndexerFactory } },
-  options: { config: DevdockConfig; db: DevdockDb; logger?: IndexerLogger },
-): IndexerLike {
-  return ctx.deps.indexerFactory !== undefined
-    ? ctx.deps.indexerFactory(options)
-    : createDocIndexer(options);
-}

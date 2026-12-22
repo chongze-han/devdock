@@ -15,7 +15,7 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   // Command modules are imported dynamically in program.ts; splitting keeps
-  // each command (and its heavy deps: Docker, SQLite, Markdown) in its own
+  // each command (and its heavy deps: SQLite, Markdown, indexing) in its own
   // chunk so `--help`, `routes` (API-first), `serve`, etc. stay fast to start.
   splitting: true,
   shims: false,

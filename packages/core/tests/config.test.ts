@@ -27,6 +27,8 @@ import { ConfigError } from '../src/errors/index.js';
 
 const dirs: string[] = [];
 
+const TOP_LEVEL_KEYS = ['dataDir', 'docs', 'gateway', 'security', 'server', 'version'];
+
 function makeTempDir(prefix = 'devdock-config-'): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   dirs.push(dir);
@@ -66,25 +68,6 @@ function fullConfig(): DevdockConfig {
       },
       gateway: { upstreamTimeoutMs: 12345, maxBodyBytes: 2048 },
       security: { allowedUpstreamHosts: ['api.example.test', '*.internal.test', '10.0.0.0/8'] },
-      gitea: {
-        deploy: true,
-        image: 'gitea/gitea:1.26',
-        webPort: 3100,
-        sshPort: 2222,
-        bindHost: '127.0.0.1',
-        domain: 'localhost',
-        admin: { username: 'root', email: 'root@example.test', password: 'SuperSecret-Passw0rd!' },
-        exposure: { mode: 'subdomain', pathPrefix: '/gitea' },
-      },
-      runner: {
-        deploy: true,
-        image: 'gitea/act_runner:latest',
-        name: 'ci-runner',
-        labels: ['ubuntu-latest:docker://node:20', 'local:host'],
-        dockerJobs: false,
-        registrationToken: 'runner-registration-token-abcdef',
-        autoGenerateToken: false,
-      },
     },
     { baseDir: '/tmp/devdock-config-base' },
   );
@@ -98,6 +81,10 @@ function expectConfigError(fn: () => unknown): ConfigError {
     return error as ConfigError;
   }
   throw new Error('expected a ConfigError to be thrown');
+}
+
+function issuePaths(error: ConfigError): string[] {
+  return (error.details as { issues: Array<{ path: string }> }).issues.map((issue) => issue.path);
 }
 
 afterEach(() => {
@@ -140,7 +127,7 @@ describe('config path resolution', () => {
 });
 
 describe('createDefaultConfig', () => {
-  it('uses ~/.devdock and prefers <cwd>/docs/sample when it exists', () => {
+  it('uses ~/.devdock and prefers <cwd>/docs/sample when it exists, without deployment sections', () => {
     const root = makeTempDir();
     const cwd = join(root, 'project');
     mkdirSync(join(cwd, 'docs', 'sample'), { recursive: true });
@@ -151,14 +138,25 @@ describe('createDefaultConfig', () => {
     expect(config.docs.roots).toEqual([{ name: 'sample', path: join(cwd, 'docs', 'sample') }]);
     expect(config.docs.watch).toBe(true);
     expect(config.docs.ignore).toEqual(expect.arrayContaining(['.git', 'node_modules']));
-    expect(config.gitea.deploy).toBe(false);
-    expect(config.runner.deploy).toBe(false);
-    expect(config.gitea.exposure).toEqual({ mode: 'path', pathPrefix: '/gitea' });
-    expect(config.server.port).toBe(3001);
-    expect(config.server.gatewayPort).toBe(8080);
-    expect(config.gitea.webPort).toBe(3000);
-    expect(config.gitea.sshPort).toBe(2222);
+    expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
+    expect(config.server).toEqual({
+      host: '127.0.0.1',
+      port: 3001,
+      gatewayHost: '127.0.0.1',
+      gatewayPort: 8080,
+      corsOrigins: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+      logLevel: 'info',
+    });
+    expect(config.gateway).toEqual({
+      upstreamTimeoutMs: 30000,
+      maxBodyBytes: 10 * 1024 * 1024,
+    });
     expect(config.security.allowedUpstreamHosts).toEqual([]);
+    // v0.3.0 config has no deployment sections at all.
+    expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect('gitea' in config).toBe(false);
+    expect('runner' in config).toBe(false);
+    expect(JSON.stringify(config)).not.toMatch(/gitea|runner|docker|compose/i);
     expect(devdockConfigSchema.parse(config)).toEqual(config);
   });
 
@@ -169,6 +167,7 @@ describe('createDefaultConfig', () => {
     const config = createDefaultConfig({ cwd, homeDir: join(root, 'home') });
     expect(config.docs.roots).toEqual([{ name: 'docs', path: join(cwd, 'docs') }]);
     expect(existsSync(join(cwd, 'docs'))).toBe(false);
+    expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
   });
 });
 
@@ -194,10 +193,15 @@ describe('parseConfig', () => {
     expect(config.server.tls?.keyFile).toBe(join(baseDir, 'certs/key.pem'));
     expect(config.docs.watch).toBe(true);
     expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
-    expect(config.gateway.upstreamTimeoutMs).toBe(30000);
+    expect(config.gateway).toEqual({
+      upstreamTimeoutMs: 30000,
+      maxBodyBytes: 10 * 1024 * 1024,
+    });
     expect(config.server.logLevel).toBe('info');
-    expect(config.gitea.deploy).toBe(false);
-    expect(config.runner.dockerJobs).toBe(true);
+    expect(config.security.allowedUpstreamHosts).toEqual([]);
+    expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect('gitea' in config).toBe(false);
+    expect('runner' in config).toBe(false);
   });
 
   it('expands a leading ~ to the home directory and keeps absolute paths', () => {
@@ -220,16 +224,11 @@ describe('parseConfig', () => {
 
   it('rejects invalid input with a sanitized ConfigError that never echoes secret values', () => {
     const secret = 'THIS-IS-A-VERY-SECRET-TOKEN-12345';
-    const password = 'THIS-IS-A-VERY-SECRET-PASSWORD-12345';
     const error = expectConfigError(() =>
       parseConfig({
         dataDir: './data',
         docs: { roots: [{ name: 'notes', path: './docs' }] },
         server: { port: 0, gatewayPort: 70000, apiToken: secret },
-        gitea: {
-          deploy: true,
-          admin: { username: 'root', email: 'root@example.test', password },
-        },
       }),
     );
     expect(error.code).toBe('CONFIG_INVALID');
@@ -237,13 +236,10 @@ describe('parseConfig', () => {
     expect(error.expose).toBe(true);
     const serialized = `${error.message} ${JSON.stringify(error.details)}`;
     expect(serialized).not.toContain(secret);
-    expect(serialized).not.toContain(password);
-    const details = error.details as { issues: Array<{ path: string; message: string }> };
-    expect(details.issues.length).toBeGreaterThanOrEqual(2);
-    expect(details.issues.map((issue) => issue.path)).toEqual(
-      expect.arrayContaining(['server.port', 'server.gatewayPort']),
-    );
-    for (const issue of details.issues) {
+    const paths = issuePaths(error);
+    expect(paths).toEqual(expect.arrayContaining(['server.port', 'server.gatewayPort']));
+    const issues = (error.details as { issues: Array<{ path: string; message: string }> }).issues;
+    for (const issue of issues) {
       expect(typeof issue.message).toBe('string');
       expect(issue.message.length).toBeGreaterThan(0);
     }
@@ -253,7 +249,198 @@ describe('parseConfig', () => {
     expect(expectConfigError(() => parseConfig('not-an-object')).code).toBe('CONFIG_INVALID');
     const error = expectConfigError(() => parseConfig({ ...minimalRaw(), unknownKey: true }));
     expect(error.code).toBe('CONFIG_INVALID');
-    expect((error.details as { issues: Array<{ path: string }> }).issues[0]?.path).toBe('');
+    expect(issuePaths(error)).toContain('');
+  });
+
+  it('enforces the remaining limits: remote bind needs apiToken, distinct ports and unique roots', () => {
+    const remote = expectConfigError(() =>
+      parseConfig({ ...minimalRaw(), server: { host: '0.0.0.0' } }),
+    );
+    expect(issuePaths(remote)).toContain('server.apiToken');
+    const remoteWithToken = parseConfig({
+      ...minimalRaw(),
+      server: { host: '0.0.0.0', apiToken: 'remote-api-token-0123456789' },
+    });
+    expect(remoteWithToken.server.host).toBe('0.0.0.0');
+    // IPv6 loopback is local and does not need a token.
+    expect(parseConfig({ ...minimalRaw(), server: { host: '::1' } }).server.host).toBe('::1');
+
+    const samePort = expectConfigError(() =>
+      parseConfig({ ...minimalRaw(), server: { port: 4000, gatewayPort: 4000 } }),
+    );
+    expect(issuePaths(samePort)).toContain('server.gatewayPort');
+
+    const duplicateRoots = expectConfigError(() =>
+      parseConfig({
+        dataDir: './data',
+        docs: {
+          roots: [
+            { name: 'notes', path: './a' },
+            { name: 'NOTES', path: './b' },
+          ],
+        },
+      }),
+    );
+    expect(issuePaths(duplicateRoots)).toContain('docs.roots.1.name');
+  });
+});
+
+describe('v0.2.x legacy migration', () => {
+  it('strips legacy top-level gitea/runner keys from plain objects without mutating the caller', () => {
+    const raw: Record<string, unknown> = {
+      ...minimalRaw(),
+      gitea: {
+        deploy: true,
+        admin: {
+          username: 'root',
+          email: 'root@example.test',
+          password: 'Legacy-Admin-Password-123!',
+        },
+      },
+      runner: {
+        deploy: true,
+        dockerJobs: true,
+        registrationToken: 'legacy-runner-registration-token',
+      },
+    };
+    const snapshot = JSON.parse(JSON.stringify(raw)) as unknown;
+    const config = parseConfig(raw, { baseDir: '/tmp/legacy-base' });
+    const expected = parseConfig(minimalRaw(), { baseDir: '/tmp/legacy-base' });
+    expect(config).toEqual(expected);
+    expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect('gitea' in config).toBe(false);
+    expect('runner' in config).toBe(false);
+    // The caller's object (and its nested legacy sections) is untouched.
+    expect(raw).toEqual(snapshot);
+    expect(raw['gitea']).toMatchObject({ deploy: true });
+    expect(raw['runner']).toMatchObject({ deploy: true });
+    // New fields alongside the legacy keys are still validated and kept.
+    const withFields = parseConfig(
+      {
+        ...raw,
+        server: { port: 3101, gatewayPort: 8180 },
+        gateway: { upstreamTimeoutMs: 5000 },
+        security: { allowedUpstreamHosts: ['api.example.test'] },
+      },
+      { baseDir: '/tmp/legacy-base' },
+    );
+    expect(withFields.server.port).toBe(3101);
+    expect(withFields.gateway.upstreamTimeoutMs).toBe(5000);
+    expect(withFields.security.allowedUpstreamHosts).toEqual(['api.example.test']);
+    expect('gitea' in withFields).toBe(false);
+    expect('runner' in withFields).toBe(false);
+  });
+
+  it('ignores legacy keys regardless of their value shape', () => {
+    for (const legacy of [
+      { gitea: 'broken', runner: [1, 2, 3] },
+      { gitea: null, runner: null },
+      { gitea: false, runner: 0 },
+    ]) {
+      const config = parseConfig({ ...minimalRaw(), ...legacy }, { baseDir: '/tmp/legacy-shape' });
+      expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    }
+  });
+
+  it('loads a v0.2.x YAML file and saving drops the legacy sections naturally', () => {
+    const dir = makeTempDir();
+    const configPath = join(dir, 'conf', 'config.yaml');
+    mkdirSync(dirname(configPath), { recursive: true });
+    const legacyAdminPassword = 'Legacy-Admin-Password-123!';
+    const legacyRunnerToken = 'legacy-runner-registration-token';
+    writeFileSync(
+      configPath,
+      [
+        'version: 1',
+        'dataDir: ../data',
+        'docs:',
+        '  roots:',
+        '    - name: notes',
+        '      path: ./notes',
+        'server:',
+        '  port: 3101',
+        '  gatewayPort: 8180',
+        '  apiToken: legacy-api-token-0123456789',
+        'gitea:',
+        '  deploy: true',
+        '  image: gitea/gitea:1.26',
+        '  admin:',
+        '    username: root',
+        '    email: root@example.test',
+        `    password: "${legacyAdminPassword}"`,
+        'runner:',
+        '  deploy: true',
+        '  dockerJobs: true',
+        `  registrationToken: ${legacyRunnerToken}`,
+      ].join('\n'),
+      'utf8',
+    );
+
+    const loaded = loadConfig({ configPath });
+    expect(loaded.dataDir).toBe(join(dir, 'data'));
+    expect(loaded.docs.roots).toEqual([{ name: 'notes', path: join(dir, 'conf', 'notes') }]);
+    expect(loaded.server.apiToken).toBe('legacy-api-token-0123456789');
+    expect(loaded.server.port).toBe(3101);
+    expect(Object.keys(loaded).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect('gitea' in loaded).toBe(false);
+    expect('runner' in loaded).toBe(false);
+
+    // Saving the migrated config writes only the new structure.
+    saveConfig(loaded, configPath);
+    const savedText = readFileSync(configPath, 'utf8');
+    expect(savedText).not.toContain(legacyAdminPassword);
+    expect(savedText).not.toContain(legacyRunnerToken);
+    expect(savedText).not.toMatch(/^gitea:/m);
+    expect(savedText).not.toMatch(/^runner:/m);
+    const savedRaw = parseYaml(savedText) as Record<string, unknown>;
+    expect(Object.keys(savedRaw).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect(savedRaw).not.toHaveProperty('gitea');
+    expect(savedRaw).not.toHaveProperty('runner');
+    expect(statSync(configPath).mode & 0o777).toBe(0o600);
+    expect(loadConfig({ configPath })).toEqual(loaded);
+  });
+
+  it('saveConfig strips legacy keys passed on an in-memory config object', () => {
+    const dir = makeTempDir();
+    const configPath = join(dir, 'config.yaml');
+    const legacy = {
+      ...fullConfig(),
+      gitea: { deploy: true, admin: { password: 'Legacy-Admin-Password-123!' } },
+      runner: { deploy: true, dockerJobs: true },
+    } as unknown as DevdockConfig;
+    saveConfig(legacy, configPath);
+    const text = readFileSync(configPath, 'utf8');
+    expect(text).not.toMatch(/^gitea:/m);
+    expect(text).not.toMatch(/^runner:/m);
+    expect(text).not.toContain('Legacy-Admin-Password-123!');
+    expect(Object.keys(parseYaml(text) as Record<string, unknown>).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect(loadConfig({ configPath })).toEqual(fullConfig());
+  });
+
+  it('still strictly rejects other unknown keys and the shared schema has no legacy sections', () => {
+    const error = expectConfigError(() =>
+      parseConfig({ ...minimalRaw(), gitea: {}, runner: {}, unknownKey: true }),
+    );
+    expect(error.code).toBe('CONFIG_INVALID');
+    const details = error.details as { issues: Array<{ path: string; message: string }> };
+    expect(details.issues.some((issue) => issue.message.includes('unknownKey'))).toBe(true);
+    // Nested unknown keys are not removed by the top-level migration.
+    const nested = expectConfigError(() =>
+      parseConfig({
+        ...minimalRaw(),
+        docs: {
+          roots: [{ name: 'notes', path: './docs' }],
+          gitea: { deploy: true },
+        },
+      }),
+    );
+    expect(nested.code).toBe('CONFIG_INVALID');
+    // Only gitea/runner are ignored by parseConfig; the shared schema itself is strict.
+    expect(() => devdockConfigSchema.parse({ ...minimalRaw(), gitea: {}, runner: {} })).toThrow();
+    // Stripping legacy keys does not fabricate missing required sections.
+    expect(expectConfigError(() => parseConfig({ gitea: {}, runner: {} })).code).toBe(
+      'CONFIG_INVALID',
+    );
   });
 });
 
@@ -263,21 +450,25 @@ describe('serializeConfig / YAML round-trip', () => {
     const text = serializeConfig(config);
     expect(typeof text).toBe('string');
     expect(text.length).toBeGreaterThan(100);
+    expect(text).not.toMatch(/^gitea:/m);
+    expect(text).not.toMatch(/^runner:/m);
     const raw = parseYaml(text) as unknown;
     const back = parseConfig(raw, { baseDir: '/tmp/somewhere-else' });
     expect(back).toEqual(config);
-    // Spot-check that optional/secret fields survived and remain typed correctly.
+    expect(Object.keys(back).sort()).toEqual(TOP_LEVEL_KEYS);
+    // Spot-check that optional fields survived and remain typed correctly.
     expect(back.server.apiToken).toBe('config-api-token-0123456789');
     expect(back.server.tls?.keyFile).toBe('/tmp/devdock-config-base/certs/key.pem');
-    expect(back.gitea.admin?.password).toBe('SuperSecret-Passw0rd!');
-    expect(back.runner.registrationToken).toBe('runner-registration-token-abcdef');
+    expect(back.server.tls?.certFile).toBe('/tmp/devdock-config-base/certs/cert.pem');
     expect(back.docs.roots).toHaveLength(2);
+    expect(back.docs.watch).toBe(false);
+    expect(back.docs.maxFileBytes).toBe(4096);
+    expect(back.gateway).toEqual({ upstreamTimeoutMs: 12345, maxBodyBytes: 2048 });
     expect(back.security.allowedUpstreamHosts).toEqual([
       'api.example.test',
       '*.internal.test',
       '10.0.0.0/8',
     ]);
-    expect(back.runner.labels).toEqual(['ubuntu-latest:docker://node:20', 'local:host']);
   });
 
   it('round-trips a minimal config without inventing optional fields', () => {
@@ -286,10 +477,11 @@ describe('serializeConfig / YAML round-trip', () => {
       baseDir: '/tmp/elsewhere',
     });
     expect(back).toEqual(config);
+    expect(Object.keys(back).sort()).toEqual(TOP_LEVEL_KEYS);
     expect(back.server.apiToken).toBeUndefined();
     expect(back.server.tls).toBeUndefined();
-    expect(back.gitea.admin).toBeUndefined();
-    expect(back.runner.registrationToken).toBeUndefined();
+    expect('gitea' in back).toBe(false);
+    expect('runner' in back).toBe(false);
   });
 });
 
@@ -331,7 +523,9 @@ describe('loadConfig', () => {
     expect(config.docs.watch).toBe(false);
     expect(config.server.port).toBe(3101);
     expect(config.security.allowedUpstreamHosts).toEqual(['api.example.test']);
-    expect(config.gitea.deploy).toBe(false);
+    expect(Object.keys(config).sort()).toEqual(TOP_LEVEL_KEYS);
+    expect('gitea' in config).toBe(false);
+    expect('runner' in config).toBe(false);
   });
 
   it('honors DEVDOCK_CONFIG when configPath is omitted and lets explicit win', () => {
@@ -393,7 +587,6 @@ describe('loadConfig', () => {
     const dir = makeTempDir();
     const configPath = join(dir, 'invalid.yaml');
     const secret = 'ULTRA-SECRET-VALIDATION-TOKEN-987654';
-    const password = 'ULTRA-SECRET-VALIDATION-PASSWORD-987654';
     writeFileSync(
       configPath,
       [
@@ -405,12 +598,6 @@ describe('loadConfig', () => {
         'server:',
         '  port: 0',
         `  apiToken: ${secret}`,
-        'gitea:',
-        '  deploy: true',
-        '  admin:',
-        '    username: root',
-        '    email: root@example.test',
-        `    password: ${password}`,
       ].join('\n'),
       'utf8',
     );
@@ -418,10 +605,8 @@ describe('loadConfig', () => {
     expect(error.code).toBe('CONFIG_INVALID');
     expect(error.message).toContain(configPath);
     expect(error.message).not.toContain(secret);
-    expect(error.message).not.toContain(password);
     const serialized = JSON.stringify(error.details);
     expect(serialized).not.toContain(secret);
-    expect(serialized).not.toContain(password);
     expect(error.details).toMatchObject({ configPath });
     expect((error.details as { issues: unknown[] }).issues.length).toBeGreaterThan(0);
   });

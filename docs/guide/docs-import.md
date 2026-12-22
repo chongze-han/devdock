@@ -1,6 +1,6 @@
 # 从 GitHub / Gitea 导入 docs（`docs add / sync / list`）
 
-> 适用于 devdock 0.2.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
+> 适用于 devdock 0.3.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
 
 devdock 除了索引本地目录，还可以用 `devdock docs` 命令族直接把 **GitHub 或 Gitea 仓库里的 `./docs` 文件夹**导入为文档根：只检出该子目录、自动写入配置并索引，之后可以按来源元数据同步上游更新。文档仍然是本机文件，搜索索引仍然只保存在本机 SQLite 中。
 
@@ -8,8 +8,8 @@ devdock 除了索引本地目录，还可以用 `devdock docs` 命令族直接�
 # 1) 导入 GitHub 仓库默认分支的 ./docs（默认 ref=默认分支，subdir=docs）
 pnpm devdock docs add https://github.com/owner/repo
 
-# 2) 从 Gitea 浏览器链接导入（可带 devdock 网关的 /gitea 部署前缀）
-pnpm devdock docs add http://localhost:8080/gitea/owner/repo/src/branch/main/docs
+# 2) 从 Gitea 浏览器链接导入（Gitea 由你自行部署/托管；下面为示例地址）
+pnpm devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs
 
 # 3) 查看已配置的根与来源
 pnpm devdock docs list
@@ -80,8 +80,8 @@ pnpm devdock docs sync
 | `http(s)://<host>[/<prefix>]/<owner>/<repo>/src/branch/<ref>[/<subdir>]` | `<ref>`  | `<subdir>` | 同上（保留路径前缀）                             |
 | `http(s)://<host>[/<prefix>]/<owner>/<repo>/src/tag/<ref>[/<subdir>]`    | `<ref>`  | `<subdir>` | 同上（保留路径前缀）                             |
 
-- **部署前缀识别规则**：`/src/branch/` 或 `/src/tag/` 之前的**最后两段**是 owner/repo，再前面的路径段都是部署前缀；普通仓库链接则把最后两段当作 owner/repo。因此 `http://localhost:8080/gitea/<owner>/<repo>` 的前缀是 `gitea`，解析出的 clone URL 为 `http://localhost:8080/gitea/<owner>/<repo>.git`（保留 `/gitea`）。
-- 本地 devdock Gitea 的 `/gitea` 路径代理即为此形式；使用它时网关需要正在运行（`devdock serve` + 路由 `gitea`）。也可以直连 Gitea 端口（默认 `http://localhost:3000/<owner>/<repo>`，无前缀）。
+- **部署前缀识别规则**：`/src/branch/` 或 `/src/tag/` 之前的**最后两段**是 owner/repo，再前面的路径段都是部署前缀；普通仓库链接则把最后两段当作 owner/repo。因此 `https://gitea.example.com/gitea/<owner>/<repo>` 的前缀是 `gitea`，解析出的 clone URL 为 `https://gitea.example.com/gitea/<owner>/<repo>.git`（保留 `/gitea`）。
+- devdock v0.3.0 **不再部署或自动代理 Gitea**；Gitea 可以直连（如 `https://gitea.example.com/<owner>/<repo>`）或经你自己的反向代理/网关（例如已用 `routes add` 挂到 `http://localhost:8080/gitea`）访问。只要该 URL 下 `git clone` 可用即可；示例中的主机/端口/前缀请替换为你自己的实例。
 - `/src/branch/`、`/src/tag/` 后缺少 ref 的链接会被拒绝；`/src/raw/...`、`/src/commit/...` 等不支持的页面会被当作普通仓库/前缀路径解析，若无法得到目录则报错，请改用树目录链接。
 - 非 `github.com` 的主机一律按 Gitea 形式解析（自建 Gitea 与 GitHub Enterprise 风格域名均按此规则）。
 
@@ -127,11 +127,11 @@ pnpm devdock docs add https://github.com/owner/handbook/tree/main/docs/guide --n
 # 覆盖链接中的 ref / 子目录
 pnpm devdock docs add https://github.com/owner/handbook/tree/main/docs --ref v1.2 --path docs/guide --name handbook-v12
 
-# Gitea 浏览器链接（经 devdock 网关 /gitea 前缀；部署前缀会保留在 clone URL 中）
-pnpm devdock docs add http://localhost:8080/gitea/owner/handbook/src/branch/main/docs
+# Gitea 浏览器链接（示例地址；由你自行部署/托管，部署前缀会保留在 clone URL 中）
+pnpm devdock docs add https://gitea.example.com/owner/handbook/src/branch/main/docs
 
 # Gitea tag / 嵌套子目录
-pnpm devdock docs add http://localhost:8080/gitea/owner/handbook/src/tag/v1.0/docs/notes
+pnpm devdock docs add https://gitea.example.com/owner/handbook/src/tag/v1.0/docs/notes
 
 # 自定义配置与自动化/脚本（stdout 仅 JSON；提示走 stderr）
 pnpm devdock --config /path/to/config.yaml docs add https://github.com/owner/handbook --json
@@ -373,7 +373,7 @@ git ls-remote https://github.com/owner/private-repo.git
 pnpm devdock docs add https://github.com/owner/private-repo
 ```
 
-Gitea 同理（host 为 Gitea 的访问地址；经网关 `/gitea` 前缀导入时，git 看到的 host 是网关地址）。也可以使用 `credential.helper manager`/`osxkeychain`/`libsecret` 等。不要把 token 放在 URL、`~/.netrc` 之外的可读位置或仓库内的脚本里。
+Gitea 同理（host 为 Gitea 的访问地址；如果经你自己的反向代理/网关访问，git 看到的 host 是该网关地址）。也可以使用 `credential.helper manager`/`osxkeychain`/`libsecret` 等。不要把 token 放在 URL、`~/.netrc` 之外的可读位置或仓库内的脚本里。
 
 ### 6.2 SSH 远端（`insteadOf` 改写）
 
@@ -383,8 +383,8 @@ devdock 构造的 clone URL 始终是 http(s)。如果更习惯 SSH，可在 git
 # GitHub
 git config --global url."git@github.com:".insteadOf "https://github.com/"
 
-# Gitea：把网关的 /gitea 前缀地址改写为直连 SSH（示例端口按实际 gitea.sshPort 调整；devdock 默认 2222，冲突时可能变更）
-git config --global url."ssh://git@gitea.example.com:2222/".insteadOf "http://localhost:8080/gitea/"
+# Gitea：把 https 地址改写为直连 SSH（示例端口按你的 Gitea SSH 端口调整）
+git config --global url."ssh://git@gitea.example.com:2222/".insteadOf "https://gitea.example.com/"
 ```
 
 > 端到端解析仍使用 http(s) 链接（`docs add` 的 URL 校验不变）；只是 git 实际传输被改写为 SSH。Gitea 的 SSH 端口与地址要按你的部署填写；`GIT_TERMINAL_PROMPT=0` 不会阻止 ssh-agent/密钥认证，但需要非交互可用的密钥（例如已加入 agent、无口令或使用 ssh-agent 缓存）。
@@ -419,8 +419,8 @@ git config --global url."ssh://git@gitea.example.com:2222/".insteadOf "http://lo
 | `未找到系统 git 命令，无法导入或同步仓库`                                      | WSL 中未安装 git 或 PATH 不含 git；`sudo pacman -S git` / `sudo apt-get install git` 后 `git --version` 验证。                                                                                    |
 | `仓库中不存在目录 docs，无法作为文档根导入`                                    | 仓库没有 `docs`，或链接指向的树路径不对；检查链接里的子目录，或用 `--path documentation` 指定实际目录；`docs add` 已清理残留且未改配置。                                                          |
 | `仓库中的 X 不是普通目录（可能是文件或符号链接）`                              | 链接指向了文件而非目录；改用目录链接（去掉最后一段文件名）。                                                                                                                                      |
-| `git 克隆仓库失败：… Authentication failed / terminal prompts disabled`        | 私有仓库未配置凭据；按 §6 配置 credential helper 或 SSH `insteadOf`。确认 owner/repo 与 Gitea 前缀正确（`http://localhost:8080/gitea/owner/repo` 需要网关与 `gitea` 路由运行）。                  |
-| `git 克隆仓库失败：… Could not resolve host / Connection refused`              | WSL 网络/代理/Gitea 网关未启动或地址端口错误；在 WSL 中 `git ls-remote <cloneUrl>` 验证；检查 `docs list` 显示的 cloneUrl 是否带对了部署前缀。                                                    |
+| `git 克隆仓库失败：… Authentication failed / terminal prompts disabled`        | 私有仓库未配置凭据；按 §6 配置 credential helper 或 SSH `insteadOf`。确认 owner/repo 与 Gitea 部署前缀正确（示例 `https://gitea.example.com/owner/repo` 或你自己的反向代理地址需可访问）。        |
+| `git 克隆仓库失败：… Could not resolve host / Connection refused`              | WSL 网络/代理/Gitea 服务或你自己的反向代理不可用，或地址端口错误；在 WSL 中 `git ls-remote <cloneUrl>` 验证；检查 `docs list` 显示的 cloneUrl 是否带对了部署前缀。                                |
 | `git 克隆仓库失败：… Remote branch X not found` / `… couldn't find remote ref` | 链接的 ref 或 `--ref` 不存在；检查分支/tag 名拼写；不指定 ref 用默认分支。                                                                                                                        |
 | `目标目录已存在，拒绝覆盖：…`                                                  | `<dataDir>/repos/<name>` 已存在（旧导入残留/手工目录）；换 `--name`，或确认并手动清理后重试（自动命名会避开已有目录，显式 `--name` 会直接报错）。                                                 |
 | `根名称已存在：…` / `--name 无效`                                              | 与现有根（不区分大小写）重复或格式非法；换 `--name`，或先移除旧根。退出码 2。                                                                                                                     |
@@ -447,8 +447,7 @@ git -C ~/.devdock/repos/<rootName> log -1 --oneline
 
 - [文档库、索引与搜索](./search.md)：文档根、扫描规则、frontmatter、增量索引与搜索
 - [配置参考](./configuration.md)：`docs.*` 字段、配置文件位置与权限
-- [反向代理与路由](./proxy.md)：Gitea 的 `/gitea` 路径代理与网关地址
-- [Docker 部署：Gitea 与 Runner](./docker.md)：本地 Gitea 的端口、SSH 与迁移
+- [反向代理与路由](./proxy.md)：通用路由（可把你自建/托管的 Gitea 挂到网关）与网关地址
 - [故障排查](./troubleshooting.md)：索引/登录/端口/清理的通用排查
 - [安全边界](./security.md)：凭据、配置权限与网络边界
 - [README](../../README.md)：命令参考、数据目录、验证结果

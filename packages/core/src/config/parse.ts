@@ -16,6 +16,33 @@ interface ConfigIssue {
   message: string;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * v0.2.x configurations contained `gitea` and `runner` deployment sections.
+ * Both features were removed in v0.3.0; for a smooth upgrade, strip only these
+ * two known top-level keys from a shallow copy before strict validation.
+ * Callers' objects are never mutated and any other unknown key still fails.
+ */
+function stripLegacyDeploymentKeys(raw: unknown): unknown {
+  if (!isPlainRecord(raw)) {
+    return raw;
+  }
+  if (!('gitea' in raw) && !('runner' in raw)) {
+    return raw;
+  }
+  const copy: Record<string, unknown> = { ...raw };
+  delete copy.gitea;
+  delete copy.runner;
+  return copy;
+}
+
 function zodIssuesToSafeDetails(error: ZodError): ConfigIssue[] {
   return error.issues.map((issue) => ({
     path: issue.path
@@ -28,13 +55,16 @@ function zodIssuesToSafeDetails(error: ZodError): ConfigIssue[] {
 /**
  * Validate raw configuration input with the shared schema and resolve all
  * relative filesystem paths against `baseDir` (defaults to the cwd).
+ * Legacy top-level `gitea`/`runner` sections from v0.2.x are ignored (the
+ * returned config no longer has them, so saving drops them from disk); all
+ * other unknown keys remain validation errors.
  * Invalid input raises a sanitized `ConfigError` (never echoing values, so
  * passwords/tokens cannot leak through validation messages).
  */
 export function parseConfig(raw: unknown, options: ParseConfigOptions = {}): DevdockConfig {
   let parsed: DevdockConfig;
   try {
-    parsed = devdockConfigSchema.parse(raw);
+    parsed = devdockConfigSchema.parse(stripLegacyDeploymentKeys(raw));
   } catch (error) {
     if (error instanceof ZodError) {
       const issues = zodIssuesToSafeDetails(error);

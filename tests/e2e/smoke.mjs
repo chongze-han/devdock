@@ -7,9 +7,8 @@
  *   E2E_GATEWAY_URL=http://127.0.0.1:8080 \
  *   node tests/e2e/smoke.mjs
  *
- * Requires a deployed Gitea proxy at E2E_GITEA_PATH (default /gitea). The
- * script creates and removes its own temporary local echo/WS routes and never
- * touches pre-existing routes or containers.
+ * The script starts its own local echo/SSE/WebSocket upstream, creates and
+ * removes temporary proxy routes, and never touches pre-existing routes.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -18,9 +17,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 const controlUrl = (process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3001').replace(/\/$/, '');
 const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
-const giteaPath = process.env.E2E_GITEA_PATH ?? '/gitea';
 const apiToken = process.env.E2E_API_TOKEN ?? '';
-const checkGitea = process.env.E2E_CHECK_GITEA !== '0';
 
 const createdRoutes = [];
 let passed = 0;
@@ -216,6 +213,23 @@ try {
     assert.equal(spa.status, 200);
     assert.match(await spa.text(), /<div id="root">/);
     assert.match(response.headers.get('x-content-type-options') ?? '', /nosniff/);
+  });
+
+  await step('theme boot script is served before the app bundle', async () => {
+    const boot = await fetch(`${controlUrl}/theme-boot.js`);
+    assert.equal(boot.status, 200);
+    assert.match(boot.headers.get('content-type') ?? '', /javascript/);
+    const source = await boot.text();
+    assert.match(source, /devdock\.theme/);
+    assert.match(source, /data-theme/);
+    const html = await (await fetch(`${controlUrl}/`)).text();
+    const bootIndex = html.indexOf('theme-boot.js');
+    const moduleIndex = html.indexOf('type="module"');
+    assert.ok(bootIndex >= 0, 'index.html references theme-boot.js');
+    assert.ok(
+      moduleIndex < 0 || bootIndex < moduleIndex,
+      'theme boot runs before the module bundle',
+    );
   });
 
   let docs = [];
@@ -481,32 +495,6 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await deleteRoute(wsRoute.id);
     createdRoutes.splice(createdRoutes.indexOf(wsRoute.id), 1);
-  });
-
-  await step('Docker status / logs / Gitea through the gateway', async () => {
-    const status = await api('/docker/status');
-    assert.equal(status.response.status, 200);
-    assert.equal(status.json.environment.dockerInstalled, true);
-    assert.equal(status.json.environment.daemonRunning, true);
-    const deploymentExpected = process.env.E2E_NO_DOCKER !== '1';
-    if (deploymentExpected) {
-      assert.equal(status.json.gitea.state, 'running', JSON.stringify(status.json.gitea));
-      assert.equal(status.json.gitea.health, 'healthy');
-      const logs = await api('/docker/logs?service=gitea&tail=20');
-      assert.equal(logs.response.status, 200);
-      assert.ok(logs.json.logs.length > 0);
-      if (checkGitea) {
-        const gitea = await fetch(`${gatewayUrl}${giteaPath}/api/healthz`);
-        assert.equal(gitea.status, 200, `Gitea gateway health at ${giteaPath}/api/healthz`);
-        const giteaJson = await gitea.json();
-        assert.equal(giteaJson.status, 'pass');
-        const page = await fetch(`${gatewayUrl}${giteaPath}/`);
-        assert.equal(page.status, 200);
-        const html = await page.text();
-        assert.match(html, /Gitea/i);
-        summary.push(`gitea=${status.json.gitea.state}/${status.json.gitea.health}`);
-      }
-    }
   });
 
   process.stdout.write(`\nAll ${passed} smoke checks passed.\n${summary.join(' | ')}\n`);

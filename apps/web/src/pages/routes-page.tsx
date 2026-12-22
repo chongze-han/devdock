@@ -397,8 +397,8 @@ export function RoutesPage() {
               <Icon name="info" size={15} />
               <div>
                 <strong>Host 路由提示：</strong>按主机名匹配并忽略端口。例如 host 填{' '}
-                <code>gitea.localhost</code> 后，访问{' '}
-                <code>http://gitea.localhost:{data.gateway.port}</code> 即可命中；未填 host
+                <code>dashboard.localhost</code> 后，访问{' '}
+                <code>http://dashboard.localhost:{data.gateway.port}</code> 即可命中；未填 host
                 的路由匹配任意主机，多条命中时精确 Host 优先，其次最长前缀。
               </div>
             </div>
@@ -409,7 +409,7 @@ export function RoutesPage() {
               <EmptyState
                 icon="route"
                 title="还没有代理路由"
-                description="创建第一条路由，把 Gitea、本地 API 或其他容器服务通过网关暴露出来。"
+                description="创建第一条路由，把本地 Web 应用、API 或其他本机服务通过网关暴露出来。"
                 action={
                   <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
                     <Icon name="plus" size={15} /> 新建路由

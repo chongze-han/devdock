@@ -52,12 +52,6 @@ export interface RouteRemoveResult {
   name: string;
 }
 
-export interface EnsureRouteResult {
-  source: RouteSource;
-  action: 'created' | 'updated' | 'unchanged';
-  route: ProxyRoute | ProxyRouteView;
-}
-
 export interface RouteServiceDeps {
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -285,94 +279,4 @@ export async function removeRoute(
     }
   }
   return removeLocally();
-}
-
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableStringify(item)).join(',')}]`;
-  }
-  if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-
-/** Compare the editable shape of an existing route with a desired create input. */
-export function sameRouteShape(existing: ProxyRoute, desired: ProxyRouteCreate): boolean {
-  return (
-    existing.name === desired.name &&
-    (existing.host ?? null) === (desired.host ?? null) &&
-    existing.prefix === desired.prefix &&
-    stableStringify(existing.upstreams) === stableStringify(desired.upstreams) &&
-    existing.stripPrefix === desired.stripPrefix &&
-    stableStringify(existing.headers) === stableStringify(desired.headers) &&
-    stableStringify(existing.healthCheck) === stableStringify(desired.healthCheck) &&
-    existing.enabled === desired.enabled
-  );
-}
-
-/**
- * Idempotently ensure the automatic Gitea route exists and matches `desired`.
- * API first (hot update while the server is running), DB fallback otherwise.
- */
-export async function ensureGiteaRoute(
-  config: DevdockConfig,
-  desired: ProxyRouteCreate,
-  deps: RouteServiceDeps = {},
-): Promise<EnsureRouteResult> {
-  const ensureLocally = (): Promise<EnsureRouteResult> =>
-    withLocalRepository(config, (repository) => {
-      const existing = repository.getByName(desired.name);
-      try {
-        if (existing !== undefined) {
-          if (sameRouteShape(existing, desired)) {
-            return { source: 'local' as const, action: 'unchanged' as const, route: existing };
-          }
-          const route = repository.update(existing.id, desired);
-          return { source: 'local' as const, action: 'updated' as const, route };
-        }
-        const route = repository.create(desired);
-        return { source: 'local' as const, action: 'created' as const, route };
-      } catch (error) {
-        throw mapLocalRepositoryError(error, desired.name);
-      }
-    });
-  if (!(await controlReachable(config, deps))) {
-    return ensureLocally();
-  }
-  const client = clientFor(config, deps);
-  try {
-    const list = await client.request('GET', '/proxy/routes', {
-      schema: proxyRoutesResponseSchema,
-    });
-    const existing = list.items.find((item) => item.name === desired.name);
-    if (existing !== undefined) {
-      if (sameRouteShape(existing, desired)) {
-        return { source: 'api', action: 'unchanged', route: existing };
-      }
-      const route = await client.request(
-        'PUT',
-        `/proxy/routes/${encodeURIComponent(existing.id)}`,
-        {
-          body: desired,
-          schema: proxyRouteViewSchema,
-        },
-      );
-      return { source: 'api', action: 'updated', route };
-    }
-    const route = await client.request('POST', '/proxy/routes', {
-      body: desired,
-      schema: proxyRouteViewSchema,
-    });
-    return { source: 'api', action: 'created', route };
-  } catch (error) {
-    if (!unreachable(error)) {
-      throw toCliError(error);
-    }
-  }
-  return ensureLocally();
 }

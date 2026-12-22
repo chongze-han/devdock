@@ -32,7 +32,6 @@ export const envSchema = z.preprocess(
     DEVDOCK_API_TOKEN: z.string().trim().min(16).max(256).optional(),
     DEVDOCK_WEB_DIST_DIR: z.string().trim().min(1).max(4096).optional(),
     DEVDOCK_LOG_FILE: z.string().trim().min(1).max(4096).optional(),
-    DEVDOCK_COMPOSE_PROJECT: z.string().trim().min(1).max(63).optional(),
     NODE_ENV: z.string().trim().min(1).max(32).optional(),
   }),
 );

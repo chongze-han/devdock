@@ -120,14 +120,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         title: `${APP_NAME} 控制 API`,
         version: APP_VERSION,
         description:
-          'devdock 本地开发坞控制面：文档库 / 搜索 / 代理路由 / Docker 服务。所有业务端点位于 /api/v1，错误统一为 { error: { code, message, details?, requestId } }。',
+          'devdock 本地开发坞控制面：文档库 / 全文搜索 / 代理路由。所有业务端点位于 /api/v1，错误统一为 { error: { code, message, details?, requestId } }。',
       },
       tags: [
         { name: 'system', description: '健康检查' },
         { name: 'docs', description: 'Markdown 文档库与资源' },
         { name: 'search', description: '中文全文搜索（FTS5 trigram + LIKE 回退）' },
         { name: 'proxy', description: '动态反向代理路由管理（热生效）' },
-        { name: 'docker', description: 'Gitea / runner 容器编排' },
       ],
       components: {
         securitySchemes: {
@@ -161,7 +160,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     searchService: deps.searchService,
     proxyRepository: deps.proxyRepository,
     registry: deps.registry,
-    dockerService: deps.dockerService,
     startedAt,
   });
 

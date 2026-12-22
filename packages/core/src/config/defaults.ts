@@ -18,8 +18,8 @@ function isDirectory(path: string): boolean {
 
 /**
  * Build a fully-defaulted config for a fresh installation: data lives in
- * `~/.devdock`, Docker deployments are disabled, and the docs root prefers
- * `<cwd>/docs/sample` when present (falling back to `<cwd>/docs`).
+ * `~/.devdock` and the docs root prefers `<cwd>/docs/sample` when present
+ * (falling back to `<cwd>/docs`).
  */
 export function createDefaultConfig(options: CreateDefaultConfigOptions = {}): DevdockConfig {
   const cwd = resolve(options.cwd ?? process.cwd());

@@ -1,22 +1,24 @@
 /* eslint-disable @typescript-eslint/require-await -- injected fakes intentionally use synchronous bodies */
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DockerError } from '@devdock/core/errors';
+import cliPackage from '../package.json';
+import { openDatabase } from '@devdock/core/db';
 import { runCli } from '../src/lib/run-cli.js';
-import { CliError } from '../src/lib/errors.js';
 import { createMemoryIO } from '../src/ui/io.js';
 import type { CliDeps } from '../src/lib/context.js';
+import { locateRepoRoot } from '../src/lib/runtime.js';
 import {
   cleanupDir,
-  createFakeDocker,
+  fakeGit,
   fetchFromHandler,
   healthBody,
   jsonResponse,
-  makeDockerEnvironment,
-  makeDockerStatus,
+  makeDocStats,
+  makeRouteView,
   makeTempDir,
   makeTestConfig,
+  missingGit,
   unreachableFetch,
   writeTestConfig,
 } from './helpers.js';
@@ -46,59 +48,132 @@ function depsFor(dir: string, extra: Partial<CliDeps> = {}): CliDeps {
   };
 }
 
-describe('help and argument parsing', () => {
-  it('prints global help and exits 0', async () => {
+function routesResponse(items = [makeRouteView()]): Record<string, unknown> {
+  return {
+    items,
+    gateway: { host: '127.0.0.1', port: 8080, baseUrl: 'http://127.0.0.1:8080' },
+  };
+}
+
+interface ApiHandlers {
+  stats?: () => Response;
+  routes?: () => Response;
+}
+
+/** Fake control API: health + docs stats + proxy routes. Records API tokens seen. */
+function apiFetch(handlers: ApiHandlers = {}, seenTokens: string[] = []): typeof fetch {
+  return fetchFromHandler((url, init) => {
+    const headers = new Headers(init?.headers);
+    if (url.endsWith('/api/v1/health')) {
+      return jsonResponse(healthBody());
+    }
+    if (url.endsWith('/api/v1/docs/stats')) {
+      seenTokens.push(headers.get('x-api-token') ?? '');
+      return handlers.stats !== undefined ? handlers.stats() : jsonResponse(makeDocStats());
+    }
+    if (url.endsWith('/api/v1/proxy/routes')) {
+      seenTokens.push(headers.get('x-api-token') ?? '');
+      return handlers.routes !== undefined ? handlers.routes() : jsonResponse(routesResponse());
+    }
+    return jsonResponse({ error: { code: 'NOT_FOUND', message: 'unexpected' } }, 404);
+  });
+}
+
+describe('help, version and removed commands', () => {
+  it('prints global help with the v0.3.0 command set (no up/down/restart/logs) and no Docker', async () => {
     const dir = newDir();
-    const io = createMemoryIO({ color: false });
+    const io = createMemoryIO({ color: false, columns: 200 });
     const code = await runCli(argv('--help'), depsFor(dir, { io }));
     expect(code).toBe(0);
     expect(io.errText).toBe('');
-    for (const word of [
+    for (const command of [
       'init',
       'serve',
-      'up',
-      'down',
-      'restart',
       'status',
-      'logs',
       'routes',
+      'docs',
       'index',
       'open',
       'doctor',
-      '--config',
-      '--version',
     ]) {
-      expect(io.outText).toContain(word);
+      expect(io.outText).toMatch(new RegExp(`^\\s{2}${command}\\b`, 'm'));
+    }
+    for (const removed of ['up', 'down', 'restart', 'logs']) {
+      expect(io.outText).not.toMatch(new RegExp(`^\\s{2}${removed}\\b`, 'm'));
+    }
+    expect(io.outText).toContain('--config');
+    expect(io.outText).not.toContain('Docker');
+    expect(io.outText).toContain('GitHub / Gitea 文档导入');
+  });
+
+  it('removed Docker commands are rejected as unknown commands', async () => {
+    const dir = newDir();
+    for (const removed of ['up', 'down', 'restart', 'logs']) {
+      const io = createMemoryIO({ color: false });
+      const code = await runCli(argv(removed), depsFor(dir, { io }));
+      expect(code, removed).not.toBe(0);
+      expect(io.errText, removed).toMatch(/unknown command/i);
+    }
+    const withArgs = createMemoryIO({ color: false });
+    expect(await runCli(argv('down', '--volumes'), depsFor(dir, { io: withArgs }))).not.toBe(0);
+    expect(withArgs.errText).toMatch(/unknown command/i);
+  });
+
+  it('--version / -V print the package version', async () => {
+    const dir = newDir();
+    for (const flag of ['--version', '-V']) {
+      const io = createMemoryIO({ color: false });
+      const code = await runCli(argv(flag), depsFor(dir, { io }));
+      expect(code).toBe(0);
+      expect(io.outText.trim()).toBe(cliPackage.version);
     }
   });
 
-  it('shows --help for init, routes, routes add and serve', async () => {
+  it('--help works for each command and reflects the no-Docker behaviour', async () => {
     const dir = newDir();
-    for (const args of [
-      ['init', '--help'],
-      ['routes', '--help'],
-      ['routes', 'add', '--help'],
-      ['serve', '--help'],
-      ['index', '--help'],
-    ]) {
-      const io = createMemoryIO({ color: false });
+    const help = async (args: string[]): Promise<{ code: number; text: string }> => {
+      const io = createMemoryIO({ color: false, columns: 200 });
       const code = await runCli(argv(...args), depsFor(dir, { io }));
-      expect(code, args.join(' ')).toBe(0);
-      expect(io.outText.length, args.join(' ')).toBeGreaterThan(20);
-    }
-    const initHelp = createMemoryIO({ color: false });
-    await runCli(argv('init', '--help'), depsFor(dir, { io: initHelp }));
-    expect(initHelp.outText).toContain('--yes');
-    expect(initHelp.outText).toContain('非 TTY');
+      return { code, text: io.outText + io.errText };
+    };
 
-    const routesHelp = createMemoryIO({ color: false });
-    await runCli(argv('routes', '--help'), depsFor(dir, { io: routesHelp }));
-    for (const word of ['list', 'add', 'remove']) {
-      expect(routesHelp.outText).toContain(word);
+    const initHelp = await help(['init', '--help']);
+    expect(initHelp.code).toBe(0);
+    for (const word of [
+      '--yes',
+      '不会阻止初始化',
+      '不需要 Docker',
+      'DEVDOCK_DATA_DIR',
+      'DEVDOCK_SERVE_TIMEOUT_MS',
+      'v0.2',
+      'gitea/runner',
+    ]) {
+      expect(initHelp.text).toContain(word);
+    }
+    expect(initHelp.text).not.toContain('Docker 环境不可用');
+
+    const serveHelp = await help(['serve', '--help']);
+    expect(serveHelp.code).toBe(0);
+    for (const word of ['--daemon', '--stop', '120 秒', 'DEVDOCK_SERVER_MODE', 'server.log']) {
+      expect(serveHelp.text).toContain(word);
+    }
+    expect(serveHelp.text).not.toContain('Docker 容器');
+
+    const statusHelp = await help(['status', '--help']);
+    expect(statusHelp.code).toBe(0);
+    for (const word of ['/api/v1/docs/stats', '/api/v1/proxy/routes', '--json', '离']) {
+      expect(statusHelp.text).toContain(word);
     }
 
-    const addHelp = createMemoryIO({ color: false });
-    await runCli(argv('routes', 'add', '--help'), depsFor(dir, { io: addHelp }));
+    const routesHelp = await help(['routes', '--help']);
+    expect(routesHelp.code).toBe(0);
+    for (const word of ['list', 'add', 'remove', 'app.localhost']) {
+      expect(routesHelp.text).toContain(word);
+    }
+    expect(routesHelp.text).not.toContain('自动 Gitea 路由');
+
+    const addHelp = await help(['routes', 'add', '--help']);
+    expect(addHelp.code).toBe(0);
     for (const word of [
       '--name',
       '--prefix',
@@ -111,27 +186,45 @@ describe('help and argument parsing', () => {
       '--header',
       '--json',
     ]) {
-      expect(addHelp.outText).toContain(word);
+      expect(addHelp.text).toContain(word);
+    }
+    expect(addHelp.text).not.toContain('gitea.localhost');
+
+    const docsHelp = await help(['docs', '--help']);
+    expect(docsHelp.code).toBe(0);
+    for (const word of ['add', 'sync', 'list']) {
+      expect(docsHelp.text).toContain(word);
     }
 
-    const serveHelp = createMemoryIO({ color: false });
-    await runCli(argv('serve', '--help'), depsFor(dir, { io: serveHelp }));
-    for (const word of ['--daemon', '--stop', 'DEVDOCK_SERVER_MODE', 'server.log']) {
-      expect(serveHelp.outText).toContain(word);
+    const openHelp = await help(['open', '--help']);
+    expect(openHelp.code).toBe(0);
+    expect(openHelp.text).toContain('仅支持 web');
+    expect(openHelp.text).not.toContain('devdock open gitea');
+    expect(openHelp.text).not.toContain('open gitea');
+
+    const doctorHelp = await help(['doctor', '--help']);
+    expect(doctorHelp.code).toBe(0);
+    for (const word of [
+      'Node',
+      'SQLite',
+      'git',
+      'Web 静态资源',
+      '服务端入口',
+      '控制 API',
+      '--json',
+    ]) {
+      expect(doctorHelp.text).toContain(word);
+    }
+    expect(doctorHelp.text).not.toContain('Docker');
+
+    const indexHelp = await help(['index', '--help']);
+    expect(indexHelp.code).toBe(0);
+    for (const word of ['--watch', '--json', 'POST /api/v1/docs/reindex']) {
+      expect(indexHelp.text).toContain(word);
     }
   });
 
-  it('prints the version with --version and -V', async () => {
-    const dir = newDir();
-    for (const flag of ['--version', '-V']) {
-      const io = createMemoryIO({ color: false });
-      const code = await runCli(argv(flag), depsFor(dir, { io }));
-      expect(code).toBe(0);
-      expect(io.outText.trim()).toBe('0.2.0');
-    }
-  });
-
-  it('returns non-zero for unknown commands/options and missing args', async () => {
+  it('returns non-zero for unknown commands/options and missing args; bare routes prints help to stderr', async () => {
     const dir = newDir();
     const unknownCommand = createMemoryIO({ color: false });
     expect(await runCli(argv('bogus'), depsFor(dir, { io: unknownCommand }))).not.toBe(0);
@@ -146,8 +239,15 @@ describe('help and argument parsing', () => {
     expect(routesCode).toBe(1);
     expect(routesRoot.errText.length).toBeGreaterThan(20);
 
+    const docsRoot = createMemoryIO({ color: false });
+    const docsCode = await runCli(argv('docs'), depsFor(dir, { io: docsRoot }));
+    expect(docsCode).toBe(1);
+    expect(docsRoot.errText).toContain('add');
+
     const missingTarget = createMemoryIO({ color: false });
     expect(await runCli(argv('routes', 'remove'), depsFor(dir, { io: missingTarget }))).not.toBe(0);
+    const missingUrl = createMemoryIO({ color: false });
+    expect(await runCli(argv('docs', 'add'), depsFor(dir, { io: missingUrl }))).not.toBe(0);
   });
 
   it('rejects non-TTY init without --yes with a clear Chinese error (exit 2) and writes nothing', async () => {
@@ -162,23 +262,25 @@ describe('help and argument parsing', () => {
     expect(existsSync(join(dir, 'nested'))).toBe(false);
   });
 
-  it('validates logs/restart/open arguments with exit code 2', async () => {
+  it('validates open target and logs/restart are gone (usage errors exit 2)', async () => {
     const dir = newDir();
     const config = makeTestConfig({ dir });
     const configPath = writeTestConfig(dir, config);
-    const cases: Array<{ args: string[]; pattern: RegExp }> = [
-      { args: ['logs', 'bogus', '--config', configPath], pattern: /无效的服务/ },
-      { args: ['logs', 'gitea', '--tail', '0', '--config', configPath], pattern: /--tail/ },
-      { args: ['logs', 'gitea', '--tail', '3000', '--config', configPath], pattern: /--tail/ },
-      { args: ['logs', 'gitea', '--tail', 'abc', '--config', configPath], pattern: /--tail/ },
-      { args: ['restart', 'bogus', '--config', configPath], pattern: /无效的服务/ },
-      { args: ['open', 'bogus', '--config', configPath], pattern: /无效的打开目标/ },
-    ];
-    for (const testCase of cases) {
+    for (const target of ['gitea', 'bogus']) {
       const io = createMemoryIO({ color: false });
-      const code = await runCli(argv(...testCase.args), depsFor(dir, { io }));
-      expect(code, testCase.args.join(' ')).toBe(2);
-      expect(io.errText, testCase.args.join(' ')).toMatch(testCase.pattern);
+      const code = await runCli(argv('open', target, '--config', configPath), depsFor(dir, { io }));
+      expect(code, target).toBe(2);
+      expect(io.errText).toContain('无效的打开目标');
+      expect(io.errText).toContain('仅支持 web');
+    }
+    for (const removed of [
+      ['logs', 'gitea'],
+      ['restart', 'gitea'],
+    ]) {
+      const io = createMemoryIO({ color: false });
+      const code = await runCli(argv(...removed, '--config', configPath), depsFor(dir, { io }));
+      expect(code, removed.join(' ')).not.toBe(0);
+      expect(io.errText).toMatch(/unknown command/i);
     }
   });
 
@@ -195,89 +297,62 @@ describe('help and argument parsing', () => {
     expect(io.errText).not.toContain('at Object.');
   });
 
-  it('reads DEVDOCK_CONFIG and shows debug stacks only when DEVDOCK_DEBUG=1', async () => {
+  it('reads DEVDOCK_CONFIG; debug stacks appear only with DEVDOCK_DEBUG=1', async () => {
     const dir = newDir();
-    const config = makeTestConfig({ dir });
+    const config = makeTestConfig({ dir, server: { port: 45061, gatewayPort: 45062 } });
     const configPath = writeTestConfig(dir, config);
     const okIo = createMemoryIO({ color: false });
-    const okCode = await runCli(argv('routes', 'list'), {
+    const okCode = await runCli(argv('routes', 'list', '--json'), {
       ...depsFor(dir, { io: okIo, fetch: unreachableFetch }),
       env: { HOME: join(dir, 'home'), DEVDOCK_CONFIG: configPath },
     });
     expect(okCode).toBe(0);
+    expect(JSON.parse(okIo.outText)).toMatchObject({ source: 'local', items: [] });
 
-    const io = createMemoryIO({ color: false });
-    const code = await runCli(argv('status', '--config', configPath), {
-      ...depsFor(dir, { io }),
+    const explode = async (): Promise<void> => {
+      throw new Error('opener exploded');
+    };
+    const plainIO = createMemoryIO({ color: false });
+    const plainCode = await runCli(argv('open', '--config', configPath), {
+      ...depsFor(dir, { io: plainIO }),
+      open: explode,
+    });
+    expect(plainCode).toBe(1);
+    expect(plainIO.errText).toContain('opener exploded');
+    expect(plainIO.errText).not.toMatch(/\n\s+at /);
+
+    const debugIO = createMemoryIO({ color: false });
+    const debugCode = await runCli(argv('open', '--config', configPath), {
+      ...depsFor(dir, { io: debugIO }),
       env: { HOME: join(dir, 'home'), DEVDOCK_DEBUG: '1' },
-      dockerFactory: () => {
-        throw new Error('factory exploded');
-      },
+      open: explode,
     });
-    expect(code).toBe(1);
-    expect(io.errText).toContain('factory exploded');
-    expect(io.errText).toContain('at ');
-
-    const ioNoDebug = createMemoryIO({ color: false });
-    const codeNoDebug = await runCli(argv('status', '--config', configPath), {
-      ...depsFor(dir, { io: ioNoDebug }),
-      dockerFactory: () => {
-        throw new Error('factory exploded');
-      },
-    });
-    expect(codeNoDebug).toBe(1);
-    expect(ioNoDebug.errText).toContain('factory exploded');
-    expect(ioNoDebug.errText).not.toContain('at ');
+    expect(debugCode).toBe(1);
+    expect(debugIO.errText).toContain('opener exploded');
+    expect(debugIO.errText).toMatch(/\n\s+at /);
   });
 });
 
-describe('open command', () => {
-  it('DEVDOCK_NO_OPEN=1 prints only the URL for web (default) and gitea', async () => {
+describe('open command (web only)', () => {
+  it('DEVDOCK_NO_OPEN=1 prints only the console URL for `open` and `open web`', async () => {
     const dir = newDir();
-    const config = makeTestConfig({ dir, gitea: { exposureMode: 'path' } });
+    const config = makeTestConfig({ dir, server: { port: 45063, gatewayPort: 45064 } });
     const configPath = writeTestConfig(dir, config);
-    const webIO = createMemoryIO({ color: false });
-    const webCode = await runCli(argv('open', '--config', configPath), {
-      ...depsFor(dir, { io: webIO }),
-      env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
-    });
-    expect(webCode).toBe(0);
-    expect(webIO.outText).toBe('http://127.0.0.1:3001/\n');
-    expect(webIO.errText).toBe('');
-
-    const giteaIO = createMemoryIO({ color: false });
-    const giteaCode = await runCli(argv('open', 'gitea', '--config', configPath), {
-      ...depsFor(dir, { io: giteaIO }),
-      env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
-    });
-    expect(giteaCode).toBe(0);
-    expect(giteaIO.outText).toBe('http://localhost:8080/gitea/\n');
-
-    const subDir = newDir();
-    const subConfig = makeTestConfig({ dir: subDir, gitea: { exposureMode: 'subdomain' } });
-    const subIO = createMemoryIO({ color: false });
-    await runCli(argv('open', 'gitea', '--config', writeTestConfig(subDir, subConfig)), {
-      ...depsFor(subDir, { io: subIO }),
-      env: { HOME: join(subDir, 'home'), DEVDOCK_NO_OPEN: '1' },
-    });
-    expect(subIO.outText).toBe('http://gitea.localhost:8080/\n');
-
-    const directDir = newDir();
-    const directConfig = makeTestConfig({
-      dir: directDir,
-      gitea: { exposureMode: 'direct', webPort: 13000 },
-    });
-    const directIO = createMemoryIO({ color: false });
-    await runCli(argv('open', 'gitea', '--config', writeTestConfig(directDir, directConfig)), {
-      ...depsFor(directDir, { io: directIO }),
-      env: { HOME: join(directDir, 'home'), DEVDOCK_NO_OPEN: '1' },
-    });
-    expect(directIO.outText).toBe('http://localhost:13000/\n');
+    for (const args of [['open'], ['open', 'web']]) {
+      const io = createMemoryIO({ color: false });
+      const code = await runCli(argv(...args, '--config', configPath), {
+        ...depsFor(dir, { io }),
+        env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
+      });
+      expect(code, args.join(' ')).toBe(0);
+      expect(io.outText).toBe('http://127.0.0.1:45063/\n');
+      expect(io.errText).toBe('');
+    }
   });
 
-  it('calls the injected opener; failed opens give a manual hint and exit 1', async () => {
+  it('calls the injected opener with the console URL; failures give a manual hint and exit 1', async () => {
     const dir = newDir();
-    const config = makeTestConfig({ dir });
+    const config = makeTestConfig({ dir, server: { port: 45065, gatewayPort: 45066 } });
     const configPath = writeTestConfig(dir, config);
     const opened: Array<{ url: string; platform: string }> = [];
     const io = createMemoryIO({ color: false });
@@ -289,7 +364,7 @@ describe('open command', () => {
       },
     });
     expect(code).toBe(0);
-    expect(opened).toEqual([{ url: 'http://127.0.0.1:3001/', platform: 'linux' }]);
+    expect(opened).toEqual([{ url: 'http://127.0.0.1:45065/', platform: 'linux' }]);
     expect(io.outText).toContain('正在打开控制台');
 
     const failIo = createMemoryIO({ color: false });
@@ -297,339 +372,233 @@ describe('open command', () => {
       ...depsFor(dir, { io: failIo }),
       platform: 'linux',
       open: async () => {
-        throw new CliError('未找到系统打开命令 xdg-open', {
-          hint: '手动打开: http://127.0.0.1:3001/',
+        throw new (await import('../src/lib/errors.js')).CliError('未找到系统打开命令 xdg-open', {
+          hint: '手动打开: http://127.0.0.1:45065/',
         });
       },
     });
     expect(failCode).toBe(1);
     expect(failIo.errText).toContain('xdg-open');
-    expect(failIo.errText).toContain('http://127.0.0.1:3001/');
-  });
-
-  it('open gitea fails with a hint when Gitea is not deployed', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir, gitea: { deploy: false } });
-    const configPath = writeTestConfig(dir, config);
-    const io = createMemoryIO({ color: false });
-    const code = await runCli(argv('open', 'gitea', '--config', configPath), {
-      ...depsFor(dir, { io }),
-      env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
-    });
-    expect(code).toBe(1);
-    expect(io.errText).toContain('未部署 Gitea');
-    expect(io.errText).toContain('devdock init');
+    expect(failIo.errText).toContain('http://127.0.0.1:45065/');
   });
 });
 
-describe('docker-backed commands with an injected DockerLike', () => {
-  it('up calls DockerService.up and prints notes/endpoints', async () => {
+describe('status command (no Docker)', () => {
+  it('API offline: prints a clear Chinese message, JSON is structured, exit 1', async () => {
     const dir = newDir();
-    const config = makeTestConfig({ dir });
+    const config = makeTestConfig({ dir, server: { port: 45071, gatewayPort: 45072 } });
     const configPath = writeTestConfig(dir, config);
-    const { docker, calls } = createFakeDocker({
-      status: makeDockerStatus(config),
-      up: async () => ({
-        status: makeDockerStatus(config),
-        notes: ['Gitea 已就绪', 'runner 已注册'],
-      }),
+
+    const jsonIO = createMemoryIO({ color: false });
+    const jsonCode = await runCli(argv('status', '--json', '--config', configPath), {
+      ...depsFor(dir, { io: jsonIO, fetch: unreachableFetch }),
     });
-    const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(
-      argv('up', '--config', configPath),
-      depsFor(dir, { io, dockerFactory: () => docker }),
-    );
-    expect(code).toBe(0);
-    expect(calls).toEqual(['up']);
-    expect(io.outText).toContain('Gitea 已就绪');
-    expect(io.outText).toContain('runner 已注册');
-    expect(io.outText).toContain('Docker 服务已启动');
-    expect(io.outText).toContain('http://localhost:8080/gitea/');
+    expect(jsonCode).toBe(1);
+    const payload = JSON.parse(jsonIO.outText) as {
+      configPath: string;
+      dataDir: string;
+      dbPath: string;
+      control: { online: boolean; url: string };
+      gateway: { url: string };
+      docs: unknown;
+      routes: unknown;
+      errors: string[];
+    };
+    expect(payload.configPath).toBe(configPath);
+    expect(payload.dataDir).toBe(config.dataDir);
+    expect(payload.dbPath).toBe(join(config.dataDir, 'devdock.db'));
+    expect(payload.control).toEqual({ online: false, url: 'http://127.0.0.1:45071/' });
+    expect(payload.gateway.url).toBe('http://127.0.0.1:45072/');
+    expect(payload.docs).toBeNull();
+    expect(payload.routes).toBeNull();
+    expect(payload.errors.join('\n')).toContain('控制服务未运行');
+    expect(jsonIO.errText).toBe('');
 
-    const failIo = createMemoryIO({ color: false });
-    const failing = createFakeDocker({
-      up: async () => {
-        throw new DockerError('Gitea 镜像拉取失败', {
-          hint: '检查网络或镜像 tag',
-          code: 'DOCKER_PULL_FAILED',
-        });
-      },
+    const textIO = createMemoryIO({ color: false, columns: 160 });
+    const textCode = await runCli(argv('status', '--config', configPath), {
+      ...depsFor(dir, { io: textIO, fetch: unreachableFetch }),
     });
-    const failCode = await runCli(
-      argv('up', '--config', configPath),
-      depsFor(dir, { io: failIo, dockerFactory: () => failing.docker }),
-    );
-    expect(failCode).toBe(1);
-    expect(failIo.errText).toContain('启动 Docker 服务失败');
-    expect(failIo.errText).toContain('Gitea 镜像拉取失败');
-    expect(failIo.errText).toContain('检查网络或镜像 tag');
+    expect(textCode).toBe(1);
+    expect(textIO.outText).toContain('devdock 状态');
+    expect(textIO.outText).toContain('未运行');
+    expect(textIO.outText).toContain('控制 API');
+    expect(textIO.outText).toContain('文档数据库');
+    expect(textIO.errText).toContain('控制服务未运行');
+    expect(textIO.outText + textIO.errText).not.toContain('Docker');
   });
 
-  it('up is a no-op for docs-only configs', async () => {
+  it('API online: reports docs stats + route count/health; --json structure; sends apiToken', async () => {
     const dir = newDir();
-    const config = makeTestConfig({ dir, gitea: { deploy: false } });
+    const token = 'token-0123456789abcdef';
+    const config = makeTestConfig({
+      dir,
+      server: { port: 45073, gatewayPort: 45074 },
+      apiToken: token,
+    });
     const configPath = writeTestConfig(dir, config);
-    const { docker, calls } = createFakeDocker();
-    const io = createMemoryIO({ color: false });
-    const code = await runCli(
-      argv('up', '--config', configPath),
-      depsFor(dir, { io, dockerFactory: () => docker }),
-    );
-    expect(code).toBe(0);
-    expect(calls).toEqual([]);
-    expect(io.outText).toContain('未启用 Docker 服务');
-  });
+    const seenTokens: string[] = [];
+    const fetchImpl = apiFetch({}, seenTokens);
 
-  it('down keeps volumes by default and warns loudly with --volumes', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir });
-    const configPath = writeTestConfig(dir, config);
-    const first = createFakeDocker();
-    const io1 = createMemoryIO({ color: false });
-    expect(
-      await runCli(
-        argv('down', '--config', configPath),
-        depsFor(dir, { io: io1, dockerFactory: () => first.docker }),
-      ),
-    ).toBe(0);
-    expect(first.calls).toEqual(['down:false']);
-    expect(io1.outText).toContain('数据卷已保留');
-    expect(io1.errText).not.toContain('--volumes');
+    const jsonIO = createMemoryIO({ color: false });
+    const jsonCode = await runCli(argv('status', '--json', '--config', configPath), {
+      ...depsFor(dir, { io: jsonIO, fetch: fetchImpl }),
+    });
+    expect(jsonCode, jsonIO.errText).toBe(0);
+    const payload = JSON.parse(jsonIO.outText) as {
+      control: { online: boolean; url: string };
+      gateway: { url: string };
+      docs: {
+        totalDocs: number;
+        totalTags: number;
+        watching: boolean;
+        lastIndexedAt: number;
+        errors: unknown[];
+        fts: { tokenizer: string };
+      };
+      routes: {
+        count: number;
+        items: Array<{ name: string; health: { upstreams: Array<{ status: string }> } }>;
+      };
+      errors: string[];
+    };
+    expect(payload.control).toEqual({ online: true, url: 'http://127.0.0.1:45073/' });
+    expect(payload.gateway.url).toBe('http://127.0.0.1:45074/');
+    expect(payload.docs.totalDocs).toBe(3);
+    expect(payload.docs.totalTags).toBe(2);
+    expect(payload.docs.watching).toBe(true);
+    expect(payload.docs.fts.tokenizer).toBe('trigram');
+    expect(payload.routes.count).toBe(1);
+    expect(payload.routes.items[0]?.name).toBe('docs');
+    expect(payload.routes.items[0]?.health.upstreams[0]?.status).toBe('healthy');
+    expect(payload.errors).toEqual([]);
+    expect(jsonIO.errText).toBe('');
+    expect(seenTokens).toEqual([token, token]);
 
-    const second = createFakeDocker();
-    const io2 = createMemoryIO({ color: false });
-    expect(
-      await runCli(
-        argv('down', '--volumes', '--config', configPath),
-        depsFor(dir, { io: io2, dockerFactory: () => second.docker }),
-      ),
-    ).toBe(0);
-    expect(second.calls).toEqual(['down:true']);
-    expect(io2.errText).toContain('--volumes');
-    expect(io2.errText).toContain('不可恢复');
-    expect(io2.outText).toContain('数据卷');
-    expect(io2.outText).toContain('已删除');
-  });
-
-  it('restart defaults to all and accepts gitea/runner', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir });
-    const configPath = writeTestConfig(dir, config);
-    for (const [arg, expected] of [
-      [undefined, 'restart:all'],
-      ['gitea', 'restart:gitea'],
-      ['runner', 'restart:runner'],
-      ['ALL', 'restart:all'],
-    ] as const) {
-      const fake = createFakeDocker({ status: makeDockerStatus(config) });
-      const io = createMemoryIO({ color: false });
-      const args =
-        arg === undefined
-          ? ['restart', '--config', configPath]
-          : ['restart', arg, '--config', configPath];
-      const code = await runCli(
-        argv(...args),
-        depsFor(dir, { io, dockerFactory: () => fake.docker }),
-      );
-      expect(code, String(arg)).toBe(0);
-      expect(fake.calls, String(arg)).toContain(expected);
-      expect(io.outText).toContain('已重启');
+    const textIO = createMemoryIO({ color: false, columns: 160 });
+    const textCode = await runCli(argv('status', '--config', configPath), {
+      ...depsFor(dir, { io: textIO, fetch: fetchImpl }),
+    });
+    expect(textCode, textIO.errText).toBe(0);
+    for (const word of [
+      '文档索引',
+      '文档数',
+      '3',
+      '标签数',
+      '监听中',
+      '代理路由',
+      '路由数量',
+      '1',
+      'docs',
+      '正常',
+      '服务在线',
+    ]) {
+      expect(textIO.outText).toContain(word);
     }
-  });
+    expect(textIO.errText).toBe('');
+    expect(textIO.outText).not.toContain('Docker');
 
-  it('logs defaults to gitea/100, honours service and --tail, and prints raw logs to stdout', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir });
-    const configPath = writeTestConfig(dir, config);
-    const fake = createFakeDocker({
-      logs: async (service, tail) => `line-1 ${service} ${String(tail)}\nline-2\n`,
-    });
-    const io = createMemoryIO({ color: false });
-    expect(
-      await runCli(
-        argv('logs', '--config', configPath),
-        depsFor(dir, { io, dockerFactory: () => fake.docker }),
-      ),
-    ).toBe(0);
-    expect(fake.calls).toEqual(['logs:gitea:100']);
-    expect(io.outText).toBe('line-1 gitea 100\nline-2\n');
-
-    const io2 = createMemoryIO({ color: false });
-    expect(
-      await runCli(
-        argv('logs', 'runner', '--tail', '25', '--config', configPath),
-        depsFor(dir, { io: io2, dockerFactory: () => fake.docker }),
-      ),
-    ).toBe(0);
-    expect(fake.calls).toContain('logs:runner:25');
-
-    const emptyIO = createMemoryIO({ color: false });
-    const empty = createFakeDocker({ logs: async () => '   \n' });
-    expect(
-      await runCli(
-        argv('logs', '--config', configPath),
-        depsFor(dir, { io: emptyIO, dockerFactory: () => empty.docker }),
-      ),
-    ).toBe(0);
-    expect(emptyIO.outText).toContain('暂无日志');
-
-    const failIO = createMemoryIO({ color: false });
-    const failing = createFakeDocker({
-      logs: async () => {
-        throw new DockerError('容器不存在', { hint: '先运行 devdock up' });
-      },
-    });
-    expect(
-      await runCli(
-        argv('logs', '--config', configPath),
-        depsFor(dir, { io: failIO, dockerFactory: () => failing.docker }),
-      ),
-    ).toBe(1);
-    expect(failIO.errText).toContain('容器不存在');
-    expect(failIO.errText).toContain('先运行 devdock up');
-  });
-
-  it('logs for a service that is not deployed fails with a hint', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir, runner: { deploy: false } });
-    const configPath = writeTestConfig(dir, config);
-    const fake = createFakeDocker();
-    const io = createMemoryIO({ color: false });
-    const code = await runCli(
-      argv('logs', 'runner', '--config', configPath),
-      depsFor(dir, { io, dockerFactory: () => fake.docker }),
-    );
-    expect(code).toBe(1);
-    expect(io.errText).toContain('未部署 runner');
-    expect(fake.calls).toEqual([]);
-  });
-
-  it('status shows a clear table and exits 1 when Docker is unavailable (no stack)', async () => {
-    const dir = newDir();
-    const config = makeTestConfig({ dir });
-    const configPath = writeTestConfig(dir, config);
-    const unavailable = createFakeDocker({
-      status: makeDockerStatus(config, {
-        environment: makeDockerEnvironment({
-          daemonRunning: false,
-          composeAvailable: false,
-          dockerVersion: null,
-          composeVersion: null,
-          message: 'Docker daemon 未运行',
-        }),
-        gitea: { ...makeDockerStatus(config).gitea, state: 'missing', health: 'unknown' },
-        runner: { ...makeDockerStatus(config).runner, state: 'missing', health: 'unknown' },
+    // empty route list still succeeds and shows the add hint
+    const emptyTextIO = createMemoryIO({ color: false, columns: 160 });
+    const emptyCode = await runCli(argv('status', '--config', configPath), {
+      ...depsFor(dir, {
+        io: emptyTextIO,
+        fetch: apiFetch({ routes: () => jsonResponse(routesResponse([])) }),
       }),
     });
-    const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(
-      argv('status', '--config', configPath),
-      depsFor(dir, { io, dockerFactory: () => unavailable.docker }),
-    );
-    expect(code).toBe(1);
-    expect(io.outText).toContain('Docker daemon');
-    expect(io.outText).toContain('未运行');
-    expect(io.outText).toContain('gitea');
-    expect(io.outText).toContain('控制 API');
-    expect(io.errText).toContain('Docker daemon 未运行');
-    expect(io.errText).toContain('启动 Docker');
-    expect(io.errText).not.toContain('at ');
+    expect(emptyCode).toBe(0);
+    expect(emptyTextIO.outText).toContain('暂无代理路由');
   });
 
-  it('status exits 0 when Docker is ready and reports API online; --json is machine-readable', async () => {
+  it('API online but stats/routes query fails: reports errors and exits 1 (auth failure case)', async () => {
     const dir = newDir();
     const config = makeTestConfig({
       dir,
-      server: { port: 45021 },
-      apiToken: 'token-0123456789abcdef',
+      server: { port: 45075, gatewayPort: 45076 },
+      apiToken: 'wrong-token-0123456789',
     });
     const configPath = writeTestConfig(dir, config);
-    const ready = createFakeDocker({ status: makeDockerStatus(config) });
-    const healthFetch = fetchFromHandler((url) => {
-      if (url.endsWith('/api/v1/health')) {
-        return jsonResponse(healthBody());
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'no' } }, 404);
-    });
-    const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(
-      argv('status', '--config', configPath),
-      depsFor(dir, { io, dockerFactory: () => ready.docker, fetch: healthFetch }),
-    );
-    expect(code).toBe(0);
-    expect(io.outText).toContain('在线');
-    expect(io.outText).toContain('容器');
-    expect(io.outText).toContain('http://localhost:8080/gitea/');
+    const unauthorized = (): Response =>
+      jsonResponse({ error: { code: 'UNAUTHORIZED', message: '未授权访问' } }, 401);
+    const fetchImpl = apiFetch({ stats: unauthorized, routes: unauthorized });
 
     const jsonIO = createMemoryIO({ color: false });
-    const jsonCode = await runCli(
-      argv('status', '--json', '--config', configPath),
-      depsFor(dir, { io: jsonIO, dockerFactory: () => ready.docker, fetch: healthFetch }),
-    );
-    expect(jsonCode).toBe(0);
+    const jsonCode = await runCli(argv('status', '--json', '--config', configPath), {
+      ...depsFor(dir, { io: jsonIO, fetch: fetchImpl }),
+    });
+    expect(jsonCode).toBe(1);
     const payload = JSON.parse(jsonIO.outText) as {
-      docker: { environment: { daemonRunning: boolean }; gitea: { state: string } };
-      control: { online: boolean; url: string };
-      configPath: string;
+      control: { online: boolean };
+      docs: unknown;
+      routes: unknown;
+      errors: string[];
     };
-    expect(payload.docker.environment.daemonRunning).toBe(true);
-    expect(payload.docker.gitea.state).toBe('running');
     expect(payload.control.online).toBe(true);
-    expect(payload.control.url).toContain('45021');
-    expect(payload.configPath).toBe(configPath);
-    expect(jsonIO.errText).toBe('');
+    expect(payload.docs).toBeNull();
+    expect(payload.routes).toBeNull();
+    expect(payload.errors).toHaveLength(2);
+    expect(payload.errors.join('\n')).toContain('文档统计查询失败');
+    expect(payload.errors.join('\n')).toContain('路由列表查询失败');
+    expect(payload.errors.join('\n')).toContain('未授权访问');
 
-    const offlineIO = createMemoryIO({ color: false });
-    const offlineCode = await runCli(
-      argv('status', '--json', '--config', configPath),
-      depsFor(dir, { io: offlineIO, dockerFactory: () => ready.docker }),
-    );
-    expect(offlineCode).toBe(0);
-    expect((JSON.parse(offlineIO.outText) as { control: { online: boolean } }).control.online).toBe(
-      false,
-    );
+    const textIO = createMemoryIO({ color: false, columns: 160 });
+    const textCode = await runCli(argv('status', '--config', configPath), {
+      ...depsFor(dir, { io: textIO, fetch: fetchImpl }),
+    });
+    expect(textCode).toBe(1);
+    expect(textIO.errText).toContain('无法获取文档索引统计');
+    expect(textIO.errText).toContain('无法获取代理路由列表');
+    expect(textIO.outText).toContain('文档索引');
+    expect(textIO.outText).toContain('代理路由');
+    expect(textIO.errText).toContain('部分状态查询失败');
   });
 });
 
-describe('doctor command', () => {
-  it('reports failures as JSON and exits 1 when config is missing', async () => {
+describe('doctor command (no Docker)', () => {
+  it('missing config: JSON report has failures, mentions git, and never mentions Docker', async () => {
     const dir = newDir();
     const io = createMemoryIO({ color: false });
-    const code = await runCli(
-      argv('doctor', '--json', '--config', join(dir, 'missing.yaml')),
-      depsFor(dir, { io }),
-    );
+    const code = await runCli(argv('doctor', '--json', '--config', join(dir, 'missing.yaml')), {
+      ...depsFor(dir, { io }),
+      git: fakeGit(),
+    });
     expect(code).toBe(1);
     const report = JSON.parse(io.outText) as {
       ok: boolean;
-      checks: Array<{ name: string; status: string }>;
+      configPath: string;
+      checks: Array<{ name: string; status: string; detail: string }>;
     };
     expect(report.ok).toBe(false);
-    expect(report.checks.some((check) => check.name === '配置' && check.status === 'fail')).toBe(
-      true,
-    );
-    expect(report.checks.some((check) => check.name === 'Node.js' && check.status === 'ok')).toBe(
-      true,
-    );
+    const names = report.checks.map((check) => check.name);
+    for (const name of ['Node.js', '配置', 'git', 'Web 静态资源', '服务端入口']) {
+      expect(names).toContain(name);
+    }
+    expect(names).not.toContain('Docker');
+    expect(report.checks.find((check) => check.name === 'Node.js')?.status).toBe('ok');
+    expect(report.checks.find((check) => check.name === '配置')?.status).toBe('fail');
+    expect(report.checks.find((check) => check.name === 'git')?.status).toBe('ok');
+    // The repo root is located from the CLI module location even when cwd is a temp dir.
+    expect(report.checks.find((check) => check.name === '服务端入口')?.status).toBe('ok');
   });
 
-  it('passes with a valid config, ready Docker and online API (warnings allowed)', async () => {
+  it('passes with a valid config, writable dataDir, SQLite, git, server entry and online API', async () => {
+    const repoRoot = locateRepoRoot({ cwd: process.cwd() });
+    expect(repoRoot).not.toBeNull();
     const dir = newDir();
-    const config = makeTestConfig({ dir, server: { port: 45022 } });
+    const config = makeTestConfig({ dir, server: { port: 45081, gatewayPort: 45082 } });
+    mkdirSync(config.dataDir, { recursive: true });
+    const handle = openDatabase({ path: join(config.dataDir, 'devdock.db') });
+    handle.close();
     const configPath = writeTestConfig(dir, config);
-    const fake = createFakeDocker({ status: makeDockerStatus(config) });
-    const healthFetch = fetchFromHandler((url) => {
-      if (url.endsWith('/api/v1/health')) {
-        return jsonResponse(healthBody());
-      }
-      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'no' } }, 404);
-    });
+
     const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(
-      argv('doctor', '--json', '--config', configPath),
-      depsFor(dir, { io, dockerFactory: () => fake.docker, fetch: healthFetch }),
-    );
-    expect(code).toBe(0);
+    const code = await runCli(argv('doctor', '--json', '--config', configPath), {
+      env: { HOME: join(dir, 'home') },
+      cwd: repoRoot ?? dir,
+      io,
+      git: fakeGit('2.45.1'),
+      fetch: apiFetch(),
+    });
+    expect(code, io.outText + io.errText).toBe(0);
     const report = JSON.parse(io.outText) as {
       ok: boolean;
       configPath: string;
@@ -637,19 +606,68 @@ describe('doctor command', () => {
     };
     expect(report.ok).toBe(true);
     expect(report.configPath).toBe(configPath);
-    const names = report.checks.map((check) => check.name);
-    for (const name of ['Node.js', '配置', 'Docker', '控制 API', 'Web 静态资源']) {
-      expect(names).toContain(name);
+    const byName = new Map(report.checks.map((check) => [check.name, check]));
+    for (const name of [
+      'Node.js',
+      '配置',
+      '数据目录',
+      'SQLite 数据库',
+      'git',
+      'Web 静态资源',
+      '服务端入口',
+      '控制 API',
+    ]) {
+      expect(byName.has(name), name).toBe(true);
     }
-    expect(report.checks.find((check) => check.name === 'Docker')?.status).toBe('ok');
-    expect(report.checks.find((check) => check.name === '控制 API')?.status).toBe('ok');
+    expect(byName.has('Docker')).toBe(false);
+    expect(byName.get('Node.js')?.status).toBe('ok');
+    expect(byName.get('配置')?.status).toBe('ok');
+    expect(byName.get('数据目录')?.status).toBe('ok');
+    expect(byName.get('SQLite 数据库')?.status).toBe('ok');
+    expect(byName.get('git')?.detail).toContain('2.45.1');
+    expect(byName.get('服务端入口')?.status).toBe('ok');
+    expect(byName.get('控制 API')?.status).toBe('ok');
+    expect(byName.get('控制 API')?.detail).toContain('在线');
 
     const textIO = createMemoryIO({ color: false, columns: 160 });
-    const textCode = await runCli(
-      argv('doctor', '--config', configPath),
-      depsFor(dir, { io: textIO, dockerFactory: () => fake.docker, fetch: healthFetch }),
-    );
+    const textCode = await runCli(argv('doctor', '--config', configPath), {
+      env: { HOME: join(dir, 'home') },
+      cwd: repoRoot ?? dir,
+      io: textIO,
+      git: fakeGit(),
+      fetch: apiFetch(),
+    });
     expect(textCode).toBe(0);
+    expect(textIO.outText).toContain('devdock 自检');
     expect(textIO.outText).toContain('自检通过');
+    expect(textIO.outText + textIO.errText).not.toContain('Docker');
+  });
+
+  it('missing git is only a warning (does not fail doctor)', async () => {
+    const repoRoot = locateRepoRoot({ cwd: process.cwd() });
+    const dir = newDir();
+    const config = makeTestConfig({ dir, server: { port: 45083, gatewayPort: 45084 } });
+    mkdirSync(config.dataDir, { recursive: true });
+    const handle = openDatabase({ path: join(config.dataDir, 'devdock.db') });
+    handle.close();
+    const configPath = writeTestConfig(dir, config);
+    const io = createMemoryIO({ color: false });
+    const code = await runCli(argv('doctor', '--json', '--config', configPath), {
+      env: { HOME: join(dir, 'home') },
+      cwd: repoRoot ?? dir,
+      io,
+      git: missingGit(),
+      fetch: unreachableFetch,
+    });
+    expect(code, io.outText + io.errText).toBe(0);
+    const report = JSON.parse(io.outText) as {
+      ok: boolean;
+      checks: Array<{ name: string; status: string; detail: string }>;
+    };
+    expect(report.ok).toBe(true);
+    const git = report.checks.find((check) => check.name === 'git');
+    expect(git?.status).toBe('warn');
+    expect(git?.detail).toContain('未检测到 git');
+    expect(report.checks.find((check) => check.name === '控制 API')?.status).toBe('warn');
   });
 });

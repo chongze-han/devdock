@@ -1,6 +1,6 @@
 # 文档库、索引与搜索
 
-> 适用于 devdock 0.2.x。示例文档库见 [docs/sample/](../sample/README.md)，代理与 Docker 分别见 [proxy.md](./proxy.md) 与 [docker.md](./docker.md)。
+> 适用于 devdock 0.3.x。示例文档库见 [docs/sample/](../sample/README.md)，代理见 [proxy.md](./proxy.md)，GitHub/Gitea 仓库导入见 [docs-import.md](./docs-import.md)。
 
 devdock 把一组本地 Markdown 目录索引进 SQLite，提供中文可用的全文搜索。**索引与搜索全部在本机完成**，不调用外部服务，也不需要把文档上传到任何地方。
 

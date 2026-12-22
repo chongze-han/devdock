@@ -1,18 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  cleanLogText,
   countContent,
   formatBytes,
   formatClock,
   formatDateLabel,
   formatDateTime,
   formatDuration,
-  formatIsoDateTime,
   formatLatency,
   formatNumber,
   formatPercent,
-  stripAnsi,
   stripHtmlToText,
 } from '../src/lib/format';
 
@@ -69,31 +66,12 @@ describe('date and time formatting', () => {
     expect(formatClock(Number.NaN)).toBe('—');
   });
 
-  it('formats ISO strings and frontmatter date labels without timezone shifts', () => {
-    const iso = new Date(2026, 11, 22, 9, 5).toISOString();
-    expect(formatIsoDateTime(iso)).toBe('2026-12-22 09:05');
-    expect(formatIsoDateTime('not-a-date')).toBe('not-a-date');
-    expect(formatIsoDateTime(null)).toBe('—');
+  it('formats frontmatter date labels without timezone shifts', () => {
     expect(formatDateLabel('2026-12-22')).toBe('2026-12-22');
     expect(formatDateLabel('2026-12-22T08:00:00.000Z')).toBe('2026-12-22');
     expect(formatDateLabel('2026年12月')).toBe('2026年12月');
     expect(formatDateLabel('  ')).toBe('');
     expect(formatDateLabel(null)).toBe('');
-  });
-});
-
-describe('log cleaning', () => {
-  it('strips CSI and OSC escape sequences', () => {
-    expect(stripAnsi('\u001b[31merror\u001b[0m ok')).toBe('error ok');
-    expect(stripAnsi('\u001b[1;32mready\u001b[0m')).toBe('ready');
-    expect(stripAnsi('\u001b]0;window title\u0007hello')).toBe('hello');
-    expect(stripAnsi('plain text')).toBe('plain text');
-  });
-
-  it('normalises newlines and trailing blank lines for display', () => {
-    expect(cleanLogText('\u001b[32mhello\u001b[0m\r\nworld\r\n\r\n')).toBe('hello\nworld');
-    expect(cleanLogText('a\rb')).toBe('a\nb');
-    expect(cleanLogText('')).toBe('');
   });
 });
 

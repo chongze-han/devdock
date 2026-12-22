@@ -103,8 +103,8 @@ describe('proxy route CRUD + hot reload', () => {
     const created = await createRoute(
       t,
       routeBody({
-        name: 'gitea',
-        prefix: '/gitea',
+        name: 'myapp',
+        prefix: '/myapp',
         upstreams: [`${UPSTREAM_A}/`],
         stripPrefix: true,
         headers: { 'X-Custom': 'yes' },
@@ -113,9 +113,9 @@ describe('proxy route CRUD + hot reload', () => {
     expect(created.statusCode).toBe(201);
     const view = json(created) as unknown as RouteView;
     expect(view.id).toEqual(expect.any(String));
-    expect(view.name).toBe('gitea');
+    expect(view.name).toBe('myapp');
     expect(view.host).toBeNull();
-    expect(view.prefix).toBe('/gitea');
+    expect(view.prefix).toBe('/myapp');
     // trailing slash normalised by shared schema
     expect(view.upstreams).toEqual([UPSTREAM_A]);
     expect(view.stripPrefix).toBe(true);
@@ -135,9 +135,9 @@ describe('proxy route CRUD + hot reload', () => {
     });
 
     // Hot reload: the registry (used by the gateway) sees the route immediately.
-    expect(t.registry.match({ path: '/gitea/api/healthz' })?.id).toBe(view.id);
+    expect(t.registry.match({ path: '/myapp/api/healthz' })?.id).toBe(view.id);
     const resolved = await t.registry.resolve({
-      path: '/gitea/api/healthz',
+      path: '/myapp/api/healthz',
       search: '?x=1',
     });
     expect(resolved?.route.id).toBe(view.id);
@@ -161,7 +161,7 @@ describe('proxy route CRUD + hot reload', () => {
       headers: { 'content-type': 'application/json' },
       payload: JSON.stringify(
         routeBody({
-          name: 'gitea',
+          name: 'myapp',
           prefix: '/git',
           upstreams: [UPSTREAM_B],
           stripPrefix: false,
@@ -177,7 +177,7 @@ describe('proxy route CRUD + hot reload', () => {
     expect(updated.stripPrefix).toBe(false);
     expect(updated.createdAt).toBe(view.createdAt);
     expect(updated.headers).toEqual({});
-    expect(t.registry.match({ path: '/gitea/api/healthz' })).toBeUndefined();
+    expect(t.registry.match({ path: '/myapp/api/healthz' })).toBeUndefined();
     const resolvedUpdated = await t.registry.resolve({ path: '/git/api/healthz', search: '' });
     expect(resolvedUpdated?.targetUrl).toBe(`${UPSTREAM_B}/git/api/healthz`);
 
@@ -208,12 +208,12 @@ describe('proxy route CRUD + hot reload', () => {
     const t = await setup();
     const created = await createRoute(
       t,
-      routeBody({ name: 'sub', host: 'Gitea.Localhost', prefix: '/', upstreams: [UPSTREAM_A] }),
+      routeBody({ name: 'sub', host: 'MyApp.Localhost', prefix: '/', upstreams: [UPSTREAM_A] }),
     );
     expect(created.statusCode).toBe(201);
     const view = json(created) as unknown as RouteView;
-    expect(view.host).toBe('gitea.localhost');
-    expect(t.registry.match({ host: 'gitea.localhost:8080', path: '/x' })?.id).toBe(view.id);
+    expect(view.host).toBe('myapp.localhost');
+    expect(t.registry.match({ host: 'myapp.localhost:8080', path: '/x' })?.id).toBe(view.id);
     expect(t.registry.match({ host: 'other.localhost', path: '/x' })).toBeUndefined();
 
     const missing = await t.app.inject({ method: 'GET', url: '/api/v1/proxy/routes/nope' });

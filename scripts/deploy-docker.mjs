@@ -12,7 +12,7 @@
 //   node scripts/deploy-docker.mjs [ ...同上... ]
 // 默认命令：up
 //
-// 不会自动创建任何代理路由（/gitea 也需要手动添加，命令见 up 输出与 dockers/README.md）。
+// 不会自动创建任何代理路由（/gitea 也需要手动添加；up 输出与 dockers/README.md 给出 Web 与 curl API 两种方式）。
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -70,6 +70,9 @@ function die(message) {
 
 const USAGE = `sciwork Docker 一键部署脚本（Node ESM）
 
+说明：Docker 部署是可选方式（方式二，sciwork + Gitea 自包含）；方式一（单应用 Node 进程）见仓库根
+README 与 dockers/README.md（node scripts/init-config.mjs → pnpm build → node dist/server/index.js）。
+
 用法:
   pnpm run deploy-docker.mjs [命令]
   node scripts/deploy-docker.mjs [命令]        # 等价；可从任意 cwd 调用
@@ -79,7 +82,8 @@ const USAGE = `sciwork Docker 一键部署脚本（Node ESM）
                    dockers/config、dockers/data/{sciwork,gitea}、生成完整 config（0600，
                    32 字符 API 令牌，仅首次显示一次）、root 时 chown Gitea 数据目录 1000:1000
   up               缺少配置时先 init；然后 docker compose up -d --build，等待 sciwork /
-                   网关健康检查通过；打印门户、工作台、令牌提示与手动添加 /gitea 路由命令。
+                   网关健康检查通过；打印门户、工作台、令牌提示与手动添加 /gitea 路由的
+                   Web / curl API 示例。
                    不会自动创建任何代理路由。（默认命令）
   down             停止并移除容器（docker compose down，不加 -v；保留所有数据与配置）
   restart          重启容器并等待健康检查
@@ -207,7 +211,7 @@ function generateToken() {
   return token;
 }
 
-/** Build the full v0.7+ config for the container. dataDir is in-container /data. */
+/** Build the full config for the container. dataDir is in-container /data. */
 function writeConfig(controlPort, token) {
   const escapedToken = token.replaceAll("'", "''");
   const content = `# sciwork Docker 部署配置（由 scripts/deploy-docker.mjs init 生成；权限 0600）
@@ -516,9 +520,20 @@ function printSummary() {
   API 令牌      见 dockers/config/sciwork.yaml 的 server.apiToken（0600；仅 init 首次生成时显示一次）
   数据/配置     dockers/config/sciwork.yaml、dockers/data/sciwork、dockers/data/gitea
 
-  手动添加 Gitea 路由（脚本不会自动创建）：
-    DEVDOCK_CONFIG=dockers/config/sciwork.yaml pnpm sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://gitea:3000 --health-path /api/healthz
-  或打开 ${publicUrl}/devdock/routes 在 Web 中添加：prefix /gitea、strip prefix、upstream http://gitea:3000、健康检查 /api/healthz。
+  手动添加 Gitea 路由（脚本不会自动创建；二选一；API 令牌见上面的 config 文件）：
+    方式 A（Web 工作台）：
+      打开 ${publicUrl}/devdock/ → 右上角「API 令牌」填入 server.apiToken →
+      「代理路由」（${publicUrl}/devdock/routes）→ 新增：
+      名称 gitea、前缀 /gitea、上游 http://gitea:3000、勾选「去掉前缀（stripPrefix）」、
+      健康检查路径 /api/healthz。
+    方式 B（curl，控制 API 仅本机回环 ${controlPort}）：
+      TOKEN='<dockers/config/sciwork.yaml 中的 server.apiToken>'
+      curl -fsS -X POST http://127.0.0.1:${controlPort}/api/v1/proxy/routes \\
+        -H 'content-type: application/json' \\
+        -H "x-api-token: $TOKEN" \\
+        -d '{"name":"gitea","prefix":"/gitea","stripPrefix":true,"upstreams":["http://gitea:3000"],"healthCheck":{"path":"/api/healthz"}}'
+    说明：upstream 用 compose 服务名 gitea:3000（不要写宿主 127.0.0.1:3000）；stripPrefix 去掉
+    /gitea 前缀后转发（Gitea ROOT_URL 已设为 ${publicUrl}/gitea/）；/devdock 及其子路径是保留路径。
 
   首次使用 Gitea：先添加 /gitea 路由，再打开 ${publicUrl}/gitea/ 完成安装向导
   （ROOT_URL 已设为 ${publicUrl}/gitea/；管理员在向导中创建）。

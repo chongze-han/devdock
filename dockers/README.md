@@ -1,8 +1,51 @@
-# sciwork Docker 推荐部署（sciwork + Gitea，自包含）
+# sciwork 部署指南：方式一（主推，单应用 Node 进程）+ 方式二（可选 Docker Compose）
 
-本目录提供一套**自包含、可一键构建**的 Docker Compose 部署：把 sciwork 网关/工作台与 Gitea 统一管理，所有镜像内的配置、数据、SQLite 数据库、Git 仓库都落在仓库的 `dockers/` 目录下（`dockers/config`、`dockers/data`），不依赖宿主机其它路径，也不依赖已有的 `/root/.config/devdock`、`/root/.devdock` 或旧容器。
+sciwork 现在是**单应用**（一个 package、`src/{server,client,shared}`、构建产物 `dist/server/index.js` + `dist/public/`，不再有旧的多包布局或独立命令行程序）。
 
-> 只做部署基础设施：不修改业务源码，不自动创建任何代理路由，不部署 runner。`/gitea` 等所有服务都需要你手动添加（本文有命令）。
+- **方式一（主推，不需要 Docker）**：`node scripts/init-config.mjs` 生成配置 → `pnpm build` → `node dist/server/index.js`。见 [§0](#0-方式一主推直接运行单应用-node-进程不需要-docker)。适合大多数单机/服务器部署；文档来源是 GitHub / Gitea 仓库，Gitea 可自行托管或只用 GitHub。
+- **方式二（可选，Docker Compose）**：`dockers/` + `scripts/deploy-docker.mjs`，一条命令在服务器上同时运行 **sciwork + Gitea**；本文件 §1–§11 主要说明这一方式。**Docker 不是必需的**，不用 Docker 可跳过 §1–§11。
+
+本目录的 Docker 部署是**自包含、可一键构建**的 Compose 方案：把 sciwork 网关/工作台（含 `/mcp`）与 Gitea 统一管理，所有镜像内的配置、数据、SQLite 数据库、Git 仓库都落在仓库的 `dockers/` 目录下（`dockers/config`、`dockers/data`），不依赖宿主机其它路径，也不依赖已有的 `/root/.config/devdock`、`/root/.devdock` 或旧容器。
+
+> 只做部署基础设施：不修改业务源码，不自动创建任何代理路由，不部署 runner。`/gitea` 等所有服务都需要你手动添加（Web 或 curl API，见 §3.2）。
+
+---
+
+## 0. 方式一（主推）：直接运行单应用 Node 进程（不需要 Docker）
+
+适合只想运行 sciwork 本身（文档库/搜索/工作台/通用代理/MCP）的场景，**不需要 Docker、不需要安装 Gitea 容器**；Gitea 可由你自行托管或完全不使用（只用 GitHub 仓库）。要求：Node.js ≥ 20、系统 `git`（导入/同步文档仓库需要）、pnpm 10.18.0（`packageManager` 已固定；可 `corepack enable && corepack prepare pnpm@10.18.0 --activate`）。
+
+```bash
+cd /path/to/sciwork
+# 1) 安装依赖（单 package；pnpm 10.18.0）
+pnpm install --frozen-lockfile
+# 2) 构建：tsup → dist/server/index.js；vite → dist/public/
+pnpm build
+# 3) 生成/更新配置与 API 令牌（默认 ~/.config/devdock/config.yaml，0600）
+node scripts/init-config.mjs
+# 4) 启动（单进程：控制 API/Web 127.0.0.1:3001 + 网关 0.0.0.0:80 + 工作台 /devdock + MCP /mcp）
+node dist/server/index.js
+```
+
+`scripts/init-config.mjs` 的常用选项（`--help` 查看全部）：
+
+```bash
+node scripts/init-config.mjs \
+  --config /etc/sciwork/config.yaml --data-dir /var/lib/sciwork \
+  --host 127.0.0.1 --port 3001 \
+  --gateway-host 0.0.0.0 --gateway-port 80 \
+  --workbench-path /devdock
+```
+
+- 默认：配置 `~/.config/devdock/config.yaml`、数据目录 `~/.devdock`、控制 `127.0.0.1:3001`、网关 `0.0.0.0:80`、工作台 `/devdock`、`dataDir` 默认 `~/.devdock`。
+- 首次/无 token 时生成 **32 字符随机 `server.apiToken`** 并只在本次输出打印一次；已有 token 默认**不覆盖、不打印**；`--force` 重新生成；已有配置但没有 token 时补写 token 并保留其它字段（`--config` 优先于 `DEVDOCK_CONFIG`）。
+- 新建/补写 token 时可用环境变量 `DEVDOCK_API_TOKEN`（16–256 字符）指定（不回显）；即使已有 token 不覆盖，非法参数也会先报错且不写文件。
+- 写入使用临时文件 + rename，Linux 原生文件系统上权限 0600。**WSL 的 `/mnt/c`（DrvFs）可能显示实际 777**：脚本会按实际权限给出警告；生产建议放 Linux 原生文件系统（如 `/etc/sciwork`、`/var/lib/sciwork`）后核对 `stat -c '%a'`。
+- 启动时还可用环境变量覆盖：`DEVDOCK_CONFIG`、`DEVDOCK_HOST`、`DEVDOCK_PORT`、`DEVDOCK_GATEWAY_HOST`、`DEVDOCK_GATEWAY_PORT`、`DEVDOCK_WORKBENCH_PATH`、`DEVDOCK_API_TOKEN`、`DEVDOCK_LOG_LEVEL`、`DEVDOCK_LOG_FILE`、`DEVDOCK_WEB_DIST_DIR`（默认自动取 `dist/public`，一般无需设置）。
+- 不使用 Docker 时，Gitea 可自行部署（或只用 GitHub 仓库）；需要把自托管 Gitea 挂到 `/gitea` 时，按 §3.2 用 **Web 工作台** 或 **curl 控制 API** 创建路由即可（方式一与方式二通用，只是 upstream 地址按你实际部署，例如 `http://127.0.0.1:3000`）。
+- 反向代理/HTTPS、安全、配置字段与故障排查见仓库根 `README.md` 与 `docs/guide/`。
+
+> 以下 §1–§11 为**可选方式二（Docker Compose）**的说明；不使用 Docker 时可以直接跳过。两种方式生成的配置结构相同（`server.workbenchPath`、`server.apiToken` 等），差别只在数据/配置路径与 Gitea 由谁运行。
 
 ---
 
@@ -22,7 +65,8 @@ dockers/
     ├── .gitkeep
     ├── sciwork/               # sciwork 数据（SQLite devdock.db、repos/ 等）→ 容器 /data
     └── gitea/                 # Gitea 数据（sqlite、仓库、附件、app.ini）→ 容器 /data
-scripts/deploy-docker.mjs        # Node ESM 一键脚本：init / up / down / restart / logs / ps / help
+scripts/init-config.mjs          # 方式一（主推）配置初始化（§0）；也可单独用于生成 config/API token
+scripts/deploy-docker.mjs        # 方式二（可选 Docker）一键脚本：init / up / down / restart / logs / ps / help
 ```
 
 | 项目           | 说明                                                                                                                                                                                                                                                                                     |
@@ -36,7 +80,7 @@ scripts/deploy-docker.mjs        # Node ESM 一键脚本：init / up / down / re
 | 内部服务       | Gitea Web 仅 `127.0.0.1:${GITEA_HTTP_PORT:-3000}`、SSH 仅 `127.0.0.1:${GITEA_SSH_PORT:-2223}`（`GITEA_SSH_BIND=0.0.0.0` 才对外）；`sciwork` 容器内可用 `http://gitea:3000` 访问 Gitea（同一 compose network）                                                                            |
 | 管理脚本       | `scripts/deploy-docker.mjs`（**Node ≥ 20 ESM**，无 bash 依赖；按 `import.meta.url` 定位仓库根，可从任意 cwd 调用）。用 `pnpm run deploy-docker.mjs <命令>`（根 `package.json` 的 `deploy-docker.mjs` 脚本 = `node scripts/deploy-docker.mjs`）或 `node scripts/deploy-docker.mjs <命令>` |
 
-镜像内容：`pnpm install --frozen-lockfile` → `pnpm -r build` → `pnpm --filter @devdock/server deploy --prod /app`；运行时 = deploy 产物（`dist/server.js` + 生产 node_modules，含 `@devdock/core`、`@devdock/shared`、katex、better-sqlite3 原生模块）+ `apps/web/dist` → `/app/web` + `git`/`ca-certificates`/`openssh-client`。`DEVDOCK_CONFIG=/config/sciwork.yaml`、`DEVDOCK_WEB_DIST_DIR=/app/web`、`NODE_ENV=production`、`CMD ["node","dist/server.js"]`、`EXPOSE 80 3001`。
+镜像内容（单 package；pnpm 10.18.0）：builder 中 `corepack prepare pnpm@10.18.0 --activate` → `pnpm install --frozen-lockfile` → `pnpm build`（`dist/server/index.js` + `dist/public/`）→ `rm -rf node_modules && pnpm install --prod --frozen-lockfile` 只保留生产依赖；runtime 仅拷贝 `dist/`、生产 `node_modules/`（含 `better-sqlite3` 原生模块、Fastify、MCP SDK 等）与 `package.json`，并安装 `git`/`ca-certificates`/`openssh-client`/`libstdc++`。`DEVDOCK_CONFIG=/config/sciwork.yaml`、`NODE_ENV=production`、`CMD ["node","dist/server/index.js"]`、`EXPOSE 80 3001`；`dist/public` 由入口按相对位置自动发现（无需 `DEVDOCK_WEB_DIST_DIR`）。旧的多包构建布局与独立命令行程序均已移除。
 
 ---
 
@@ -69,7 +113,7 @@ pnpm run deploy-docker.mjs up     # 构建 sciwork:local → 启动 sciwork + gi
 - 门户首页：`${SCIWORK_PUBLIC_URL}/`（默认 `http://47.95.1.184/`）
 - 工作台：`${SCIWORK_PUBLIC_URL}/devdock/`
 - 控制 API：`http://127.0.0.1:${SCIWORK_CONTROL_PORT}/`（只绑本机；健康检查 `/api/v1/health`）
-- API 令牌位置、手动添加 `/gitea` 路由的命令
+- API 令牌位置、手动添加 `/gitea` 路由的 Web 步骤与 curl API 示例
 - 首次使用 Gitea 的提示
 
 > 首次 `up` 会构建镜像：Alpine 下安装依赖 + 编译 `better-sqlite3` 原生模块，可能需要数分钟，请耐心等待。后续 `up` 复用 Docker 层缓存。
@@ -84,37 +128,48 @@ pnpm run deploy-docker.mjs up     # 构建 sciwork:local → 启动 sciwork + gi
   ```
 
 - Web：打开 `${SCIWORK_PUBLIC_URL}/devdock/`，在工作台的设置/登录处粘贴令牌（浏览器只在本机保存）。
-- CLI/API：`x-api-token: <token>` 或 `Authorization: Bearer <token>`（`/api/v1/health` 不需要令牌）。
+- HTTP API（控制台直连 `http://127.0.0.1:${SCIWORK_CONTROL_PORT}/api/v1/*` 或经网关 `${SCIWORK_PUBLIC_URL}/devdock/api/v1/*`）：`x-api-token: <token>` 或 `Authorization: Bearer <token>`（`/api/v1/health` 不需要令牌）。
 - 换令牌：编辑 `dockers/config/sciwork.yaml` 的 `server.apiToken`（16–256 字符）→ `pnpm run deploy-docker.mjs restart`；所有客户端需重新输入。不要提交 `dockers/config/sciwork.yaml`、`dockers/.env`、`dockers/data/`。
 - 如果配置已存在，`init` 不会覆盖它，也不会重印旧令牌。想重新生成：确认旧令牌不再需要后删除 `dockers/config/sciwork.yaml` 再 `init`（会生成新令牌）。
 
 ### 3.2 手动添加 `/gitea` 路由（必须手动，脚本不会自动创建）
 
-`sciwork` 启动后只内置工作台 `/devdock` 与根导航门户 `/`，**不会**自动为 Gitea 创建代理路由。请二选一：
+`sciwork` 启动后只内置工作台 `/devdock`、根导航门户 `/` 与 MCP 端点 `/mcp`，**不会**自动为 Gitea 创建代理路由。没有独立命令行程序，也没有 routes 子命令；请用 **Web 工作台** 或 **curl 调控制 API** 二选一（方式一的 Node 部署同理，只是 upstream 改为你实际托管的 Gitea 地址）。两种方式都是热更新，不需要重启。
 
-**方式 A：CLI（推荐，在仓库根目录执行；`pnpm sciwork` 即 CLI）**
+**方式 A：Web 工作台（推荐）**
 
-```bash
-DEVDOCK_CONFIG=dockers/config/sciwork.yaml pnpm sciwork routes add \
-  --name gitea --prefix /gitea --strip-prefix \
-  --upstream http://gitea:3000 --health-path /api/healthz
-```
-
-- `--upstream http://gitea:3000`：`gitea` 是 compose network 内的服务名，sciwork 容器里可直接解析；**不要**写成宿主 `127.0.0.1:3000`。
-- `--strip-prefix`：把 `/gitea/...` 去掉前缀后转发给 Gitea（Gitea 的 `ROOT_URL` 已配置成 `${SCIWORK_PUBLIC_URL}/gitea/`，`appSubUrl` 为 `/gitea`）。
-- `--health-path /api/healthz`：Gitea 健康检查端点。
-- `--prefix /devdock` 及其子路径是保留路径，会被拒绝；`/gitea` 可用。
-- CLI 会优先通过控制 API（`dockers/config/sciwork.yaml` 的端口与令牌）热添加；若服务未运行才会落到本地 DB 回退。命令不会写进容器内的 `/data` 以外的位置。
-
-**方式 B：Web 工作台**
-
-打开 `${SCIWORK_PUBLIC_URL}/devdock/` → 输入令牌 → 左侧 **代理路由**（`/devdock/routes`）→ 新增：
+打开 `${SCIWORK_PUBLIC_URL}/devdock/` → 右上角「API 令牌」填入 `dockers/config/sciwork.yaml` 的 `server.apiToken` → 左侧 **代理路由**（`/devdock/routes`）→ 新增：
 
 - 名称：`gitea`
 - 前缀：`/gitea`
-- 上游：`http://gitea:3000`
-- 勾选 **去掉前缀（strip prefix）**
+- 上游：`http://gitea:3000`（Docker 方式用 compose 服务名；方式一请用你实际托管的 Gitea 地址，如 `http://127.0.0.1:3000`）
+- 勾选 **去掉前缀（stripPrefix）**
 - 健康检查路径：`/api/healthz`
+
+**方式 B：curl 调控制 API（`/api/v1/proxy/routes`）**
+
+控制 API 只绑定本机回环 `127.0.0.1:${SCIWORK_CONTROL_PORT:-3001}`。令牌从 `dockers/config/sciwork.yaml` 的 `server.apiToken` 读取（不要提交到仓库/日志；下面用 shell 变量 `TOKEN`）：
+
+```bash
+TOKEN='<dockers/config/sciwork.yaml 中的 server.apiToken>'
+curl -fsS -X POST "http://127.0.0.1:${SCIWORK_CONTROL_PORT:-3001}/api/v1/proxy/routes" \
+  -H 'content-type: application/json' \
+  -H "x-api-token: $TOKEN" \
+  -d '{
+    "name": "gitea",
+    "prefix": "/gitea",
+    "stripPrefix": true,
+    "upstreams": ["http://gitea:3000"],
+    "healthCheck": { "path": "/api/healthz" }
+  }'
+```
+
+- 请求体与当前 API 一致（`proxyRouteCreateSchema`）：`name`、`prefix`、`stripPrefix`、`upstreams`（数组）、`healthCheck`（可只给 `path`，其余用默认值）；可选 `host`、`headers`、`enabled` 等。成功返回 201 与路由视图。
+- `upstreams` 用 `http://gitea:3000`：`gitea` 是 compose network 内的服务名，sciwork 容器里可直接解析；**不要**写成宿主 `127.0.0.1:3000`（方式一没有 compose network，按实际地址写）。
+- `stripPrefix: true`：把 `/gitea/...` 去掉前缀后转发给 Gitea（Gitea 的 `ROOT_URL` 已配置成 `${SCIWORK_PUBLIC_URL}/gitea/`，`appSubUrl` 为 `/gitea`）。
+- `healthCheck.path: "/api/healthz"`：Gitea 健康检查端点；其余阈值/间隔用默认值。
+- `/devdock` 及其子路径、`/mcp` 是保留路径，会被拒绝；`/gitea` 可用。
+- API 也支持 `Authorization: Bearer $TOKEN` 代替 `x-api-token`（`/api/v1/health` 免令牌）。
 
 添加完成后：
 
@@ -147,7 +202,7 @@ curl -I http://127.0.0.1:${SCIWORK_HTTP_PORT:-80}/gitea/   # 应看到 Gitea 页
 若页面样式丢失/跳转到 `/assets/...` 或登录后跳回 IP 根路径，优先检查：
 
 - `dockers/.env` 的 `SCIWORK_PUBLIC_URL` / `SCIWORK_PUBLIC_HOST` 是否与浏览器实际地址一致（协议、域名、端口、末尾不要 `/`）；
-- 代理路由是否是 `/gitea` + `--strip-prefix` + upstream `http://gitea:3000`（并已健康）；
+- 代理路由是否是 `/gitea` + `stripPrefix: true` + upstream `http://gitea:3000`（并已健康）；
 - `compose.yaml` 中 `GITEA__server__ROOT_URL` 是否带 `/gitea/`，以及 `GITEA__server__PUBLIC_URL_DETECTION` 是否为 `never`（本仓库默认已带/已设）；
 - 旧迁移场景是否残留了错误的 `app.ini` `ROOT_URL`（本部署的 `GITEA__server__ROOT_URL` 环境变量会覆盖它，但请确认 `dockers/.env` 正确后重建容器）。
 
@@ -330,6 +385,8 @@ docker rmi sciwork:local gitea/gitea:1.26   # 可选：删除镜像（不影响 
 "deploy-docker.mjs": "node scripts/deploy-docker.mjs"
 ```
 
+同目录的 `scripts/init-config.mjs` 是**方式一（主推）**的配置初始化脚本（不依赖 Docker、不启动服务）：`--config`、`--data-dir`、`--host`、`--port`、`--gateway-host`、`--gateway-port`、`--workbench-path`、`--force`，支持 `DEVDOCK_CONFIG` / `DEVDOCK_API_TOKEN`；生成/补写 0600 config 与 32 字符 API token（仅首次打印一次，已有 token 不覆盖不打印，`--force` 重新生成）。详见 §0。Docker 方式的 `deploy-docker.mjs init` 生成/保留容器专用 `dockers/config/sciwork.yaml`（`dataDir: /data`、`host: 0.0.0.0`、`port: ${SCIWORK_CONTROL_PORT}`、`gatewayHost: 0.0.0.0`、`gatewayPort: 80`、`workbenchPath: /devdock`）。
+
 ```text
 pnpm run deploy-docker.mjs [init|up|down|restart|logs [service]|ps|help]
 node scripts/deploy-docker.mjs [ ...同上... ]        # 无 pnpm 时等价用法
@@ -338,7 +395,7 @@ node scripts/deploy-docker.mjs [ ...同上... ]        # 无 pnpm 时等价用�
 | 子命令           | 行为                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `init`（幂等）   | 缺 `dockers/.env` 时从 `.env.example` 复制；创建 `dockers/config`、`dockers/data/{sciwork,gitea}`；缺 config 时用 `crypto.randomBytes(24).toString('base64url')` 生成 32 字符令牌（仅首次打印一次；可用 `DEVDOCK_API_TOKEN` 指定，16–256 字符，不回显）；写 config 使用 `mode 0600` + `chmodSync`；root（POSIX）时递归 `chownSync` `dockers/data/gitea` 为 `1000:1000`（Windows 跳过，非 root 给出 sudo 提示）；已存在则保留（不重印令牌）并提示 `server.port` 与 `SCIWORK_CONTROL_PORT` 不一致 |
-| `up`（默认）     | 缺配置先 `init`；`docker compose -f dockers/compose.yaml --env-file dockers/.env up -d --build`；用 `fetch` 等待控制端 `/api/v1/health`、网关 `/devdock/api/v1/health`（以及 Gitea `/api/healthz`，较慢时仅警告）；打印门户/工作台/令牌位置与手动添加 `/gitea` 路由命令。**不自动创建路由**                                                                                                                                                                                                     |
+| `up`（默认）     | 缺配置先 `init`；`docker compose -f dockers/compose.yaml --env-file dockers/.env up -d --build`；用 `fetch` 等待控制端 `/api/v1/health`、网关 `/devdock/api/v1/health`（以及 Gitea `/api/healthz`，较慢时仅警告）；打印门户/工作台/令牌位置与手动添加 `/gitea` 路由的 **Web 操作 + curl 控制 API 示例**（`POST /api/v1/proxy/routes`，带 `x-api-token`）。**不自动创建路由**                                                                                                                    |
 | `down`           | `docker compose ... down`（**不加 `-v`**），保留所有数据/配置                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `restart`        | `docker compose ... restart` 并等待健康检查；改了 `.env` 的端口/环境请用 `up`                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `logs [service]` | `docker compose ... logs -f --tail=200`；`service` 可省略或 `sciwork` / `gitea`（其它值会报错）                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -360,33 +417,40 @@ docker compose -f dockers/compose.yaml --env-file dockers/.env down
 
 ## 10. 故障排查
 
-| 现象                                                   | 排查                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `docker build` 拉 `node:22-bookworm-slim` 超时         | 默认已是 `node:22-alpine`（本环境可用）。不要改回无法拉取的镜像；或设 `SCIWORK_NODE_IMAGE` 为可用镜像并 `up`。检查 `docker info` / registry 网络                                                                                                                                                                                                                                                                               |
-| 构建时 `better-sqlite3` 编译失败                       | 确认 builder 的 `apk add python3 make g++ ...` 成功（容器需能访问 Alpine 镜像源）；确认默认 base 为 Alpine 并使用 `Dockerfile` 中的工具链。可重试 `pnpm run deploy-docker.mjs up`（清理 Docker build cache：`docker builder prune` 可选）                                                                                                                                                                                      |
-| `up` 健康检查超时                                      | `pnpm run deploy-docker.mjs logs sciwork`；`pnpm run deploy-docker.mjs ps`；检查 `dockers/config/sciwork.yaml` 的 `server.port` 是否等于 `SCIWORK_CONTROL_PORT`；检查 80/3001 端口占用；确认 config 权限可读。常见原因：旧容器占端口/配置端口不一致/`docker compose` 未带上 `--env-file dockers/.env`                                                                                                                          |
-| `bind: address already in use`                         | 第 6 节改端口或停旧服务；特别检查旧 Gitea（3000/2223）与已有 `devdock-gitea-1`/`devdock-runner-1`，不要动不属于本部署的容器                                                                                                                                                                                                                                                                                                    |
-| Gitea 启动权限错误 / 500                               | `pnpm run deploy-docker.mjs logs gitea`；`sudo chown -R 1000:1000 dockers/data/gitea`；确认没有把旧数据复制成多套一层目录（应存在 `dockers/data/gitea/gitea/gitea.db`）；`GITEA_HTTP_PORT` 仅回环，检查用 `curl http://127.0.0.1:3000/api/healthz`                                                                                                                                                                             |
-| `/gitea/` 404 或 `/api/healthz` 404                    | 尚未手动添加 `/gitea` 路由（3.2）；确认前缀 `/gitea`、strip-prefix、upstream `http://gitea:3000`；或路由健康检查失败被剔除，`pnpm run deploy-docker.mjs logs gitea`                                                                                                                                                                                                                                                            |
-| Gitea 页面样式丢失 / 图片/登录跳转错误 / `appUrl` 不对 | `dockers/.env` 的 `SCIWORK_PUBLIC_URL` / `SCIWORK_PUBLIC_HOST` 必须与浏览器地址完全一致（协议、域名、端口，末尾无 `/`）；`ROOT_URL` 应带 `/gitea/`；确认 `GITEA__server__PUBLIC_URL_DETECTION=never`（否则 `appUrl` 会取网关上游 Host `gitea:3000`）；改后 `up` 重建 gitea；确认代理路由 `strip-prefix`；清浏览器缓存/硬刷新；尝试直接 `curl -I http://127.0.0.1:3000/` 与 `http://127.0.0.1:${SCIWORK_HTTP_PORT}/gitea/` 对比 |
-| 工作台能打开但 API 401/403                             | 未带/带错 API 令牌；令牌在 `dockers/config/sciwork.yaml` 的 `server.apiToken`。未配置令牌时经网关 `/devdock/api/*` 会得到 403 `WORKBENCH_TOKEN_REQUIRED`（health 除外）；带令牌后要确保 `x-api-token`/`Authorization` 传入                                                                                                                                                                                                     |
-| 访问公网 IP 打不开                                     | 云服务器安全组/防火墙是否放行 `SCIWORK_HTTP_PORT`（默认 80）；`docker ps` 查看端口映射；`curl -v http://127.0.0.1:${SCIWORK_HTTP_PORT:-80}/` 确认容器正常；确认 `SCIWORK_PUBLIC_URL` 与访问地址一致                                                                                                                                                                                                                            |
-| 改了 `.env` 不生效                                     | 端口/环境变量变更需要 `pnpm run deploy-docker.mjs up`（重建受影响容器），不是 `restart`；确认 shell 中没有同名环境变量覆盖 `.env`（优先级 shell > `.env`）                                                                                                                                                                                                                                                                     |
-| `init` 提示权限/0600 或 chown 未生效                   | 若仓库位于 Windows/WSL 的 `/mnt/c`（DrvFs），文件权限/属主可能显示 777/root（DrvFs 不保留 POSIX 权限）；Node 脚本已按 Linux 语义写入（`mode 0o600` + `chmodSync(..., 0o600)` + 递归 `chownSync(..., 1000, 1000)`），在真实 Linux 服务器（ext4）上生效；Windows 上 chown 自动跳过。若仍在 WSL 测试，目录 777 可让 Gitea 写入，但**生产请在 Linux 原生文件系统部署并核对 `stat -c '%a %u:%g'`**                                  |
+| 现象                                                   | 排查                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker build` 拉 `node:22-bookworm-slim` 超时         | 默认已是 `node:22-alpine`（本环境可用）。不要改回无法拉取的镜像；或设 `SCIWORK_NODE_IMAGE` 为可用镜像并 `up`。检查 `docker info` / registry 网络                                                                                                                                                                                                                                                                                    |
+| 构建时 `better-sqlite3` 编译失败                       | 确认 builder 的 `apk add python3 make g++ ...` 成功（容器需能访问 Alpine 镜像源）；确认默认 base 为 Alpine 并使用 `Dockerfile` 中的工具链。可重试 `pnpm run deploy-docker.mjs up`（清理 Docker build cache：`docker builder prune` 可选）                                                                                                                                                                                           |
+| `up` 健康检查超时                                      | `pnpm run deploy-docker.mjs logs sciwork`；`pnpm run deploy-docker.mjs ps`；检查 `dockers/config/sciwork.yaml` 的 `server.port` 是否等于 `SCIWORK_CONTROL_PORT`；检查 80/3001 端口占用；确认 config 权限可读。常见原因：旧容器占端口/配置端口不一致/`docker compose` 未带上 `--env-file dockers/.env`                                                                                                                               |
+| `bind: address already in use`                         | 第 6 节改端口或停旧服务；特别检查旧 Gitea（3000/2223）与已有 `devdock-gitea-1`/`devdock-runner-1`，不要动不属于本部署的容器                                                                                                                                                                                                                                                                                                         |
+| Gitea 启动权限错误 / 500                               | `pnpm run deploy-docker.mjs logs gitea`；`sudo chown -R 1000:1000 dockers/data/gitea`；确认没有把旧数据复制成多套一层目录（应存在 `dockers/data/gitea/gitea/gitea.db`）；`GITEA_HTTP_PORT` 仅回环，检查用 `curl http://127.0.0.1:3000/api/healthz`                                                                                                                                                                                  |
+| `/gitea/` 404 或 `/api/healthz` 404                    | 尚未手动添加 `/gitea` 路由（3.2）；确认前缀 `/gitea`、`stripPrefix: true`、upstream `http://gitea:3000`；或路由健康检查失败被剔除，`pnpm run deploy-docker.mjs logs gitea`                                                                                                                                                                                                                                                          |
+| Gitea 页面样式丢失 / 图片/登录跳转错误 / `appUrl` 不对 | `dockers/.env` 的 `SCIWORK_PUBLIC_URL` / `SCIWORK_PUBLIC_HOST` 必须与浏览器地址完全一致（协议、域名、端口，末尾无 `/`）；`ROOT_URL` 应带 `/gitea/`；确认 `GITEA__server__PUBLIC_URL_DETECTION=never`（否则 `appUrl` 会取网关上游 Host `gitea:3000`）；改后 `up` 重建 gitea；确认代理路由 `stripPrefix: true`；清浏览器缓存/硬刷新；尝试直接 `curl -I http://127.0.0.1:3000/` 与 `http://127.0.0.1:${SCIWORK_HTTP_PORT}/gitea/` 对比 |
+| 工作台能打开但 API 401/403                             | 未带/带错 API 令牌；令牌在 `dockers/config/sciwork.yaml` 的 `server.apiToken`。未配置令牌时经网关 `/devdock/api/*` 会得到 403 `WORKBENCH_TOKEN_REQUIRED`（health 除外）；带令牌后要确保 `x-api-token`/`Authorization` 传入                                                                                                                                                                                                          |
+| 访问公网 IP 打不开                                     | 云服务器安全组/防火墙是否放行 `SCIWORK_HTTP_PORT`（默认 80）；`docker ps` 查看端口映射；`curl -v http://127.0.0.1:${SCIWORK_HTTP_PORT:-80}/` 确认容器正常；确认 `SCIWORK_PUBLIC_URL` 与访问地址一致                                                                                                                                                                                                                                 |
+| 改了 `.env` 不生效                                     | 端口/环境变量变更需要 `pnpm run deploy-docker.mjs up`（重建受影响容器），不是 `restart`；确认 shell 中没有同名环境变量覆盖 `.env`（优先级 shell > `.env`）                                                                                                                                                                                                                                                                          |
+| `init` 提示权限/0600 或 chown 未生效                   | 若仓库位于 Windows/WSL 的 `/mnt/c`（DrvFs），文件权限/属主可能显示 777/root（DrvFs 不保留 POSIX 权限）；Node 脚本已按 Linux 语义写入（`mode 0o600` + `chmodSync(..., 0o600)` + 递归 `chownSync(..., 1000, 1000)`），在真实 Linux 服务器（ext4）上生效；Windows 上 chown 自动跳过。若仍在 WSL 测试，目录 777 可让 Gitea 写入，但**生产请在 Linux 原生文件系统部署并核对 `stat -c '%a %u:%g'`**                                       |
 
 ---
 
-## 11. 本地验证记录（参考，2026-12）
+## 11. 本地验证记录（2026-12，单应用 refactor/single-app）
 
-在开发机以独立项目名 `sciwork-e2e` 与非默认端口（18080 / 13001 / 13000 / 12223）做了真实构建与短测；未触碰现有 `devdock-gitea-1` / `devdock-runner-1`、80/3001/3000/2223、`/root/.config/devdock`、`/root/.devdock`。
+在开发机用独立项目名 `sciwork-single-verify` 与非默认端口（18080 / 13001 / 13000 / 12223）做了真实镜像构建、Compose 启动与短测；未触碰现有 `devdock-gitea-1` / `devdock-runner-1`、80/3001/3000/2223、`/root/.config/devdock`、`/root/.devdock` 或旧服务。
 
-- **基础镜像**：`node:22-bookworm-slim` 在本环境拉取超时（约 2.5 分钟无结果），改用本地已有且可用的 **`node:22-alpine`** 作为 builder/runtime（`SCIWORK_NODE_IMAGE` 可覆盖）。builder 安装 `python3 make g++ git ca-certificates`；`better-sqlite3@12.11.1` 在 musl 下 prebuild 下载 `ECONNRESET` 后由 node-gyp 源码编译成功（约 80s）；runtime 安装 `git ca-certificates openssh-client`。最终 `sciwork:local` 基于 Alpine 正常运行，镜像约 **396 MB（396,263,482 B）**。
-- `docker compose -f dockers/compose.yaml --env-file dockers/.env config` 校验通过；默认 `ROOT_URL=http://47.95.1.184/gitea/`，测试覆盖后为 `http://127.0.0.1:18080/gitea/`。
-- **Node 脚本**（`pnpm run deploy-docker.mjs ...` / `node scripts/deploy-docker.mjs ...`，已移除 bash 版本）：
-  - 在 `/tmp` 用绝对脚本路径执行 `init` 成功（与 cwd 无关）：新生成 32 字符令牌**只打印 1 次**、config 中 `apiToken` 与输出一致、`server.port=13001`；第二次 `init` 不打印令牌、config hash 不变；非法 `SCIWORK_PUBLIC_URL`（末尾 `/`）、非法端口、过短 `DEVDOCK_API_TOKEN` 均 exit 1 中文报错且不写半成品 config；未知子命令 exit 1。
-  - `up`（v0.8.0 源码真实重建）：build 成功，`sciwork` + `gitea` 健康；`ps`、`restart`（4s 恢复健康）、`logs sciwork`、`logs nope`（拒绝）均验证；`down` 移除容器/网络且保留 `dockers/data`；随后清理运行时 `.env` / `config/sciwork.yaml` / `data` 内容（仅留 `.gitkeep`），测试端口全部释放，无残留测试容器/网络。
-  - `/devdock/api/v1/health` 返回 `{"name":"sciwork","version":"0.8.0"}`（lead 在最终构建前升到 0.8.0）。
-- **健康/鉴权**：`/` 门户 200（含 `/devdock/` 工作台卡片、空态与路由卡片）；`/devdock/` 200 且 `<base href="/devdock/">`；`/devdock/api/v1/health` 200；无令牌 `/devdock/api/v1/docs/stats` 401；带 config 令牌 200；`DEVDOCK_CONFIG=dockers/config/sciwork.yaml pnpm sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://gitea:3000 --health-path /api/healthz` 经控制 API 添加成功（`source=api`；未自动创建其它路由）。
-- **Gitea 路由**：`/gitea/` 200；Gitea 1.26.4 HTML 中 `appSubUrl` 为 `/gitea`、`appUrl` 为 `http://127.0.0.1:18080/gitea/`（`og:url` 同）；CSS 为 `/gitea/assets/css/index.*.css` 且 200；`/gitea/api/healthz` 200；约 15s 后路由健康 `healthy`，根门户出现 `gitea` 卡片与“运行正常”。
-  - **发现并修复的关键点**：Gitea 1.26 默认 `[server] PUBLIC_URL_DETECTION=legacy` 会按请求 `Host`/`X-Forwarded-Proto` 探测公共 URL；经 sciwork 网关（按反向代理语义把 `Host` 改写为上游 `gitea:3000`）时，安装页/页面的 `appUrl` 会变成 `http://gitea:3000/gitea/`。本部署已设置 `GITEA__server__PUBLIC_URL_DETECTION=never`（强制只用 `ROOT_URL`），修复后 `appUrl` 为 `${SCIWORK_PUBLIC_URL}/gitea/`，HTTPS/域名场景同样以 `ROOT_URL` 为准。
-- 说明：本开发机仓库位于 WSL `/mnt/c`（DrvFs），`chmod 600`/`chown 1000:1000` 在该挂载上显示为 777/0:0（脚本会明确 warn；写入已用 `mode 0o600` + `chmodSync`，属主已用递归 `chownSync`）；在真实 Linux 服务器 ext4 上应为 600 与 1000:1000，部署后用 `stat -c '%a %u:%g' dockers/config/sciwork.yaml dockers/data/gitea` 核对。Windows 上脚本自动跳过 chown。
+- **镜像构建**（`docker build -f dockers/Dockerfile --build-arg NODE_IMAGE=node:22-alpine -t sciwork:local .`，单 package）：
+  - builder：`corepack enable && corepack prepare pnpm@10.18.0 --activate` → pnpm 10.18.0；`pnpm install --frozen-lockfile` → `pnpm build`（tsup → `dist/server/index.js`；vite → `dist/public/`）→ `rm -rf node_modules && pnpm install --prod --frozen-lockfile`（`devDependencies: skipped`）；runtime：`git ca-certificates openssh-client libstdc++` + `dist/` + 生产 `node_modules/` + `package.json`，`CMD ["node","dist/server/index.js"]`。
+  - 构建成功；`better-sqlite3@12.11.1` 在 musl 下安装成功，容器内 `require('better-sqlite3')` 查询通过；`node v22.24.0`、`git 2.56.1`；镜像内 `node_modules` 约 **109.9 MB / 17 个顶层项**，无 `vite`/`tsup`/`typescript`/`vitest`/`react` 等 devDependencies。
+  - 最终镜像 `sciwork:local`：**404,806,107 B（约 405 MB）**（`docker image inspect --format '{{.Size}}'`）。
+  - 备注：构建时 Alpine 镜像源出现过两次偶发 `apk ... I/O error`（git/gcc 下载中断），重试后成功；属网络抖动，非 Dockerfile 逻辑问题。
+- `docker compose -f dockers/compose.yaml config` 通过（默认渲染 `ROOT_URL=http://47.95.1.184/gitea/`、暴露 80/3001、绑定 `dockers/config` 与 `dockers/data`）；测试覆盖 env 后 `ROOT_URL=http://127.0.0.1:18080/gitea/`。
+- **部署脚本**（`node scripts/deploy-docker.mjs init|up|ps|down`，无独立命令行程序）：
+  - `init`（隔离环境变量 `COMPOSE_PROJECT_NAME=sciwork-single-verify`、`SCIWORK_HTTP_PORT=18080`、`SCIWORK_CONTROL_PORT=13001`、`GITEA_HTTP_PORT=13000`、`GITEA_SSH_PORT=12223`、`SCIWORK_PUBLIC_URL=http://127.0.0.1:18080`）：生成 `dockers/.env`、`dockers/config/sciwork.yaml`（`dataDir: /data`、`server.host: 0.0.0.0`、`port: 13001`、`gatewayPort: 80`、`workbenchPath: /devdock`、`apiToken` 32 字符、仅首次打印一次）；WSL DrvFs 上实际权限 777/属主 0:0，脚本按实际 warn（真实 Linux ext4 应为 0600/1000:1000）。
+  - `up`（真实重建单应用镜像并启动）：`sciwork` 与 `gitea` 均 **healthy**；`ps` 正常；`down` 移除容器与网络并保留数据；随后清理 `dockers/.env`、`dockers/config/sciwork.yaml`、`dockers/data` 下运行时内容（仅留 `.gitkeep`），测试端口全部释放，无残留测试容器/网络；现有 `devdock-gitea-1`/`devdock-runner-1` 与 80/3001/3000/2223 未受影响。
+- **健康/鉴权**（`/devdock/api/v1/health` 与 `/api/v1/health` 返回 `{"status":"ok","name":"sciwork","version":"0.9.0",...}`）：
+  - `/` 门户 200；`/devdock/` 200 且 `<base href="/devdock/">`；`/devdock/api/v1/health` 200；无令牌 `/devdock/api/v1/docs/stats` 与 `/api/v1/docs/stats` 均 401 `UNAUTHORIZED`；带 `x-api-token`（config 的 32 字符令牌）均 200；`/mcp` GET 返回 405 `MCP_METHOD_NOT_ALLOWED`（MCP 需 POST，端点存在）。
+  - **手动 `/gitea` 路由（curl 控制 API）**：`POST http://127.0.0.1:13001/api/v1/proxy/routes`（`x-api-token`）body `{"name":"gitea","prefix":"/gitea","stripPrefix":true,"upstreams":["http://gitea:3000"],"healthCheck":{"path":"/api/healthz"}}` → **201**；随后 `GET /gitea/` 200（Gitea 页面）、`/gitea/api/healthz` 200、路由健康 `healthy`、门户 `/` 200。未自动创建任何路由。
+- **init-config 实测**（`scripts/init-config.mjs`，WSL；`tests/server/init-config.test.ts` 8 项全部通过）：
+  - `node --check` 通过；默认运行在 `/tmp` 生成 `~/.config/devdock/config.yaml`（0600、527 B；`token_len=32`、仅打印 1 次、stderr 空）；`server` 默认 `127.0.0.1:3001`、gateway `0.0.0.0:80`、`workbenchPath=/devdock`、docs/gateway/security 默认；shared schema 校验通过。
+  - 显式 `--config/--data-dir/--host/--port/--gateway-host/--gateway-port/--workbench-path` 生效；`DEVDOCK_CONFIG` 回退生效；重复执行不改文件、不打印旧 token；`--force` 生成新 token（新 token 打印 1 次、旧 token 不出现）；已有配置无 token 时补写并保留 dataDir/server port/gateway/security/docs 等字段；非法参数（端口 0/70000、控制=网关、workbench `/` 或尾斜杠、未知参数、缺值、已有 token 时 `--port abc`）均 exit 1 且不写/不改文件；损坏 YAML/非映射对象 exit 1 且原文件不变。
+  - 新增 `DEVDOCK_API_TOKEN`（16–256 字符）指定新 token（不回显；过短报错不写文件）；写入后检查实际权限：`/tmp`（Linux ext4）实际 **600**；WSL `/mnt/c` DrvFs 实际 **777**，脚本现在会明确警告并报告实际权限（不再声称已设置 0600）。
+- 说明：本开发机仓库位于 WSL `/mnt/c`（DrvFs），`chmod 600`/`chown 1000:1000` 在该挂载上显示为 777/0:0；真实 Linux 服务器 ext4 部署后用 `stat -c '%a %u:%g' dockers/config/sciwork.yaml dockers/data/gitea` 核对。

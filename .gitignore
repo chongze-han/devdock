@@ -9,10 +9,6 @@ Thumbs.db
 .devdock/
 tmp/
 *.log
-apps/web/dist/
-apps/server/dist/
-apps/cli/dist/
-packages/*/dist/
 
 # Docker deployment runtime state (scripts/deploy-docker.mjs); keep placeholders and .env.example
 dockers/.env

@@ -1,14 +1,14 @@
 ---
-title: 'devdock 示例文档库导览'
-tags: ['示例', '导航', 'devdock']
+title: 'sciwork 示例文档库导览'
+tags: ['示例', '导航', 'sciwork']
 date: '2026-03-20'
 category: '其他'
-description: 'devdock 自带示例文档库的导览：四类目录、frontmatter 写法、相对链接与本地图片约定。'
+description: 'sciwork 示例文档库的导览：四类目录、frontmatter 写法、相对链接与本地图片约定。'
 ---
 
-# devdock 示例文档库导览
+# sciwork 示例文档库导览
 
-> 这是一套可直接作为 devdock 文档仓库内容的中文示例文档库（v0.4.0 起需将包含这些文件的仓库推送到 GitHub / Gitea 后用 `docs add` 导入，本地目录不再自动索引），覆盖 **科研项目、课程笔记、文献卡片、图书章节** 四类内容。
+> 这是一套可直接作为 sciwork 文档仓库内容的中文示例文档库。v0.4.0 起文档只来自 GitHub / Gitea 仓库：请先把包含这些文件的仓库推送到 GitHub / Gitea，再用 Web 工作台「添加仓库」或 HTTP API（`POST /api/v1/docs/repos`）/ MCP `add_doc_repo` 导入；本地目录不会自动索引。**v0.9.0 无 CLI**（旧 `docs add` 命令已随 CLI 删除）。覆盖 **科研项目、课程笔记、文献卡片、图书章节** 四类内容。
 > 示例中的 project Alpha 为虚构项目，人物、实验数字与内部材料仅用于演示，不代表真实研究结论。
 
 ## 这套示例演示了什么
@@ -71,9 +71,9 @@ description: 'devdock 自带示例文档库的导览：四类目录、frontmatte
 
 ![研究闭环示意图](./assets/research-loop.svg)
 
-> 图片来自本示例库的 `assets/` 目录，由 devdock 的静态资源接口提供；SVG 会带沙箱 CSP 返回。
+> 图片来自本示例库的 `assets/` 目录，由 sciwork 的静态资源接口提供；SVG 会带沙箱 CSP 返回。
 
 ## 继续阅读
 
-- 想了解如何运行：回到仓库根目录阅读 `README.md`（本示例库只链接自身范围内的文档）。
-- 想了解配置与排错：阅读 `docs/guide/installation.md` 与 `docs/guide/troubleshooting.md`。
+- 想了解如何运行/部署：回到仓库根目录阅读 `README.md`（方式一 Node 部署：`node scripts/init-config.mjs` → `pnpm build` → `node dist/server/index.js`；也支持 systemd 与可选 Docker）。
+- 想了解导入/搜索：阅读 `docs/guide/docs-import.md` 与 `docs/guide/search.md`；配置与排错看 `docs/guide/installation.md`、`docs/guide/configuration.md` 与 `docs/guide/troubleshooting.md`。

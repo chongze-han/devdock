@@ -13,7 +13,8 @@
 #   ./data/sciwork -> 容器 /data    （SQLite：devdock.db、repos/ 等）
 #   ./data/gitea -> 容器 /data      （Gitea sqlite、仓库、附件、app.ini 等）
 #
-# 不自动创建任何代理路由；sciwork 启动后按 README 手动添加 /gitea 路由。
+# 不自动创建任何代理路由；sciwork 启动后通过 Web 工作台或控制 API（curl）手动添加 /gitea 路由
+# （见 dockers/README.md 的“手动添加 /gitea 路由”一节 / up 输出）。
 name: ${COMPOSE_PROJECT_NAME:-sciwork}
 
 services:
@@ -37,7 +38,6 @@ services:
       - ./data/sciwork:/data
     environment:
       DEVDOCK_CONFIG: /config/sciwork.yaml
-      DEVDOCK_WEB_DIST_DIR: /app/web
       NODE_ENV: production
       # 供 healthcheck 使用；由 init 生成 config 时写为 server.port。
       SCIWORK_CONTROL_PORT: '${SCIWORK_CONTROL_PORT:-3001}'

@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/drizzle/**',
       'docs/**',
       'pnpm-lock.yaml',
+      'src/client/public/theme-boot.js',
     ],
   },
   js.configs.recommended,
@@ -20,7 +21,7 @@ export default tseslint.config(
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
       parserOptions: {
-        projectService: true,
+        project: ['./tsconfig.server.json', './tsconfig.client.json'],
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -47,7 +48,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/web/**/*.{ts,tsx}'],
+    files: ['src/client/**/*.{ts,tsx}', 'tests/client/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },
     },
@@ -58,6 +59,7 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
     languageOptions: {
       globals: { ...globals.node },
     },
@@ -69,6 +71,13 @@ export default tseslint.config(
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-argument': 'off',
+    },
+  },
+  {
+    files: ['scripts/check-docs.mjs'],
+    rules: {
+      // The docs checker intentionally strips ASCII control characters.
+      'no-control-regex': 'off',
     },
   },
 );

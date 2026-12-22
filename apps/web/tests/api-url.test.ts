@@ -1,0 +1,112 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import {
+  API_BASE_PATH,
+  buildApiUrl,
+  buildQueryString,
+  docDetailUrl,
+  docStatsUrl,
+  docsListUrl,
+  dockerActionUrl,
+  dockerLogsUrl,
+  dockerStatusUrl,
+  healthUrl,
+  proxyRouteUrl,
+  proxyRoutesUrl,
+  reindexUrl,
+  searchUrl,
+} from '../src/lib/api-url';
+
+function searchParamsOf(url: string): URLSearchParams {
+  return new URL(url, 'http://127.0.0.1').searchParams;
+}
+
+describe('buildQueryString', () => {
+  it('skips empty, null and undefined values and keeps insertion order', () => {
+    expect(
+      buildQueryString({
+        page: 2,
+        pageSize: 20,
+        category: undefined,
+        directory: '',
+        tag: null,
+        q: '机器学习',
+      }),
+    ).toBe('?page=2&pageSize=20&q=%E6%9C%BA%E5%99%A8%E5%AD%A6%E4%B9%A0');
+  });
+
+  it('encodes values and returns an empty string when nothing remains', () => {
+    const qs = buildQueryString({ q: 'a b&c=d', tag: '科研 笔记' });
+    expect(qs.startsWith('?')).toBe(true);
+    expect(searchParamsOf(`/x${qs}`).get('q')).toBe('a b&c=d');
+    expect(searchParamsOf(`/x${qs}`).get('tag')).toBe('科研 笔记');
+    expect(buildQueryString({})).toBe('');
+    expect(buildQueryString(undefined)).toBe('');
+    expect(buildQueryString({ q: '' })).toBe('');
+  });
+});
+
+describe('buildApiUrl', () => {
+  it('prefixes /api/v1 and normalises a missing leading slash', () => {
+    expect(API_BASE_PATH).toBe('/api/v1');
+    expect(buildApiUrl('/health')).toBe('/api/v1/health');
+    expect(buildApiUrl('health')).toBe('/api/v1/health');
+    expect(buildApiUrl('/docs/stats')).toBe('/api/v1/docs/stats');
+  });
+
+  it('appends encoded query parameters', () => {
+    const url = buildApiUrl('/docs', { page: 2, category: 'research', tag: '机器学习' });
+    expect(url.startsWith('/api/v1/docs?')).toBe(true);
+    const params = searchParamsOf(url);
+    expect(params.get('page')).toBe('2');
+    expect(params.get('category')).toBe('research');
+    expect(params.get('tag')).toBe('机器学习');
+  });
+
+  it('does not double-encode an already encoded path', () => {
+    const path = '/docs/sample/%E7%A7%91%E7%A0%94/a.md';
+    expect(buildApiUrl(path)).toBe(`/api/v1${path}`);
+  });
+});
+
+describe('resource URL builders', () => {
+  it('builds document list, detail, stats and search URLs', () => {
+    expect(healthUrl()).toBe('/api/v1/health');
+    expect(docStatsUrl()).toBe('/api/v1/docs/stats');
+    expect(reindexUrl()).toBe('/api/v1/docs/reindex');
+
+    const list = docsListUrl({ page: 2, pageSize: 20, category: 'course', tag: '线代' });
+    expect(list.startsWith('/api/v1/docs?')).toBe(true);
+    const listParams = searchParamsOf(list);
+    expect(listParams.get('page')).toBe('2');
+    expect(listParams.get('pageSize')).toBe('20');
+    expect(listParams.get('category')).toBe('course');
+    expect(listParams.get('tag')).toBe('线代');
+    expect(listParams.get('directory')).toBeNull();
+
+    expect(docsListUrl()).toBe('/api/v1/docs?page=1&pageSize=20');
+
+    expect(docDetailUrl('sample/研究 笔记/a#b.md')).toBe(
+      '/api/v1/docs/sample/%E7%A0%94%E7%A9%B6%20%E7%AC%94%E8%AE%B0/a%23b.md',
+    );
+
+    const search = searchUrl('机器学习', { page: 1, pageSize: 20, directory: 'sample/research' });
+    expect(search.startsWith('/api/v1/search?')).toBe(true);
+    const searchParams = searchParamsOf(search);
+    expect(searchParams.get('q')).toBe('机器学习');
+    expect(searchParams.get('directory')).toBe('sample/research');
+    expect(searchParams.get('page')).toBe('1');
+  });
+
+  it('builds proxy and docker URLs', () => {
+    expect(proxyRoutesUrl()).toBe('/api/v1/proxy/routes');
+    expect(proxyRouteUrl('abc-123')).toBe('/api/v1/proxy/routes/abc-123');
+    expect(proxyRouteUrl('id with/slash')).toBe('/api/v1/proxy/routes/id%20with%2Fslash');
+    expect(dockerStatusUrl()).toBe('/api/v1/docker/status');
+    expect(dockerLogsUrl('gitea', 60)).toBe('/api/v1/docker/logs?service=gitea&tail=60');
+    expect(dockerLogsUrl('runner')).toBe('/api/v1/docker/logs?service=runner&tail=100');
+    expect(dockerActionUrl('up')).toBe('/api/v1/docker/up');
+    expect(dockerActionUrl('down')).toBe('/api/v1/docker/down');
+    expect(dockerActionUrl('restart')).toBe('/api/v1/docker/restart');
+  });
+});

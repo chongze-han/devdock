@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 250" width="800" height="250" role="img" aria-labelledby="reading-title reading-desc">
+  <title id="reading-title">文献阅读闭环</title>
+  <desc id="reading-desc">速览、精读、卡片、关联四个步骤组成的文献阅读闭环。此文件名为中文，用于验证静态资源路径的编码处理。</desc>
+  <defs>
+    <marker id="reading-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="798" height="248" rx="20" fill="#fffaf0" stroke="#f0dfc0" stroke-width="2"/>
+  <text x="400" y="45" text-anchor="middle" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="21" font-weight="700" fill="#4a3a1f">文献阅读闭环：一张卡片只回答一个问题</text>
+  <g font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="middle">
+    <g>
+      <circle cx="105" cy="132" r="42" fill="#ffffff" stroke="#d9b775" stroke-width="2.5"/>
+      <text x="105" y="128" font-size="15" font-weight="700" fill="#8a6d3b">01</text>
+      <text x="105" y="152" font-size="19" font-weight="700" fill="#4a3a1f">速览</text>
+      <text x="105" y="207" font-size="13" fill="#6b5a3a">摘要 · 图表 · 结论</text>
+    </g>
+    <g>
+      <circle cx="300" cy="132" r="42" fill="#ffffff" stroke="#d9b775" stroke-width="2.5"/>
+      <text x="300" y="128" font-size="15" font-weight="700" fill="#8a6d3b">02</text>
+      <text x="300" y="152" font-size="19" font-weight="700" fill="#4a3a1f">精读</text>
+      <text x="300" y="207" font-size="13" fill="#6b5a3a">方法 · 证据 · 局限</text>
+    </g>
+    <g>
+      <circle cx="500" cy="132" r="42" fill="#ffffff" stroke="#d9b775" stroke-width="2.5"/>
+      <text x="500" y="128" font-size="15" font-weight="700" fill="#8a6d3b">03</text>
+      <text x="500" y="152" font-size="19" font-weight="700" fill="#4a3a1f">卡片</text>
+      <text x="500" y="207" font-size="13" fill="#6b5a3a">用自己的话重述</text>
+    </g>
+    <g>
+      <circle cx="695" cy="132" r="42" fill="#ffffff" stroke="#d9b775" stroke-width="2.5"/>
+      <text x="695" y="128" font-size="15" font-weight="700" fill="#8a6d3b">04</text>
+      <text x="695" y="152" font-size="19" font-weight="700" fill="#4a3a1f">关联</text>
+      <text x="695" y="207" font-size="13" fill="#6b5a3a">链接到项目与旧卡</text>
+    </g>
+  </g>
+  <g stroke="#8a6d3b" stroke-width="2.5" fill="none" marker-end="url(#reading-arrow)">
+    <path d="M 154 132 L 250 132"/>
+    <path d="M 350 132 L 450 132"/>
+    <path d="M 550 132 L 645 132"/>
+  </g>
+</svg>

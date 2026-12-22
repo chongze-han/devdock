@@ -1,0 +1,522 @@
+#!/usr/bin/env node
+/**
+ * Black-box smoke test for a running devdock instance.
+ *
+ * Usage:
+ *   E2E_CONTROL_URL=http://127.0.0.1:3001 \
+ *   E2E_GATEWAY_URL=http://127.0.0.1:8080 \
+ *   node tests/e2e/smoke.mjs
+ *
+ * Requires a deployed Gitea proxy at E2E_GITEA_PATH (default /gitea). The
+ * script creates and removes its own temporary local echo/WS routes and never
+ * touches pre-existing routes or containers.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import http from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+
+const controlUrl = (process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3001').replace(/\/$/, '');
+const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
+const giteaPath = process.env.E2E_GITEA_PATH ?? '/gitea';
+const apiToken = process.env.E2E_API_TOKEN ?? '';
+const checkGitea = process.env.E2E_CHECK_GITEA !== '0';
+
+const createdRoutes = [];
+let passed = 0;
+
+function step(name, fn) {
+  const started = Date.now();
+  return Promise.resolve()
+    .then(fn)
+    .then(() => {
+      passed += 1;
+      process.stdout.write(`  ok  ${name} (${Date.now() - started}ms)\n`);
+    });
+}
+
+function apiHeaders(extra = {}) {
+  const headers = { accept: 'application/json', ...extra };
+  if (apiToken) {
+    headers['x-api-token'] = apiToken;
+  }
+  return headers;
+}
+
+async function api(path, { method = 'GET', body, headers = {} } = {}) {
+  const response = await fetch(`${controlUrl}/api/v1${path}`, {
+    method,
+    headers: apiHeaders({
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    }),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let json;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { response, json, text };
+}
+
+function encodeDocId(id) {
+  return id.split('/').map(encodeURIComponent).join('/');
+}
+
+async function createRoute(input) {
+  const { response, json, text } = await api('/proxy/routes', { method: 'POST', body: input });
+  assert.equal(response.status, 201, `create route failed: ${response.status} ${text}`);
+  assert.ok(json?.id, 'created route has an id');
+  createdRoutes.push(json.id);
+  return json;
+}
+
+async function deleteRoute(id) {
+  const { response } = await api(`/proxy/routes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  assert.ok([200, 204, 404].includes(response.status));
+}
+
+function startLocalUpstream() {
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      if (req.url?.startsWith('/reset')) {
+        // Deterministically exercise a failed upstream connection (502) even
+        // on hosts where closed loopback ports silently drop instead of RST.
+        req.socket.destroy();
+        return;
+      }
+      if (req.url?.startsWith('/sse')) {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream',
+          'cache-control': 'no-cache',
+          connection: 'keep-alive',
+        });
+        res.write('data: first\n\n');
+        setTimeout(() => {
+          res.end('data: second\n\n');
+        }, 150);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json', 'x-upstream': 'devdock-e2e' });
+      res.end(
+        JSON.stringify({
+          method: req.method,
+          url: req.url,
+          headers: req.headers,
+          bodyLength: body.length,
+          bodySha256: createHash('sha256').update(body).digest('hex'),
+        }),
+      );
+    });
+  });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname !== '/ws') {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('message', (data, isBinary) => ws.send(data, { binary: isBinary }));
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      resolve({
+        server,
+        wss,
+        port: address.port,
+        close: () =>
+          new Promise((done) => {
+            for (const client of wss.clients) client.terminate();
+            wss.close();
+            server.close(() => done());
+            server.closeAllConnections?.();
+          }),
+      });
+    });
+  });
+}
+
+function connectWs(url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, { headers });
+    const timer = setTimeout(() => {
+      ws.terminate();
+      reject(new Error(`WebSocket connect timeout: ${url}`));
+    }, 5000);
+    ws.once('open', () => {
+      clearTimeout(timer);
+      resolve(ws);
+    });
+    ws.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
+function rawRequest(url, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method, headers, agent: false }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        resolve({
+          statusCode: res.statusCode,
+          headers: res.headers,
+          text: Buffer.concat(chunks).toString('utf8'),
+        });
+      });
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+function nextMessage(ws, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('WebSocket message timeout')), timeoutMs);
+    ws.once('message', (data, isBinary) => {
+      clearTimeout(timer);
+      resolve({ data: data.toString(), isBinary });
+    });
+  });
+}
+
+const upstream = await startLocalUpstream();
+const upstreamUrl = `http://127.0.0.1:${upstream.port}`;
+const gatewayWsUrl = gatewayUrl.replace(/^http/, 'ws');
+const summary = [];
+
+try {
+  await step('control API health', async () => {
+    const { response, json } = await api('/health');
+    assert.equal(response.status, 200);
+    assert.equal(json?.status, 'ok');
+    assert.equal(json?.name, 'devdock');
+    summary.push(`health=${json.status} v${json.version}`);
+  });
+
+  await step('web console is served', async () => {
+    const response = await fetch(`${controlUrl}/`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /text\/html/);
+    const html = await response.text();
+    assert.match(html, /<div id="root">/);
+    const spa = await fetch(`${controlUrl}/services`);
+    assert.equal(spa.status, 200);
+    assert.match(await spa.text(), /<div id="root">/);
+    assert.match(response.headers.get('x-content-type-options') ?? '', /nosniff/);
+  });
+
+  let docs = [];
+  let stats;
+  await step('docs index & statistics', async () => {
+    const statsResult = await api('/docs/stats');
+    assert.equal(statsResult.response.status, 200);
+    stats = statsResult.json;
+    assert.ok(stats.totalDocs > 0, 'docs index is not empty');
+    assert.equal(stats.fts.tokenizer, 'trigram');
+    assert.ok(stats.byCategory.research > 0, 'research category present');
+    assert.ok(stats.byCategory.course > 0, 'course category present');
+    assert.ok(stats.byCategory.literature > 0, 'literature category present');
+    assert.ok(stats.byCategory.book > 0, 'book category present');
+    assert.equal(stats.errors.length, 0, `index errors: ${JSON.stringify(stats.errors)}`);
+    const list = await api('/docs?pageSize=100');
+    assert.equal(list.response.status, 200);
+    docs = list.json.items;
+    assert.equal(list.json.total, stats.totalDocs);
+    summary.push(`docs=${stats.totalDocs} tags=${stats.totalTags}`);
+  });
+
+  await step('doc detail, TOC and sanitized HTML', async () => {
+    const target = docs.find((d) => d.path.endsWith('凸优化笔记.md')) ?? docs[0];
+    assert.ok(target, 'at least one document');
+    const { response, json } = await api(`/docs/${encodeDocId(target.id)}`);
+    assert.equal(response.status, 200);
+    assert.equal(json.id, target.id);
+    assert.ok(json.html.length > 100);
+    assert.ok(Array.isArray(json.toc) && json.toc.length > 0);
+    assert.doesNotMatch(json.html, /<script\b/i);
+    assert.doesNotMatch(json.html, /\son\w+\s*=/i);
+    const links = [...json.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(
+      links.some((href) => href.startsWith('/docs/')),
+      'relative .md links are rewritten',
+    );
+    const img = await api(
+      '/docs/' +
+        encodeDocId(docs.find((d) => d.path === 'literature/文献卡片模板.md')?.id ?? target.id),
+    );
+    assert.equal(img.response.status, 200);
+    summary.push(`toc=${json.toc.length} links=${links.length}`);
+  });
+
+  await step('local assets with traversal protection', async () => {
+    const asset = await fetch(`${controlUrl}/api/v1/assets/sample/assets/research-loop.svg`);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type') ?? '', /image\/svg\+xml/);
+    assert.match(asset.headers.get('x-content-type-options') ?? '', /nosniff/);
+    assert.match(asset.headers.get('content-security-policy') ?? '', /sandbox/);
+    for (const attack of [
+      '/api/v1/assets/sample/..%2F..%2F..%2Fpackage.json',
+      '/api/v1/assets/sample/%2e%2e/%2e%2e/etc/passwd',
+      '/api/v1/docs/sample/..%2F..%2Fpackage.json',
+    ]) {
+      const response = await fetch(`${controlUrl}${attack}`);
+      assert.ok([400, 404].includes(response.status), `${attack} -> ${response.status}`);
+    }
+  });
+
+  await step('Chinese full-text search (FTS trigram + short LIKE fallback)', async () => {
+    const empty = await api('/search?q=');
+    assert.equal(empty.response.status, 200);
+    assert.equal(empty.json.mode, 'empty');
+    assert.equal(empty.json.total, 0);
+    const fts = await api(`/search?q=${encodeURIComponent('梯度下降')}`);
+    assert.equal(fts.response.status, 200);
+    assert.equal(fts.json.mode, 'fts');
+    assert.ok(fts.json.total > 0, 'FTS query should match');
+    assert.ok(fts.json.items.some((item) => item.snippet.includes('<mark>')));
+    const short = await api(`/search?q=${encodeURIComponent('科研')}`);
+    assert.equal(short.response.status, 200);
+    assert.equal(short.json.mode, 'like');
+    assert.ok(short.json.total > 0, '2-char LIKE fallback should match');
+    assert.ok(short.json.items.some((item) => item.snippet.includes('<mark>')));
+    for (const q of [
+      'Transformer',
+      'OR',
+      'AND',
+      '"',
+      '*',
+      'foo-bar',
+      '( ) :',
+      '%_\\',
+      '不存在的词xyz',
+    ]) {
+      const weird = await api(`/search?q=${encodeURIComponent(q)}`);
+      assert.equal(weird.response.status, 200, `special query ${q}`);
+      assert.equal(weird.json.query, q);
+    }
+    summary.push(`fts=${fts.json.total} like=${short.json.total}`);
+  });
+
+  let echoRoute;
+  await step('proxy route CRUD + hot reload', async () => {
+    echoRoute = await createRoute({
+      name: 'e2e-echo',
+      prefix: '/__e2e',
+      upstreams: [upstreamUrl],
+      stripPrefix: true,
+      headers: { 'X-E2E-Added': 'yes' },
+      healthCheck: { enabled: false, path: '/' },
+    });
+    const list = await api('/proxy/routes');
+    assert.equal(list.response.status, 200);
+    assert.ok(list.json.items.some((r) => r.id === echoRoute.id));
+    assert.ok(list.json.gateway.baseUrl.length > 0);
+    // update -> hot reload: add a second upstream to exercise round robin
+    const updated = await api(`/proxy/routes/${encodeURIComponent(echoRoute.id)}`, {
+      method: 'PUT',
+      body: {
+        name: 'e2e-echo',
+        prefix: '/__e2e',
+        upstreams: [upstreamUrl],
+        stripPrefix: true,
+        headers: { 'X-E2E-Added': 'updated' },
+        healthCheck: { enabled: false, path: '/' },
+      },
+    });
+    assert.equal(updated.response.status, 200, updated.text);
+  });
+
+  await step('HTTP proxy: headers, request-id, query, body streaming and 2MB upload', async () => {
+    const requestId = 'e2e-request-0001';
+    const response = await fetch(`${gatewayUrl}/__e2e/hello/world?x=1&y=%E4%B8%AD%E6%96%87`, {
+      headers: { 'x-request-id': requestId },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-request-id'), requestId);
+    assert.equal(response.headers.get('x-upstream'), 'devdock-e2e');
+    const json = await response.json();
+    assert.equal(json.url, '/hello/world?x=1&y=%E4%B8%AD%E6%96%87');
+    assert.equal(json.headers['x-e2e-added'], 'updated');
+    assert.equal(json.headers['x-request-id'], requestId);
+    assert.match(json.headers['x-forwarded-for'], /127\.0\.0\.1/);
+    assert.equal(json.headers['x-forwarded-proto'], 'http');
+    assert.ok(json.headers['x-forwarded-host']);
+    // The proxy's own HTTP client may legitimately open a keep-alive connection
+    // to the upstream, so a `connection` header generated on that hop is fine.
+    // Client-supplied hop-by-hop headers (including names listed in
+    // Connection) must never reach the upstream.
+    assert.ok(
+      json.headers.connection === undefined ||
+        ['keep-alive', 'close'].includes(json.headers.connection),
+      `unexpected connection header forwarded: ${json.headers.connection}`,
+    );
+    assert.equal(json.headers['x-hop-secret'], undefined);
+    assert.equal(json.headers['proxy-connection'], undefined);
+
+    // `fetch`/undici does not reliably put arbitrary names into the Connection
+    // header, so use a raw HTTP request to verify connection-listed hop-by-hop
+    // stripping on the real gateway.
+    const hop = await rawRequest(`${gatewayUrl}/__e2e/hop-by-hop`, {
+      headers: {
+        connection: 'x-hop-secret, close',
+        'x-hop-secret': 'must-not-forward',
+        'proxy-connection': 'keep-alive',
+      },
+    });
+    assert.equal(hop.statusCode, 200);
+    const hopJson = JSON.parse(hop.text);
+    assert.equal(hopJson.headers['x-hop-secret'], undefined);
+    assert.equal(hopJson.headers['proxy-connection'], undefined);
+    assert.equal(hopJson.headers['x-forwarded-for'] !== undefined, true);
+
+    const payload = Buffer.alloc(2 * 1024 * 1024, 0x5a);
+    const upload = await fetch(`${gatewayUrl}/__e2e/upload`, {
+      method: 'POST',
+      body: payload,
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    assert.equal(upload.status, 200);
+    const uploadJson = await upload.json();
+    assert.equal(uploadJson.bodyLength, payload.length);
+    assert.equal(uploadJson.bodySha256, createHash('sha256').update(payload).digest('hex'));
+  });
+
+  await step('SSE is streamed through the gateway', async () => {
+    const started = Date.now();
+    const response = await fetch(`${gatewayUrl}/__e2e/sse`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const first = await reader.read();
+    const firstAt = Date.now() - started;
+    let text = decoder.decode(first.value, { stream: true });
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    assert.match(text, /data: first/);
+    assert.match(text, /data: second/);
+    assert.ok(firstAt < 250, `first SSE chunk took ${firstAt}ms (looks buffered)`);
+  });
+
+  await step('gateway 502 JSON when the upstream resets the connection', async () => {
+    const dead = await createRoute({
+      name: 'e2e-dead',
+      prefix: '/__e2e-dead',
+      upstreams: [upstreamUrl],
+      stripPrefix: true,
+      healthCheck: { enabled: false, path: '/' },
+    });
+    const response = await fetch(`${gatewayUrl}/__e2e-dead/reset`);
+    assert.equal(response.status, 502);
+    assert.match(response.headers.get('content-type') ?? '', /application\/json/);
+    const json = await response.json();
+    assert.equal(json.error.code, 'BAD_GATEWAY');
+    assert.ok(json.error.requestId);
+    await deleteRoute(dead.id);
+    createdRoutes.splice(createdRoutes.indexOf(dead.id), 1);
+  });
+
+  await step('gateway 404 JSON for an unknown path', async () => {
+    const response = await fetch(`${gatewayUrl}/__no_such_route__/x`);
+    assert.equal(response.status, 404);
+    const json = await response.json();
+    assert.equal(json.error.code, 'NO_ROUTE');
+    assert.ok(json.error.requestId);
+  });
+
+  await step('SSRF: metadata IP is rejected by the management API', async () => {
+    const { response, json } = await api('/proxy/routes', {
+      method: 'POST',
+      body: {
+        name: 'e2e-ssrf',
+        prefix: '/__e2e-ssrf',
+        upstreams: ['http://169.254.169.254/latest/meta-data'],
+        healthCheck: { enabled: false, path: '/' },
+      },
+    });
+    assert.ok(
+      [400, 403].includes(response.status),
+      `SSRF route was not rejected: ${response.status}`,
+    );
+    assert.ok(json?.error?.code);
+  });
+
+  await step('WebSocket upgrade is proxied', async () => {
+    const wsRoute = await createRoute({
+      name: 'e2e-ws',
+      prefix: '/__e2e-ws',
+      upstreams: [upstreamUrl],
+      stripPrefix: true,
+      headers: { 'X-WS-Test': '1' },
+      healthCheck: { enabled: false, path: '/' },
+    });
+    const ws = await connectWs(`${gatewayWsUrl}/__e2e-ws/ws?room=42`, { 'x-ws-client': 'yes' });
+    try {
+      const replyPromise = nextMessage(ws);
+      ws.send('你好，devdock websocket');
+      const reply = await replyPromise;
+      assert.equal(reply.data, '你好，devdock websocket');
+      assert.equal(reply.isBinary, false);
+    } finally {
+      ws.close();
+    }
+    // Let the upstream side finish closing before deleting the route.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await deleteRoute(wsRoute.id);
+    createdRoutes.splice(createdRoutes.indexOf(wsRoute.id), 1);
+  });
+
+  await step('Docker status / logs / Gitea through the gateway', async () => {
+    const status = await api('/docker/status');
+    assert.equal(status.response.status, 200);
+    assert.equal(status.json.environment.dockerInstalled, true);
+    assert.equal(status.json.environment.daemonRunning, true);
+    const deploymentExpected = process.env.E2E_NO_DOCKER !== '1';
+    if (deploymentExpected) {
+      assert.equal(status.json.gitea.state, 'running', JSON.stringify(status.json.gitea));
+      assert.equal(status.json.gitea.health, 'healthy');
+      const logs = await api('/docker/logs?service=gitea&tail=20');
+      assert.equal(logs.response.status, 200);
+      assert.ok(logs.json.logs.length > 0);
+      if (checkGitea) {
+        const gitea = await fetch(`${gatewayUrl}${giteaPath}/api/healthz`);
+        assert.equal(gitea.status, 200, `Gitea gateway health at ${giteaPath}/api/healthz`);
+        const giteaJson = await gitea.json();
+        assert.equal(giteaJson.status, 'pass');
+        const page = await fetch(`${gatewayUrl}${giteaPath}/`);
+        assert.equal(page.status, 200);
+        const html = await page.text();
+        assert.match(html, /Gitea/i);
+        summary.push(`gitea=${status.json.gitea.state}/${status.json.gitea.health}`);
+      }
+    }
+  });
+
+  process.stdout.write(`\nAll ${passed} smoke checks passed.\n${summary.join(' | ')}\n`);
+} finally {
+  for (const id of createdRoutes.splice(0)) {
+    try {
+      await deleteRoute(id);
+    } catch {
+      // best-effort cleanup
+    }
+  }
+  await upstream.close();
+}

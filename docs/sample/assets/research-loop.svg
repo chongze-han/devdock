@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" role="img" aria-labelledby="loop-title loop-desc">
+  <title id="loop-title">研究闭环示意</title>
+  <desc id="loop-desc">问题、阅读、假设、实验、写作五个环节组成的研究闭环。</desc>
+  <defs>
+    <linearGradient id="loop-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f3f7ff"/>
+      <stop offset="1" stop-color="#eefaf6"/>
+    </linearGradient>
+    <marker id="loop-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#5b6b8c"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="298" rx="22" fill="url(#loop-bg)" stroke="#dbe4f3" stroke-width="2"/>
+  <text x="480" y="49" text-anchor="middle" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="22" font-weight="700" fill="#1f2a44">研究闭环：从问题到可复用的知识</text>
+  <g font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" text-anchor="middle">
+    <g>
+      <rect x="38" y="100" width="148" height="96" rx="16" fill="#ffffff" stroke="#b9c9ea" stroke-width="2"/>
+      <text x="112" y="127" font-size="13" font-weight="700" fill="#7b8bab">01 · QUESTION</text>
+      <text x="112" y="155" font-size="20" font-weight="700" fill="#1f2a44">问题</text>
+      <text x="112" y="178" font-size="13" fill="#5b6b8c">定义边界与成功标准</text>
+    </g>
+    <g>
+      <rect x="214" y="100" width="148" height="96" rx="16" fill="#ffffff" stroke="#b9c9ea" stroke-width="2"/>
+      <text x="288" y="127" font-size="13" font-weight="700" fill="#7b8bab">02 · READ</text>
+      <text x="288" y="155" font-size="20" font-weight="700" fill="#1f2a44">阅读</text>
+      <text x="288" y="178" font-size="13" fill="#5b6b8c">卡片化输入与批判</text>
+    </g>
+    <g>
+      <rect x="390" y="100" width="148" height="96" rx="16" fill="#ffffff" stroke="#b9c9ea" stroke-width="2"/>
+      <text x="464" y="127" font-size="13" font-weight="700" fill="#7b8bab">03 · HYPOTHESIS</text>
+      <text x="464" y="155" font-size="20" font-weight="700" fill="#1f2a44">假设</text>
+      <text x="464" y="178" font-size="13" fill="#5b6b8c">写清可证伪的预测</text>
+    </g>
+    <g>
+      <rect x="566" y="100" width="148" height="96" rx="16" fill="#ffffff" stroke="#b9c9ea" stroke-width="2"/>
+      <text x="640" y="127" font-size="13" font-weight="700" fill="#7b8bab">04 · EXPERIMENT</text>
+      <text x="640" y="155" font-size="20" font-weight="700" fill="#1f2a44">实验</text>
+      <text x="640" y="178" font-size="13" fill="#5b6b8c">留痕、对照与复盘</text>
+    </g>
+    <g>
+      <rect x="742" y="100" width="148" height="96" rx="16" fill="#ffffff" stroke="#b9c9ea" stroke-width="2"/>
+      <text x="816" y="127" font-size="13" font-weight="700" fill="#7b8bab">05 · WRITE</text>
+      <text x="816" y="155" font-size="20" font-weight="700" fill="#1f2a44">写作</text>
+      <text x="816" y="178" font-size="13" fill="#5b6b8c">沉淀结论与下一步</text>
+    </g>
+  </g>
+  <g stroke="#5b6b8c" stroke-width="2.5" fill="none" marker-end="url(#loop-arrow)">
+    <path d="M 190 148 L 206 148"/>
+    <path d="M 366 148 L 382 148"/>
+    <path d="M 542 148 L 558 148"/>
+    <path d="M 718 148 L 734 148"/>
+    <path d="M 816 204 C 816 262, 112 262, 112 204"/>
+  </g>
+  <text x="480" y="282" text-anchor="middle" font-family="'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif" font-size="13" fill="#5b6b8c">每一轮写作都会暴露新的问题，再回到起点开始下一轮。</text>
+</svg>

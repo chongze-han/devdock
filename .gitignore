@@ -9,13 +9,8 @@ Thumbs.db
 .devdock/
 tmp/
 *.log
-apps/web/dist/
-apps/server/dist/
-apps/cli/dist/
-packages/*/dist/
 
-# Docker deployment runtime state (scripts/deploy-docker.mjs); keep placeholders and .env.example
-dockers/.env
-dockers/config/sciwork.yaml
-dockers/data/*
-!dockers/data/.gitkeep
+# Optional local Docker runtime data / config (never commit tokens or databases)
+sciwork-config/
+sciwork-data/
+sciwork-docker/

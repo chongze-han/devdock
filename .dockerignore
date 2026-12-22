@@ -1,0 +1,37 @@
+# Build context = repository root. Keep only the single-package sources and
+# lockfile needed for `pnpm install --frozen-lockfile` and `pnpm build`
+# (tsup -> dist/server, vite -> dist/public); Dockerfile is never ignored.
+
+# VCS / editor / CI / local agent state
+.git
+.gitignore
+.gitattributes
+.github
+.editorconfig
+.prettierrc
+.prettierignore
+.devdock
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+
+# Documentation, tests, helper scripts and local deployment data not needed to build
+docs
+tests
+scripts
+*.md
+CHANGELOG.md
+sciwork-config
+sciwork-data
+sciwork-docker
+.env
+.env.*
+
+# Installed dependencies and build outputs (rebuilt inside the builder stage)
+node_modules
+dist
+coverage
+*.tsbuildinfo
+*.log
+tmp

@@ -4,7 +4,7 @@
  *
  * Usage:
  *   E2E_CONTROL_URL=http://127.0.0.1:3001 \
- *   E2E_GATEWAY_URL=http://127.0.0.1:8080 \
+ *   E2E_GATEWAY_URL=http://127.0.0.1 \
  *   E2E_REPO_URL=https://github.com/owner/repo \
  *   E2E_REPO_FOLDER=docs \
  *   node tests/e2e/smoke.mjs
@@ -20,7 +20,7 @@ import http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 
 const controlUrl = (process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3001').replace(/\/$/, '');
-const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
+const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1').replace(/\/$/, '');
 const apiToken = process.env.E2E_API_TOKEN ?? '';
 const workbenchPath = (process.env.E2E_WORKBENCH_PATH ?? '/devdock').replace(/\/+$/, '');
 const repoUrl = process.env.E2E_REPO_URL;
@@ -65,6 +65,35 @@ async function api(path, { method = 'GET', body, headers = {} } = {}) {
   });
   const text = await response.text();
   let json;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { response, json, text };
+}
+
+/** Send one JSON-RPC request to the gateway MCP endpoint (`/mcp`). */
+async function mcpRpc(method, params, { id = 1, token = apiToken } = {}) {
+  const headers = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+  };
+  if (token) {
+    headers['x-api-token'] = token;
+  }
+  const response = await fetch(`${gatewayUrl}/mcp`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id,
+      method,
+      ...(params === undefined ? {} : { params }),
+    }),
+  });
+  const text = await response.text();
+  let json = null;
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
@@ -288,6 +317,59 @@ try {
       });
       assert.equal(detail.status, 200);
     }
+  });
+
+  await step('MCP endpoint: auth, initialize, tools/list and tools/call', async () => {
+    if (apiToken) {
+      const denied = await mcpRpc('ping', undefined, { token: null });
+      assert.equal(denied.response.status, 401, 'MCP rejects a missing token');
+      assert.ok(denied.json?.error, 'MCP auth failure is a JSON-RPC error');
+      assert.equal(denied.text.includes(apiToken), false, 'MCP error does not echo the token');
+    }
+
+    const initialized = await mcpRpc('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'sciwork-smoke', version: '1.0' },
+    });
+    assert.equal(initialized.response.status, 200, initialized.text);
+    assert.equal(initialized.json?.result?.serverInfo?.name, 'sciwork');
+    assert.equal(initialized.json?.result?.serverInfo?.version, '0.9.1');
+    assert.equal(initialized.response.headers.get('mcp-session-id'), null, 'stateless MCP');
+
+    const ping = await mcpRpc('ping');
+    assert.equal(ping.response.status, 200);
+    assert.deepEqual(ping.json?.result, {});
+
+    const listed = await mcpRpc('tools/list', {});
+    assert.equal(listed.response.status, 200, listed.text);
+    const names = (listed.json?.result?.tools ?? []).map((tool) => tool.name);
+    assert.equal(names.length, 17, 'all 17 MCP tools are listed');
+    for (const expected of [
+      'search_docs',
+      'get_doc',
+      'list_doc_repos',
+      'create_proxy_route',
+      'get_status',
+    ]) {
+      assert.ok(names.includes(expected), `tools/list includes ${expected}`);
+    }
+
+    const called = await mcpRpc('tools/call', {
+      name: 'list_doc_repos',
+      arguments: {},
+    });
+    assert.equal(called.response.status, 200, called.text);
+    assert.notEqual(called.json?.result?.isError, true, called.text);
+    const payload = JSON.parse(called.json?.result?.content?.[0]?.text ?? 'null');
+    assert.ok(Array.isArray(payload?.items), 'MCP list_doc_repos returns its JSON payload');
+
+    const status = await mcpRpc('tools/call', { name: 'get_status', arguments: {} });
+    assert.equal(status.response.status, 200, status.text);
+    const statusPayload = JSON.parse(status.json?.result?.content?.[0]?.text ?? 'null');
+    assert.equal(statusPayload?.status, 'ok');
+    assert.equal(statusPayload?.name, 'sciwork');
+    assert.equal(statusPayload?.version, '0.9.1');
   });
 
   let repoCard;

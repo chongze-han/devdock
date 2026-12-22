@@ -3,5 +3,4 @@ dist
 coverage
 pnpm-lock.yaml
 *.tsbuildinfo
-apps/web/dist
-packages/core/drizzle
+src/server/core/drizzle

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * devdock 文档自检脚本（零第三方依赖，直接 `node scripts/check-docs.mjs` 运行）。
+ * sciwork 文档自检脚本（零第三方依赖，直接 `node scripts/check-docs.mjs` 运行）。
  *
  * 检查内容：
  *  1. docs/sample 下的 Markdown 数量、四类目录覆盖、frontmatter 字段与取值；
@@ -9,7 +9,7 @@
  *  4. README.md 与 docs/guide/*.md 中的本地相对链接是否存在。
  *
  * 注意：这里使用轻量 frontmatter 解析（仅覆盖示例里用到的单行 YAML 写法）。
- * 真正的 YAML 合法性、渲染与 XSS 清洗由 @devdock/core 的单测和真实索引验证。
+ * 真正的 YAML 合法性、渲染与 XSS 清洗由 src/server/core 的单测和真实索引验证。
  * 使用 `--verbose` 可以查看每个文件的检查详情。
  */
 
@@ -21,7 +21,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sampleRoot = join(root, 'docs', 'sample');
 const verbose = process.argv.includes('--verbose');
 
-/** 与 packages/shared/src/constants.ts 的 DOC_CATEGORY_ALIASES 保持一致。 */
+/** 与 src/shared/constants.ts 的 DOC_CATEGORY_ALIASES 保持一致。 */
 const CATEGORY_ALIASES = {
   research: 'research',
   科研: 'research',
@@ -481,7 +481,7 @@ if (!existsSync(readmePath)) {
 // 输出
 // ---------------------------------------------------------------------------
 
-process.stdout.write('devdock 文档自检\n');
+process.stdout.write('sciwork 文档自检\n');
 process.stdout.write(`  docs/sample: ${sampleFiles.length} 篇 Markdown\n`);
 process.stdout.write(
   `    research ${counts.research} | course ${counts.course} | literature ${counts.literature} | book ${counts.book} | other ${otherCount}\n`,

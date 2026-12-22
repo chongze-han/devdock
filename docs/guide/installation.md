@@ -1,216 +1,309 @@
-# 安装与快速开始
+# 安装与快速部署
 
-> 适用于 sciwork 0.8.x（原 devdock）。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
+> 适用于 sciwork **0.9.x**。主部署方式是 **方式一 Node**；下一步读 [配置参考](./configuration.md)，遇到问题看 [故障排查](./troubleshooting.md)。
 
-sciwork 是一个**本地优先、也可直接服务器部署**的文档坞：GitHub / Gitea 仓库文档库、中文全文搜索、文档仓库管理与通用动态反向代理。它在本机以单个 Node.js 进程运行，**Node/CLI 部署不需要 Docker**（v0.3.0 起移除 CLI 运行时 Docker 编排）；**v0.8.0 另提供可选的 Docker Compose 部署**（`dockers/` + `scripts/deploy-docker.mjs`，同时运行 sciwork + Gitea，见 §2.4）。v0.4.0 起文档来源仅支持 GitHub / Gitea 仓库；v0.7.0 起网关默认 `0.0.0.0:80`、根路径 `/` 为导航门户、`/devdock/` 为内置工作台。
+sciwork 是一个**单应用、单 package** 的本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索、MCP 工具服务、通用动态反向代理与 Web 网关工作台。v0.9.0 起：
+
+- **没有 CLI**：旧 CLI（v0.8 及更早的命令）已删除，不再提供；`apps/cli`、`@devdock/cli` 不存在。
+- **主推方式一 Node**：`pnpm install --frozen-lockfile` → `node scripts/init-config.mjs` → `pnpm build` → `node dist/server/index.js`；配置/令牌用 `init-config`，进程守护用 systemd/supervisor，日常管理用 **Web / HTTP API / MCP**。
+- **Docker 可选（v0.9.1：根 Dockerfile 单应用）**：`docker build -t sciwork:local .`；只运行 sciwork（不含其它服务容器/部署脚本）；挂载 `/config/sciwork.yaml` 与 `/data`；Gitea 等外部服务自行运行并手动加 `/gitea` 路由。详见 §7。
+- 兼容旧标识：`DEVDOCK_*`、`~/.config/devdock/config.yaml`、`~/.devdock`、`/devdock`、`devdock.db`、`x-devdock-workbench-path` 等；旧配置/数据无需迁移。
 
 ## 1. 前置条件
 
-| 依赖        | 要求                               | 说明                                                                                                                             |
-| ----------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js     | **≥ 20，推荐 22 LTS**              | 仓库 `engines.node` 为 `>=20`；tsup 目标 `node20`。请使用 WSL/Linux/macOS 的 Node，不要与 Windows 侧 Node 混跑                   |
-| pnpm        | **≥ 9**（仓库锁定 `pnpm@12.30.1`） | 根 `package.json` 的 `packageManager` 为 `pnpm@12.30.1`；建议 corepack 或安装同版本                                              |
-| git（可选） | 建议 ≥ 2.25                        | 仅 `docs add` / `docs sync` 由**服务端**克隆/同步 GitHub/Gitea 仓库时需要；缺失只会在 `doctor` 中警告                            |
-| 浏览器      | 现代浏览器                         | 网关工作台 `http://localhost/devdock/`、导航门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/`（默认端口 80，省略端口） |
+| 依赖            | 要求                                                                                                         | 说明                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Node.js         | **≥ 20，推荐 22 LTS**                                                                                        | `engines.node >=20`、tsup `node20`；请用 WSL/Linux/macOS 的 Node；服务器 systemd 中 `/usr/bin/node` 按 `command -v node` 调整        |
+| pnpm            | **10.18.0**（`packageManager`；`engines.pnpm >=9`）                                                          | 单 package、**无 workspace**；`corepack enable && corepack prepare pnpm@10.18.0 --activate`；安装用 `pnpm install --frozen-lockfile` |
+| git（可选）     | 建议 ≥ 2.25                                                                                                  | 仅服务端文档仓库导入/同步（`docs/repos`、MCP 仓库工具）需要；缺失不影响启动                                                          |
+| 浏览器          | 现代浏览器                                                                                                   | 工作台 `http://localhost/devdock/`；导航门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/`                                  |
+| systemd（可选） | Linux systemd                                                                                                | 服务器常驻推荐；见 §5；也可用其它 supervisor/前台运行                                                                                |
+| Docker（可选）  | Docker Engine（`docker build`/`docker run`；无需其它容器编排工具）+ 宿主机 Node ≥20/pnpm（运行 init-config） | 仅根 `Dockerfile` 单应用 `sciwork` 镜像；不含其它服务容器/部署脚本；主方式一不需要 Docker                                            |
 
-- **Node/CLI 方式不需要 Docker**，运行时也不编排容器；**也可选 Docker Compose 部署**（`pnpm run deploy-docker.mjs init` / `up`，含 sciwork + Gitea，见 §2.4 与 [`dockers/README.md`](../../dockers/README.md)）。不用 Docker 时，Gitea 等请自行部署/托管，用通用 `routes add` 或 `docs add` 接入。
-- **默认监听**：控制 API/Web `127.0.0.1:3001`（**仅本机**）；网关 `0.0.0.0:80`（服务器可直接部署；本机用 `localhost`）；工作台路径 `/devdock`。**这些默认值仅用于新配置**；已有配置显式值保留（旧 `gatewayPort: 8080` 等不会被强制改）。
-- 端口 80 在 Linux 上可能需要 root/CAP_NET_BIND_SERVICE；若被占用、无权限或只想本机使用：`init` 交互换端口，或 `DEVDOCK_GATEWAY_HOST=127.0.0.1 DEVDOCK_GATEWAY_PORT=18480`（之后 URL 用 `http://localhost:18480/devdock/`）。
-- **WSL2（Windows 推荐）**：在 WSL 里装 Node/pnpm（git 按需），命令都在 WSL shell 中执行；Windows 只用浏览器访问。
-- **Linux**：原生支持；后台服务用 `pnpm sciwork serve --daemon`（不提供 systemd 单元/开机自启）。
-- **macOS**：Homebrew Node 22 即可。
-- **Windows 原生**：Node/pnpm 可在 PowerShell 运行，但仓库脚本/文档按 POSIX 编写，推荐统一用 WSL。
-- 若 `better-sqlite3` 没有匹配的预编译二进制，`pnpm install` 会走源码编译，需要 `python3`、`make`、`g++`（Linux/WSL 可用 `sudo apt-get install -y python3 make g++`）。
-- 参考开发环境（仅参考）：WSL2 + Node 26.15.1、pnpm 12.30.1；以 `node -v`、`pnpm -v` 为准。推荐基线仍是 Node 22 LTS + pnpm 12。
+- **`pnpm.onlyBuiltDependencies`**：pnpm 10 默认不执行依赖的安装脚本；根 `package.json` 显式允许 `better-sqlite3` 与 `esbuild` 运行原生下载/编译。不要用 `--ignore-scripts` 跳过原生模块；Alpine/WSL 无预编译时需 `python3 make g++`（Docker 镜像的 builder 已安装）。若安装时提示 ignored build scripts，检查 pnpm 是否 10.18.0/lockfile 是否一致。
+- **端口默认**（新配置；已有配置显式值保留）：控制 API/Web `127.0.0.1:3001`（仅本机、不直接对外）；网关 `0.0.0.0:80`（服务器可直接部署、本机 `localhost` 80 省略端口），并提供门户 `/`、工作台 `/devdock/`、**MCP `/mcp`（仅网关）**；用户路由示例 `/gitea`（手动添加）。
+- **80 端口**：Linux 绑定 80 需 root 或 `CAP_NET_BIND_SERVICE`（systemd 示例用 `AmbientCapabilities`）；被占用/无权限或只想本机使用：`node scripts/init-config.mjs --gateway-host 127.0.0.1 --gateway-port 18480`（新配置；已有配置编辑后重启）；之后 URL 带端口，如 `http://localhost:18480/devdock/`。
+- **开发环境**：Node 22 LTS + pnpm 10.18.0；WSL2 推荐；Windows 原生可运行但脚本/文档按 POSIX 编写，推荐 WSL。旧的 `pnpm -r ...`、`pnpm --filter @devdock/web` 属于 v0.8 workspace 历史，v0.9 已改为根脚本 `pnpm build/typecheck/lint/test`。
 
-### 1.1 检查环境
+## 2. 方式一：Node 直接部署（主推）
+
+在仓库根目录执行：
 
 ```bash
-node -v          # >= v20；推荐 v22.x
-pnpm -v          # >= 9；仓库使用 12.30.1
-git --version    # 可选；仅 docs add/sync（服务端克隆）需要
+# ① 安装依赖（单 package；允许 better-sqlite3/esbuild 原生构建）
+pnpm install --frozen-lockfile
+
+# ② 生成/更新 config.yaml 与 API 令牌（默认 ~/.config/devdock/config.yaml、~/.devdock）
+node scripts/init-config.mjs
+
+# ③ 构建后端与前端 → dist/server/index.js + dist/public/
+pnpm build
+
+# ④ 启动单进程（控制 API 127.0.0.1:3001 + 网关 0.0.0.0:80）；Ctrl+C 优雅退出
+node dist/server/index.js
 ```
 
-## 2. 三步快速开始
+首次输出会包含**一行只打印一次的 API 令牌**（写入 0600 配置的 `server.apiToken`）；立即保存。启动后：
 
-在仓库根目录执行（Linux/WSL/macOS shell）：
+- 打开 **网关工作台** `http://localhost/devdock/`（或先开门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/` 也可）；
+- 右上角「**API 令牌**」填入该 token（本机直连与网关工作台都需要；CLI 已删除，无自动读配置的客户端）；
+- `curl -s http://127.0.0.1:3001/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.9.1",...}`（免 token）；经网关 `/devdock/api/v1/health` 同样免 token；
+- 根 `/` 是导航门户；**不会自动创建任何用户路由**（除内置工作台/门户与 MCP `/mcp`）；Gitea 等用 Web `/routes` 或 curl 手动添加（见 [proxy.md](./proxy.md) / 下文 §4）；
+- 文档库初始为空：用 Web「添加仓库」或 HTTP API/MCP 添加 GitHub/Gitea 仓库；`docs/sample` 只是示例文件，不自动索引。
+
+### 2.1 配置与令牌（`init-config` 摘要）
 
 ```bash
-# ① 安装依赖（安装 better-sqlite3 等原生模块；首次可能需编译）
-pnpm install
-
-# ② 初始化：写配置 → 初始化 DB → 可选构建 Web → 启动控制台/网关
-#    交互向导（推荐先看一遍提示）；脚本/CI 可用 --yes
-pnpm sciwork init
-
-# ③ 打开网关工作台（根路径 / 是导航门户）
-#    http://localhost/devdock/    （门户：http://localhost/；本机直连：http://127.0.0.1:3001/）
+node scripts/init-config.mjs --help
+node scripts/init-config.mjs \
+  --config ~/.config/devdock/config.yaml --data-dir ~/.devdock \
+  --host 127.0.0.1 --port 3001 --gateway-host 0.0.0.0 --gateway-port 80 \
+  --workbench-path /devdock
+node scripts/init-config.mjs --force        # 重新生成 token 并重写配置（保留其它字段）
 ```
 
-`pnpm sciwork init` 做什么（v0.8.0；Node/CLI 方式无需 Docker）：
+- 首次/无 token：生成 24 随机字节 base64url（**32 字符**）token，写入 0600 配置；**只在本次 stdout 打印一次**；不写日志/其它文件。
+- 已有配置且有 token（未加 `--force`）：**不覆盖、不重印 token**，直接提示并退出；此时传入的其他参数不会应用。已有配置但无 token：补写 token 并保存。`--force`：重新生成 token、重写配置（保留 `tls` 等其它字段；显式参数覆盖对应字段）。
+- 只初始化配置，**不启动服务/不构建**；非法参数/端口冲突/非法 `workbenchPath`/坏 YAML → stderr 中文错误、退出码 1、不写半成品。全部参数/行为见 [配置参考 §2](./configuration.md#2-配置初始化scriptsinit-configmjs)。
+- 配置路径：`--config` > `DEVDOCK_CONFIG` > `~/.config/devdock/config.yaml`；`--data-dir` 相对当前 cwd 并写成绝对路径。`DEVDOCK_API_TOKEN`（16–256、无换行）可在新建/补写/`--force` 时指定新 token（不回显）；已有合法 token 且未 `--force` 不覆盖/不重印（此时即使设置也不生效）；要轮换用 `--force` 或编辑配置。
+- 修改端口/主机/工作台路径/轮换 token 后需重启 `node dist/server/index.js`（systemd：`systemctl restart sciwork`）；旧 CLI-only 环境变量（`DEVDOCK_DATA_DIR`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_NO_OPEN` 等）不再读取。
 
-1. 检查 Node.js ≥ 20；git 可用性只做提示（服务端 `docs add/sync` 需要，缺失不阻塞）；
-2. 交互向导：数据目录（默认 `~/.devdock`）→ 控制台/网关端口（默认控制 `3001`、网关 `0.0.0.0:80`；冲突时建议空闲端口，已运行的本项目服务沿用）→ **是否为工作台生成 API 令牌**（clack confirm，默认是）→ 是否启动服务（默认是）；不询问 `gatewayHost`/`workbenchPath`（默认 `0.0.0.0` / `/devdock`，提示中说明）；**不再询问/创建本地文档目录**；
-3. `--yes` 使用默认答案：`dataDir=$DEVDOCK_DATA_DIR` 或 `~/.devdock`、控制端口 3001、网关 `0.0.0.0:80`、工作台 `/devdock`、`start=true`；**API 令牌**：`DEVDOCK_API_TOKEN` 有值则用 env；否则已有配置 `apiToken` 保留；否则**自动生成 32 字符**（24 random bytes base64url，192-bit）写入 `server.apiToken`，**只向 stdout 打印一次**（“仅显示这一次，请立即保存”+ Web 右上角「API 令牌」提示）；env/已有 token 不打印完整值；config 0600；
-4. 以 0600 写入 `~/.config/devdock/config.yaml`（`version` / `dataDir` / `docs{ignore,maxFileBytes}` / `server`（含 `workbenchPath`、`apiToken` 如生成/已有） / `gateway` / `security`；不写 `docs.roots`/`docs.watch`/`gitea`/`runner`/管理员/自动路由）；
-5. 初始化 SQLite；若 `apps/web/dist/index.html` 缺失，自动尝试 `pnpm --filter @devdock/web build`（失败只警告；`DEVDOCK_SKIP_WEB_BUILD=1` 可跳过）；
-6. 后台启动 server（`serve --daemon`，默认最多等待健康检查 120 秒；`DEVDOCK_SERVE_TIMEOUT_MS` 可调），等待 `/api/v1/health` 就绪；
-7. 打印三组地址：**本机控制台直连** `http://127.0.0.1:<controlPort>/`、**导航门户** `http://localhost/`（自定义端口 `http://localhost:<gatewayPort>/`）、**网关工作台** `http://localhost/devdock/`（自定义 `workbenchPath`/端口相应变化；服务器部署把 `localhost` 换成域名）；说明「根路径 `/` 为导航门户；**除内置工作台/门户（不在路由表）外不会自动创建任何用户路由**，Gitea 等服务请手动 `sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web `/routes` 添加」；同时提示用 Web「添加仓库」或 `docs add`；
-8. 若检测到旧配置中的 `gitea` / `runner` / `docs.roots` / `docs.watch`：提示并忽略，保存后移除；坏配置 warning 并按全新初始化处理。
+### 2.2 添加第一个文档仓库（Web 或 curl；无 CLI）
 
-常用环境变量：`DEVDOCK_DATA_DIR`、`DEVDOCK_HOST`/`DEVDOCK_PORT`、`DEVDOCK_GATEWAY_HOST`/`DEVDOCK_GATEWAY_PORT`、`DEVDOCK_WORKBENCH_PATH`（如 `/console`；必须非根、以 `/` 开头、无尾斜杠、无 `..`/`?`/`#`，非法中文报错 rc=1）、`DEVDOCK_API_TOKEN`、`DEVDOCK_CONFIG`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_SERVER_MODE`、`DEVDOCK_SKIP_WEB_BUILD`、`DEVDOCK_DEBUG`、`DEVDOCK_NO_OPEN`。`DEVDOCK_GITEA_*`、`DEVDOCK_COMPOSE_PROJECT` 仍忽略。
+**Web**：`http://localhost/devdock/` → 右上角填 token → 首页「添加仓库」→ 输入 GitHub/Gitea 仓库 URL → 选择候选 docs 文件夹 → 添加。添加成功后首页显示仓库卡片与文档；仓库详情 `/repos/<name>` 有文件夹树；`/index` 查看/重建索引；`/routes` 管理代理。
 
-> **API 令牌**：配置后**本机直连 Web 与网关工作台都需要**在右上角「API 令牌」填入（或 `DEVDOCK_API_TOKEN`）；CLI 自动读取配置中的 token；`/api/v1/health`（含 `/devdock/api/v1/health`）免 token。交互向导选“否”时不写 `apiToken` 并警告：经网关 `/devdock/` 的工作台 API 会被拒绝（仅静态资源/health 可用），本机控制台直连在未配置令牌时可用。已有 token 默认保留避免会话失效；更换可删除配置值后重新 `init`/编辑配置/改 env。`init --yes` 只在 stdout 打印一次新 token，stderr/server.log/`status` 不输出。
-
-> **本地/端口说明**：默认网关 `0.0.0.0:80` 便于服务器直接部署；本机访问 `http://localhost/`（80 省略端口）。**已有配置保留显式值**（旧 `127.0.0.1:8080`、旧自定义 `<gatewayPort>` 不会被强制改）；`open`/`status` 会按实际配置生成 URL（如 `http://localhost:8080/devdock/`）。
->
-> 失败时：预检（非法端口/非法 `DEVDOCK_WORKBENCH_PATH`、非 TTY 无 `--yes` 等）不会写文件；若在写配置之后的 Web 构建或 daemon 启动阶段失败，`config.yaml`、DB 与可能已启动的 daemon 会保留，CLI 会打印清理提示；修复后重跑 `init --yes` 是幂等的。
-
-### 2.1 添加第一个文档仓库
-
-初始文档库是**空的**（不再索引本地目录）；`docs/sample` 只是示例文件。用 Web「添加仓库」或 CLI 添加 GitHub / Gitea 仓库：
+**curl（服务端本机；token 来自配置）**：
 
 ```bash
-# 确保后台服务已运行（init 默认已启动；否则 pnpm sciwork serve --daemon）
-pnpm sciwork docs discover https://github.com/owner/repo
-pnpm sciwork docs add https://github.com/owner/repo --path docs
-pnpm sciwork docs list
-pnpm sciwork status
+TOKEN='<server.apiToken>'
+# 发现候选 docs 文件夹（可带 ref）
+curl -sS -X POST http://127.0.0.1:3001/api/v1/docs/repos/discover \
+  -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
+  -d '{"url":"https://github.com/owner/repo"}'
+# 添加（folder 可省略；自动选推荐/唯一 docs；title/ref/description 可选）
+curl -sS -X POST http://127.0.0.1:3001/api/v1/docs/repos \
+  -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
+  -d '{"url":"https://github.com/owner/repo","folder":"docs"}'
+# 列表 / 同步 / 移除
+curl -sS -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos
+curl -sS -X POST -H "x-api-token: $TOKEN" -H 'content-type: application/json' -d '{}' \
+  http://127.0.0.1:3001/api/v1/docs/repos/<name>/sync
+curl -sS -X DELETE -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos/<name>
 ```
 
-> 所有 `docs` 命令都是控制 API 客户端：服务未运行时约 0.9s 预检后提示先 `serve --daemon`，rc=1，不写配置/不碰 DB；CLI 自动读取配置里的 API token。
+> 旧 CLI 的文档命令已随 CLI 删除；MCP 的 `list_doc_repos`/`discover_doc_repo`/`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo` 也可用。Git 私有仓库用服务端运行用户的 credential helper/SSH；文档仓库导入是显式出站访问，不受网关 SSRF 白名单限制。
 
-### 2.2 验证首次启动
+### 2.3 验证首次启动
 
 ```bash
-TOKEN='<init 输出的 API 令牌>'                    # 或 export DEVDOCK_API_TOKEN=...
-# 控制 API 直连（health 免 token）
-curl -s http://127.0.0.1:3001/api/v1/health       # → {"status":"ok","name":"sciwork","version":"0.8.0",...}
-# 管理 API 需 token（配置 token 后）
+TOKEN='<server.apiToken>'
+curl -s http://127.0.0.1:3001/api/v1/health          # 免 token；version 0.9.1
 curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/stats
-curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos
-curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/proxy/routes
-
-# 网关：导航门户 / 工作台 / 经工作台 API
 curl -s -o /dev/null -w 'portal=%{http_code}\n' http://localhost/
 curl -s -o /dev/null -w 'workbench=%{http_code}\n' http://localhost/devdock/
 curl -s -o /dev/null -w 'workbench-health=%{http_code}\n' http://localhost/devdock/api/v1/health
-curl -s -H "x-api-token: $TOKEN" http://localhost/devdock/api/v1/docs/stats
-pnpm sciwork status
+curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/proxy/routes
 ```
 
-浏览器打开 **网关工作台** `http://localhost/devdock/`（或先开导航门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/` 也可，同样需要 token）。首次需在右上角「**API 令牌**」填入 `init` 输出的令牌；然后：
+### 2.4 手动添加 `/gitea` 路由（无 CLI；不自动）
 
-- `/` 文档库：首页默认仓库卡片；点「添加仓库」输入 GitHub / Gitea URL 并选择候选文件夹（或 CLI `docs add`）；成功后显示仓库卡片与文档；
-- `/repos/:name`：仓库详情（桌面端右侧文件夹树、主内容面包屑/直接子文件夹/直接文档；≤1024px 折叠）；
-- `/docs/...`：文档正文、TOC、图片、公式（KaTeX）；`/routes` 管理代理路由；`/index` 查看索引/重建；
-- **根路径 `/` 是导航门户，除内置工作台/门户（不在路由表）外不会自动创建任何用户路由**：Gitea 请手动 `pnpm sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web `/routes` 添加；
-- 顶栏右侧三段控件：**浅色 / 深色 / 系统**（不显示“主题”文字；默认跟随系统，偏好保存在本机浏览器；详见 [主题切换 / 深色模式不生效](./troubleshooting.md#主题切换--深色模式不生效)）；Atom One Light / One Dark + Gitea 式简洁平面风格；
-- Web **不自动轮询**：`/` 点「刷新仓库」、`/index` 点「刷新统计」、`/routes` 点「刷新」、顶栏 API 状态 pill 可点击刷新；搜索 250ms 防抖/操作后刷新保留；详见 [刷新 FAQ](./troubleshooting.md#统计--健康状态不自动更新--点击刷新没变化)。
-
-如果 `/` 返回 404 JSON「Web 前端尚未构建」：执行 `pnpm build`（或 `pnpm --filter @devdock/web build`）后重启/刷新；`init` 通常已自动构建。详见 [故障排查](./troubleshooting.md#web-未构建--页面异常)。
-
-### 2.3 停止、重启与查看日志
+Gitea 自行部署（常见 `127.0.0.1:3000`；`ROOT_URL` 与外部地址一致）。在 Web `/routes` 新增，或 curl：
 
 ```bash
-pnpm sciwork status              # 控制 API / 门户 / 工作台 / API 令牌 / 文档 / 路由 / 配置状态
-pnpm sciwork serve --stop        # 停止 init 启动的后台 server（前台 serve 也写 pid，可被 stop）
-pnpm sciwork serve --daemon      # 再次后台启动；若已在运行则直接提示并成功返回
-tail -n 100 ~/.devdock/logs/server.log   # 服务端日志（daemon 模式）
+TOKEN='<server.apiToken>'
+curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
+  -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
+  -d '{"name":"gitea","prefix":"/gitea","stripPrefix":true,"upstreams":["http://127.0.0.1:3000"],"healthCheck":{"path":"/api/healthz"}}'
 ```
 
-- 前台运行用 `pnpm sciwork serve`，`Ctrl+C` 优雅退出；
-- `serve --stop` 只停由 pid 文件管理的 server，不影响数据与配置；也可以 `kill $(cat ~/.devdock/devdock.pid)`；
-- 没有 `up/down/restart/logs`、`index --watch` 这些 **CLI** 命令/选项；可选 Docker 部署的容器用 `pnpm run deploy-docker.mjs down` / `restart` / `logs [service]` / `ps` 管理；旧 Docker 容器请自行管理。
+- Gitea `ROOT_URL=https://<域名>/gitea/`（带子路径时需 `stripPrefix: true`；Gitea 1.26 HTTP 路由仍在自身根路径）；健康路径是 upstream 自身 `/api/healthz`。
+- 添加后门户出现 `gitea` 卡片；`/gitea/` 200；`/` 根路由可覆盖门户；`/devdock` 与 `/mcp` 保留前缀不能占用。
+- Docker 可选部署（根 Dockerfile 单应用）时，upstream 用**容器内可达的 Gitea 地址**（如 `http://host.docker.internal:3000` 或宿主机内网 IP；不要写宿主 `127.0.0.1`）；见 §7。
 
-### 2.4 可选：Docker Compose 部署（v0.8.0）
+### 2.5 停止、重启、升级
 
-适合在服务器上一条命令同时运行 **sciwork + Gitea**（`gitea/gitea:1.26`）；Node/CLI 部署仍完整保留。Docker 部署只用 `dockers/` 与 `pnpm run deploy-docker.mjs`（脚本 `scripts/deploy-docker.mjs`），不新增业务逻辑、不自动创建路由、**不含 act_runner**。只用 Docker 部署时宿主机需 **Node.js ≥20 + pnpm**（运行 `pnpm run deploy-docker.mjs`）与 **Docker Engine + Compose v2**；镜像内自带 Node/pnpm 与构建产物。
+- 前台运行：`Ctrl+C`（SIGINT 优雅退出）；后台请用 systemd（§5）或 supervisor。**没有** `serve --stop`/pid 命令。
+- 升级：`git pull`/更新代码 → `pnpm install --frozen-lockfile` → `pnpm build` → 重启进程/systemd；配置/数据无需重跑 `init-config`（要轮换 token 或改端口才需要）。
+- 日志：默认 stdout（systemd → journald）；可设 `DEVDOCK_LOG_FILE=/var/log/sciwork/server.log`（写文件、不再 stdout；目录需可写）。`DEVDOCK_LOG_LEVEL` 调级别。
+
+## 3. 开发模式
 
 ```bash
-pnpm run deploy-docker.mjs init   # 生成 dockers/.env、目录、0600 config 与 32 字符 API token（只打印一次）
-pnpm run deploy-docker.mjs up     # 构建 sciwork:local + 启动 sciwork/gitea；等健康；不自动建路由
-# 手动添加 /gitea 路由（不自动）：
-DEVDOCK_CONFIG=dockers/config/sciwork.yaml pnpm sciwork routes add \
-  --name gitea --prefix /gitea --strip-prefix --upstream http://gitea:3000 --health-path /api/healthz
-# 然后访问 http://<Public>/gitea/ 完成 Gitea 首次安装（SQLite → dockers/data/gitea）
-```
+# 终端 A：后端热重载（tsx watch src/server/index.ts；需已有配置）
+pnpm dev
 
-- 数据/配置：`dockers/config/sciwork.yaml`、`dockers/data/sciwork`、`dockers/data/gitea`（bind mount）；`.env` 控制端口与公开地址（默认 `http://47.95.1.184`；域名/HTTPS 改 `https://henize.icu`/`henize.icu`，必须与实际访问一致）。
-- Gitea `ROOT_URL=${SCIWORK_PUBLIC_URL}/gitea/`（**带 `/gitea/` 避免裸页/资源 404**）、`DOMAIN`/`SSH_DOMAIN=${SCIWORK_PUBLIC_HOST}`；Gitea HTTP 默认 `127.0.0.1:3000`、SSH `127.0.0.1:2223`（外网 SSH 克隆需 `GITEA_SSH_BIND=0.0.0.0`）；sciwork 网关 80、控制 `127.0.0.1:3001`。
-- 旧 `docker run` Gitea 迁移、域名/ICP 限制、旧数据备份与完整排错见 [`dockers/README.md`](../../dockers/README.md) 与 [README 的 Docker 部署章节](../../README.md#docker-部署推荐--可选v080)。
-
-## 3. 手工最小配置（不使用 init）
-
-```yaml
-# ~/.config/devdock/config.yaml
-version: 1
-dataDir: ~/.devdock
-server:
-  host: 127.0.0.1
-  port: 3001
-  gatewayHost: 0.0.0.0 # 只想本机用可改 127.0.0.1 并自选 gatewayPort（如 18480）
-  gatewayPort: 80
-  workbenchPath: /devdock
-  # apiToken: "<16–256 字符>"  # 配置后本机直连与网关工作台都需填入
-docs:
-  ignore: ['.git', '.obsidian', '.trash', 'node_modules', 'dist', 'coverage']
-  maxFileBytes: 2097152
-```
-
-```bash
-mkdir -p ~/.config/devdock
-chmod 600 ~/.config/devdock/config.yaml
-pnpm sciwork serve --daemon      # 或前台 pnpm sciwork serve
-pnpm sciwork docs add https://github.com/owner/repo --path docs
-```
-
-完整字段见 [配置参考](./configuration.md)。`pnpm sciwork doctor` 可只读检查 Node/配置/数据目录/SQLite/git/Web 资源/服务端入口/控制 API/API 令牌（未配置只 warn，不改变退出码）。
-
-## 4. 开发模式
-
-```bash
-# 终端 A：后端源码热重载（需要已有 config.yaml，或先 init/serve --stop 释放 3001）
-pnpm dev:server
-
-# 终端 B：Vite 开发服务器 http://localhost:5173（/api 代理到 127.0.0.1:3001）
+# 终端 B：Vite 前端开发服务器 http://localhost:5173（/api → 127.0.0.1:3001）
 pnpm dev:web
 ```
 
-- `pnpm dev:web` 使用 5173 端口；默认 CORS 允许 `http://localhost:5173` 与 `http://127.0.0.1:5173`；
-- `pnpm dev:server` 是 `tsx watch apps/server/src/server.ts`，不构建 Web；浏览器打开 5173 时需要 3001 上的 API 在运行；
-- 如果 `serve --daemon` 已经占用了 3001，就不要同时跑 `dev:server`；可先 `pnpm sciwork serve --stop`；
-- 生产式构建与本地运行：`pnpm build` 后由 server 托管 `apps/web/dist`（`<base href>` 由 server 按入口注入：直连 `/`、网关 `/devdock/`）。
+- `pnpm dev:web` 只做前端；需要 3001 上的后端在运行；默认 CORS 允许 `http://localhost:5173`/`http://127.0.0.1:5173`；Vite 开发服务器不经过 `/devdock` 工作台 base（生产构建才由 server 按入口注入 `<base href>`）。
+- 类型检查/测试：`pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm check`；构建 `pnpm build`，运行 `pnpm start`（= `node dist/server/index.js`）；`pnpm dev` 与 `pnpm start` 不要同时占用 3001/80（可先停后台服务）。
+- 详细开发/测试说明见 [README 的开发与测试](../../README.md#开发与测试)。
 
-## 5. 卸载与重置
-
-sciwork 不需要全局安装，没有系统服务/注册表项。重置时：
+## 4. 首次 API/MCP 调用（可选）
 
 ```bash
-pnpm sciwork serve --stop         # 停止后台 server
-rm -rf ~/.devdock                 # 删除 DB、日志、pid、repos/ 检出目录（确认不再需要；会丢索引/仓库副本）
-rm -f ~/.config/devdock/config.yaml
+TOKEN='<server.apiToken>'
+# curl MCP initialize（完整示例见 README MCP 章节 / troubleshooting）
+curl -sS http://localhost/mcp \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl-demo","version":"0.1.0"}}}'
 ```
 
-> 删除前请确认路径；`~/.devdock` 与 `~/.config/devdock` 不是你的上游仓库（上游在 GitHub/Gitea；本地 `repos/` 只是检出副本）。不需要删除仓库里的 `docs/sample`。旧的 Docker 容器/卷（如 v0.2.x 的 Gitea 数据）不在 sciwork 清理范围，请自行用 Docker 命令备份/处理。若使用自定义 `--config` 或 `DEVDOCK_CONFIG`，请按实际路径清理。
+MCP 端点 `http://<host>/mcp`（**仅网关**，本机 `http://localhost/mcp`；控制端 3001 无 `/mcp`）；无状态 JSON 响应（无 session）；17 个工具；Bearer/`x-api-token`；配置 token 时缺失/错误 401，未配置 token 仅回环（远程 403）。详见 [README 的 MCP 服务](../../README.md#mcp-服务)、[troubleshooting MCP 段](./troubleshooting.md#mcp-服务问题)。
 
-## 6. Windows / WSL 路径注意事项
+## 5. systemd 服务（Linux 服务器）
 
-- **推荐在 WSL 里完成全部操作**：安装 Node/pnpm 到 WSL 的 Linux 家目录；Windows 侧只负责打开浏览器 `http://localhost/devdock/`（或 `http://localhost/`）；
-- 仓库在 `/mnt/c/Users/<you>/...` 这类 Windows 挂载路径时 WSL 可以读写；但 `/mnt/c` 上 git 克隆/大量小文件 IO 可能较慢；如果 `docs add/sync` 很慢，优先把 sciwork 仓库与 dataDir 放到 WSL 原生文件系统（如 `~/devdock`、`~/.devdock`）；
-- 配置中的路径要用 **WSL 视角**：`/mnt/c/...`，而不是 `C:\...`；`~` 是 WSL 用户的家目录；
-- 不要用 Windows 侧 Node 运行 sciwork、再在 WSL 里运行索引/服务：路径与原生模块（better-sqlite3）会不匹配；统一用 WSL Node；
-- 行尾建议 LF；`docs/sample` 中的 Markdown 是 UTF-8（含中文文件名与内容），不要保存成 GBK；
-- 浏览器访问 `http://localhost/devdock/`（或 `http://localhost/`）；若自定义 `*.localhost` 路由不解析，在 Windows hosts 文件加 `127.0.0.1 app.localhost`，或改用无 host 的 `/prefix` 路由；
-- v0.4.0 起没有本地文档文件监听；更新文档请通过 Web/CLI `docs sync`（或重新 `docs add`），不存在 `/mnt/c` inotify 问题。
+推荐使用专用用户 `sciwork`、配置 `/etc/sciwork/config.yaml`、数据 `/var/lib/sciwork`、代码/构建 `/opt/sciwork`（可按实际路径调整）。
 
-## 7. 下一步
+```bash
+# 1) 用户与目录
+sudo useradd --system --home /var/lib/sciwork --shell /usr/sbin/nologin sciwork || true
+sudo mkdir -p /opt/sciwork /etc/sciwork /var/lib/sciwork
+sudo chown -R sciwork:sciwork /opt/sciwork /etc/sciwork /var/lib/sciwork
 
-- 了解所有配置项：[配置参考](./configuration.md)
-- 导入 GitHub / Gitea 文档仓库：[GitHub / Gitea 文档导入](./docs-import.md)
-- 配置通用代理路由：[反向代理与路由](./proxy.md)（含工作台/门户/保留前缀）
-- 使用搜索与写文档：[文档库、索引与搜索](./search.md)
-- 可选 Docker Compose 部署：[`dockers/README.md`](../../dockers/README.md)（sciwork + Gitea、手动 `/gitea` 路由、迁移旧 Gitea）
-- 从 v0.6.x/v0.2/v0.3 升级：[配置参考 §7](./configuration.md#7-从旧版升级到-v070)
-- 出现问题时：[故障排查](./troubleshooting.md)
+# 2) 在 /opt/sciwork 安装、初始化、构建（以 sciwork 用户；首次 token 只打印一次）
+sudo -u sciwork -H bash -lc 'cd /opt/sciwork && pnpm install --frozen-lockfile'
+sudo -u sciwork -H bash -lc 'cd /opt/sciwork && node scripts/init-config.mjs \
+  --config /etc/sciwork/config.yaml --data-dir /var/lib/sciwork \
+  --host 127.0.0.1 --port 3001 --gateway-host 0.0.0.0 --gateway-port 80'
+sudo -u sciwork -H bash -lc 'cd /opt/sciwork && pnpm build'
+```
+
+`/etc/systemd/system/sciwork.service`：
+
+```ini
+[Unit]
+Description=sciwork document dock (control API + gateway + MCP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sciwork
+Group=sciwork
+WorkingDirectory=/opt/sciwork
+Environment=NODE_ENV=production
+Environment=DEVDOCK_CONFIG=/etc/sciwork/config.yaml
+# 可选：EnvironmentFile=-/etc/sciwork/sciwork.env（0600，属主 sciwork）
+ExecStart=/usr/bin/node /opt/sciwork/dist/server/index.js
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# 非 root 绑定 80；若不需要非 root 80/系统不支持可调整
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/sciwork
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now sciwork
+sudo systemctl status sciwork --no-pager
+journalctl -u sciwork -f
+curl -s http://127.0.0.1:3001/api/v1/health
+sudo systemctl restart sciwork
+```
+
+- `ExecStart` 的 node 路径按 `command -v node` 替换；`WorkingDirectory` 需含 `dist/server/index.js` 与 `dist/public`（或设 `DEVDOCK_WEB_DIST_DIR`）。若 Node 装在 nvm/volta 下，systemd 默认 PATH 可能找不到，请用绝对路径。
+- 权限：`/etc/sciwork/config.yaml` 0600、属主 `sciwork`（在 ext4 上 `chmod 600` 应保留；WSL `/mnt/c` 可能不保留）；`/var/lib/sciwork` 可写（SQLite/WAL、`repos/`）。`ProtectSystem=strict` 下只有 `ReadWritePaths` 可写；如 dataDir 改到 `/home/...` 需调整 `ProtectHome`；如日志写文件，将日志目录加入 `ReadWritePaths`。
+- 80：`AmbientCapabilities=CAP_NET_BIND_SERVICE`（systemd 支持时）；或 root 运行（不推荐）/前置代理转发到非 80 网关端口（改 `gatewayPort`/`DEVDOCK_GATEWAY_PORT`）。
+- 升级：以 sciwork 用户执行 `pnpm install --frozen-lockfile && pnpm build` → `sudo systemctl restart sciwork`；配置/DB 保留。回滚切回旧代码重建/重启并恢复备份。日志默认 journald（`journalctl -u sciwork`）；`DEVDOCK_LOG_FILE` 设置后写文件、不再 stdout。停止：`sudo systemctl stop sciwork`（SIGTERM 优雅退出）。旧 v0.8 的 `serve --stop`/pid 已随 CLI 删除。
+
+## 6. 反向代理 / 域名 / HTTPS（摘要）
+
+- 域名 DNS A/AAAA → 服务器；防火墙通常只放行 80/443（SSH 按需）；**控制 API 3001 不直接对外**；网关默认 `0.0.0.0:80` 对网络可见；用户路由（Gitea 等）无 sciwork 认证，由服务自身认证负责。
+- HTTPS：Caddy/Nginx 在 443 终止 TLS → `127.0.0.1:80`（网关），或配置 `server.tls`（手工证书；控制与网关同时 HTTPS；无 ACME/续期）。MCP `/mcp` 也经网关，反代不要剥离 `/mcp`，保留 `Authorization`/`x-api-token` 头。
+- 根 `/` 门户、`/devdock/` 工作台、`/mcp`；`/devdock` 与 `/mcp` 为保留前缀；手动 `/gitea` 见 §2.4；Caddy 示例与更多见 [README 反向代理章节](../../README.md#反向代理域名与-https) / [proxy.md](./proxy.md)。
+
+## 7. Docker 部署（可选，v0.9.1）
+
+> 仅作**可选**；主推方式一（Node/systemd）。Docker 仅构建**根目录 `Dockerfile`** 的单应用 `sciwork` 镜像：只运行 sciwork（文档库/搜索、工作台、网关/门户、MCP、通用代理），不含其它服务容器、不提供多容器部署或部署脚本。Gitea 等外部服务由你自行运行——可作为文档仓库来源或 upstream，通过手动 `/gitea` 路由接入。
+
+```bash
+# ① 仓库根构建（多阶段：node:22-alpine、pnpm 10.18.0、pnpm install --frozen-lockfile → pnpm build → 生产依赖；
+#    runtime 含 git/ssh；入口 node dist/server/index.js）
+docker build -t sciwork:local .
+
+# ② 在宿主机生成配置/令牌（scripts/ 不在镜像内；需 Node ≥20 与仓库依赖已安装）
+mkdir -p ./sciwork-config ./sciwork-data
+node scripts/init-config.mjs \
+  --config ./sciwork-config/sciwork.yaml \
+  --data-dir /data \
+  --host 0.0.0.0 --port 3001 \
+  --gateway-host 0.0.0.0 --gateway-port 80
+# 首次打印 32 字符 token（仅本次，立即保存）；配置 0600。
+# --data-dir /data 是容器内路径；宿主数据目录由 -v 挂载。
+
+# ③ 启动（网关 80；控制口仅映射到宿主回环）
+docker run -d --name sciwork \
+  -p 80:80 -p 127.0.0.1:3001:3001 \
+  -v "$PWD/sciwork-config:/config" \
+  -v "$PWD/sciwork-data:/data" \
+  sciwork:local
+
+# ④ 验证
+curl -s http://127.0.0.1:3001/api/v1/health     # {"status":"ok","name":"sciwork","version":"0.9.1",...}
+curl -s http://localhost/devdock/api/v1/health   # 经网关；health 免 token
+docker logs -f sciwork
+```
+
+- **路径**：镜像 `ENV DEVDOCK_CONFIG=/config/sciwork.yaml`；宿主 `<config-dir>` → `/config`，即宿主机 `./sciwork-config/sciwork.yaml` 对应容器 **`/config/sciwork.yaml`**；数据目录 **`/data`**（配置 `dataDir: /data`；宿主 `<data-dir>` → `/data`，含 `devdock.db`、`repos/`）。如改配置文件名需自行 `-e DEVDOCK_CONFIG=/config/<name>`；推荐保持 `sciwork.yaml`。
+- **`init-config` 必须在宿主机执行**：`scripts/` 被 `.dockerignore` 排除，镜像内没有 init-config；它只写配置/令牌、不启动服务；`--config` 用宿主机路径，`--data-dir /data` 是容器内路径。已有 token 默认不覆盖/不重印；`--force` 轮换后 `docker restart sciwork` 并更新 Web/MCP 客户端。token 查看 `<config-dir>/sciwork.yaml` 的 `server.apiToken`（0600，勿外传）。
+- **访问入口**（与方式一相同）：`http://localhost/` 门户、`http://localhost/devdock/` 工作台（右上角填 token）、`http://localhost/mcp` MCP（无状态 JSON Streamable HTTP、17 工具；仅网关）、`http://127.0.0.1:3001/` 控制端直连（仅宿主回环）。`/mcp` 与 `/devdock` 保留前缀。80 被占用可 `-p 18080:80`，访问 `http://localhost:18080/devdock/` 与 `http://localhost:18080/mcp`（容器内仍 80）。
+- **手动 `/gitea` 路由（无 CLI；不自动）**：Gitea 自行运行；Web `/routes` 或宿主机 curl：
+
+  ```bash
+  TOKEN='<sciwork-config/sciwork.yaml 的 server.apiToken>'
+  curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
+    -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
+    -d '{"name":"gitea","prefix":"/gitea","stripPrefix":true,"upstreams":["http://host.docker.internal:3000"],"healthCheck":{"path":"/api/healthz"}}'
+  ```
+
+  upstream 必须是**容器内可达的 Gitea 地址**（Gitea 在宿主机可用 `http://host.docker.internal:3000`，Linux 可在 `docker run` 加 `--add-host=host.docker.internal:host-gateway`；或宿主机内网 IP/其他地址；不要写宿主 `127.0.0.1`）。Gitea `ROOT_URL` 与外部地址一致；带子路径（如 `https://example.com/gitea/`）时路由用 `stripPrefix: true`；健康路径 `/api/healthz`。`/gitea` 200 后门户出现卡片；`/devdock`、`/mcp` 保留前缀拒。
+
+- **备份/升级/清理**：备份宿主 `<config-dir>` 与 `<data-dir>`；`docker rm -f sciwork` 不会删除 bind mount 数据；重建镜像后重新 `docker run`；修改配置后 `docker restart sciwork`。旧 v0.9.0 及更早的多容器 Docker 部署已在 v0.9.1 移除，仅 CHANGELOG 历史；如仍在使用，备份后改用根 Dockerfile 或方式一；旧 Gitea 数据不由本项目接管。
+- **安全**：容器内以 root 运行；只暴露网关 80 所需网络，控制端 `127.0.0.1:3001` 仅宿主回环，**不要**映射到 `0.0.0.0`；挂载的 config/data 权限/备份加密；`docker inspect` 可能暴露 token；用户路由（Gitea 等）无 sciwork 认证，由外部服务自身认证 + TLS/防火墙保护；工作台 API 与 `/mcp` 由 token 保护；镜像/基础镜像更新由部署者负责。HTTPS 见上一节（反代到宿主 80，透传 `/mcp`、`/devdock`、`/gitea` 与鉴权头）。
+- 镜像真实构建/短测数字见 [README 验证表](../../README.md#验证方法与结果)（v0.9.1 根 Dockerfile 实测：约 405 MB、health 0.9.1、token 401/200、MCP 等）。
+
+## 8. 卸载 / 重置 / WSL 注意
+
+```bash
+# 停服务（systemd）后，确认路径再清理（不可恢复）
+sudo systemctl stop sciwork
+rm -rf /var/lib/sciwork          # 或 ~/.devdock；会丢 DB/索引/检出副本
+rm -f /etc/sciwork/config.yaml   # 或 ~/.config/devdock/config.yaml
+# 可选：删除 /opt/sciwork（代码/构建）
+```
+
+- 上游 GitHub/Gitea 仓库不在本机；删除 `dataDir` 不会删上游，但本机导入登记/路由/索引会丢，需要重新添加。
+- **WSL/Windows**：推荐在 WSL 完成安装/构建/运行；Windows 只开浏览器 `http://localhost/devdock/`。`/mnt/c` 上 git 克隆/大量小文件较慢且可能不保留 0600/chown；生产或长期运行请放 WSL 原生文件系统/Linux ext4。配置中的路径用 WSL 视角（`/mnt/c/...` 或 `~/...`）；不要 Windows Node 与 WSL Node 混跑（better-sqlite3 原生模块不匹配）。`~` 是 WSL 用户家目录，不是 `C:\Users\...`。`*.localhost` 不解析时在 Windows hosts 加 `127.0.0.1 app.localhost` 或改用 `/prefix` 路由。
+- 旧 v0.2 Docker 容器/卷与旧多容器 Docker 部署不属于当前单应用；不要误删不属于你的旧容器；根 Dockerfile 单应用的数据在宿主 `<data-dir>`（挂载 `/data`），配置在 `<config-dir>/sciwork.yaml`。
+- **从旧版本升级**见 [配置参考 §7](./configuration.md#7-从旧版升级到-v091) 与 [README 已知限制/升级](../../README.md#已知限制与历史升级)。
+
+## 9. 下一步
+
+- [配置参考](./configuration.md)（`init-config` 全参数、字段/环境变量、TLS、升级）
+- [反向代理与网关](./proxy.md)（手动 `/gitea`、保留前缀、SSRF）
+- [文档库、索引与搜索](./search.md)
+- [GitHub / Gitea 文档仓库导入](./docs-import.md)
+- [故障排查](./troubleshooting.md)（方式一/systemd/MCP/工作台）
+- [安全边界](./security.md)
+- [Docker 部署（可选）](#7-docker-部署可选v091) 与 [README Docker 章节](../../README.md#docker-部署可选v091)
 - 回到 [README](../../README.md)

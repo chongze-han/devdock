@@ -117,7 +117,7 @@ export function DocsPage() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const reposQuery = useDocRepos();
-  const statsQuery = useDocStats({ refetchInterval: 30_000 });
+  const statsQuery = useDocStats();
   const searchQuery = useSearchDocs(debouncedValue, {
     page: searchPage,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -133,6 +133,13 @@ export function DocsPage() {
   const typingNotSettled = searchInput.trim() !== trimmedQuery;
   const showSearchSpinner = isSearching && (searchQuery.isFetching || typingNotSettled);
   const searchRows = (searchData?.items ?? []).map((result) => toSearchDocRow(result, repoBySlug));
+  const libraryRefreshing = reposQuery.isFetching || statsQuery.isFetching;
+
+  function refreshLibrary(): void {
+    // Refresh both the cards and the summary numbers; nothing polls in the
+    // background, so this button is the only refresh path while staying on `/`.
+    void Promise.all([reposQuery.refetch(), statsQuery.refetch()]);
+  }
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -513,7 +520,7 @@ export function DocsPage() {
             <div className="results-head">
               <div className="results-summary">
                 <span className="results-count">{reposSummary}</span>
-                {reposQuery.isFetching ? (
+                {libraryRefreshing ? (
                   <span className="fetching-hint">
                     <Spinner size="sm" label="刷新中" /> 更新中…
                   </span>
@@ -524,7 +531,7 @@ export function DocsPage() {
                   type="button"
                   className="link-btn"
                   onClick={() => {
-                    void reposQuery.refetch();
+                    refreshLibrary();
                   }}
                 >
                   <Icon name="refresh" size={14} /> 刷新仓库

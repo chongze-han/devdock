@@ -21,7 +21,7 @@ GET /api/v1/docs · /docs/* · /search · /assets/* · Web 页面
 - **只支持仓库来源**：文档通过 `docs add` 或 Web「添加仓库」导入；`docs/sample/` 只是示例文件，不会被自动索引（需放到 GitHub/Gitea 仓库再导入）；
 - 服务端用系统 git（建议 ≥2.25）克隆/检出；`docs sync` 执行 fetch+reset 后重索引；`docs remove` 删除该仓库 docs/错误/检出/登记；
 - 没有本地目录扫描或自动监听；`index` 只重建 DB 中 `doc_repos` 的索引；上游更新后必须 `docs sync`；
-- **仓库卡片**：Web `/` 默认按卡片展示（一卡 = 一个 `doc_repos`：仓库 + 所选文件夹；同一仓库可多卡）。卡片保留 docs 根内任意深度文件夹树（`folders` 含 `name/parent/docCount/directDocs`，`rootDocs` 顶层直接文档数）；搜索框非空时才切换到文档级结果（带仓库 badge、`<mark>` snippet），清空恢复卡片；仓库详情 `/repos/:name` 桌面端为 **全局左栏 | 主内容 | 右侧文件夹树**（v0.6.0；`.repo-sidebar` sticky 236px，≤1024px 折叠为内容上方 toggle、打开后在内容下方），主内容展示面包屑 + 直接子文件夹 tiles + 直接文档行。
+- **仓库卡片**：Web `/` 默认按卡片展示（一卡 = 一个 `doc_repos`：仓库 + 所选文件夹；同一仓库可多卡）。**Web 不自动轮询（v0.6.1）**：统计/仓库列表/路由健康只在首次加载或点击 `刷新仓库`（同时取 repos+stats）/`刷新统计`/`刷新`/API 状态 pill 时更新；搜索仍按输入 250ms 防抖；详见 [刷新策略](../../README.md#刷新策略v061仅手动刷新)。卡片保留 docs 根内任意深度文件夹树（`folders` 含 `name/parent/docCount/directDocs`，`rootDocs` 顶层直接文档数）；搜索框非空时才切换到文档级结果（带仓库 badge、`<mark>` snippet），清空恢复卡片；仓库详情 `/repos/:name` 桌面端为 **全局左栏 | 主内容 | 右侧文件夹树**（v0.6.0；`.repo-sidebar` sticky 236px，≤1024px 折叠为内容上方 toggle、打开后在内容下方），主内容展示面包屑 + 直接子文件夹 tiles + 直接文档行。
 
 ## 2. 配置（只有 `ignore` / `maxFileBytes`）
 

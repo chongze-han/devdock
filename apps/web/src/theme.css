@@ -1861,6 +1861,14 @@ html[data-theme] .api-pill {
   font-weight: 500;
 }
 
+html[data-theme] button.api-pill {
+  cursor: pointer;
+}
+
+html[data-theme] button.api-pill:hover {
+  border-color: var(--border-hover);
+}
+
 html[data-theme] .api-pill--online {
   border-color: var(--success-border);
   background: var(--success-bg-soft);

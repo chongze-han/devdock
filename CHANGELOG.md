@@ -3,6 +3,55 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.6.1] - 2026-12-22
+
+### Changed
+
+- **Web 端取消所有自动刷新/轮询，仅保留手动刷新**：
+  - 移除 `useHealth` 的 30 秒轮询、`useProxyRoutes` 的 5 秒轮询（`/routes` 健康状态/延迟/检查时间）、
+    `/index` 的 5 秒统计轮询、Docs 页的 30 秒统计轮询；`useDocStats`/`useDocRepos` 不再接受
+    `refetchInterval`；`apps/web/src` 不再有 `setInterval` / `refetchInterval`。
+  - `QueryClient` 保留 `refetchOnWindowFocus:false` 并改为 `refetchOnReconnect:false`；停留页面期间
+    不会因时间推移、窗口聚焦或网络重连自动更新。
+  - 手动刷新入口：`/` 的「刷新仓库」现在同时重取仓库列表与统计（`/docs/repos` + `/docs/stats`）；
+    `/index` 的「刷新统计」重取 `/docs/stats`；`/routes` 的「刷新」重取 `/api/v1/proxy/routes`；
+    顶栏 **API 状态 pill 改为可点击按钮**，点击重取 `/api/v1/health`（不再每 30 秒刷新）。
+  - 页面/提示文案更新：`/index` 标注「不自动轮询：仅在页面加载或点击『刷新统计』时更新」；
+    `/routes` 标注「健康状态在点击『刷新』后更新」「不会自动轮询」；API 状态 tooltip 改点击刷新说明；
+    不再保留“每 5 秒自动刷新/每 30 秒刷新”文案。
+  - 保留正常的数据加载：首次打开/路由挂载加载、搜索输入 250ms 防抖、路由/仓库/文档增删改与
+    索引重建等用户操作后的查询失效刷新（这些不是定时轮询）。
+- **服务端健康探测不受影响**：网关 `ProxyRegistry` 仍按每条路由 `healthCheck.intervalMs` 周期探测
+  upstream 并更新最新快照；Web UI 不再轮询，仅在点击刷新/首次加载时读取快照。
+- 版本号升至 `0.6.1`（根包、各 workspace 包、`APP_VERSION`、Web 元数据、CLI `--version`）。
+  Web 新增 `tests/manual-refresh.test.tsx` 5 用例（fake timers 120s 无轮询、各刷新按钮、API pill 点击）。
+
+### Verified
+
+- WSL：`pnpm install --frozen-lockfile` 通过；`pnpm -r typecheck` 40s；`pnpm -r lint` 103s（0/0）；
+  `pnpm -r test` **203s，54 test files / 718 tests**（shared 1/9、core 17/297、server 10/105、
+  cli 8/142、**web 18/165**；主题 40 测试保留）；`pnpm -r build` 9s；`pnpm exec prettier --check .`、
+  `node scripts/check-docs.mjs`（7 篇指南、0 error/0 warning）全部通过。
+- 构建产物：`apps/server/dist/server.js` 775,654 B；`apps/cli/dist/index.js` 37,004 B + 48 dist 文件
+  （CLI dist 2.5M）；`apps/web/dist` 1.8M：`index.html` 1,177 B、`theme-boot.js` 2,007 B、
+  JS `index-Bxld_23E.js` 442,127 B、CSS `index-kXyhRRfv.css` 198,361 B（含 KaTeX）；
+  KaTeX 字体 19 woff2/20 woff/20 ttf；`--version` → `0.6.1`。
+- 新增 `manual-refresh` 5 用例全过：fake timers 前进 120 秒后 health/routes/repos/stats 请求数
+  保持 4（不轮询）、显式 refetch 后 8；`/` 刷新仓库后 repos+stats 1→2；`/index` 刷新统计 1→2；
+  `/routes` 刷新 1→2；点击 API 状态按钮 health 1→2。
+- 真实无 Docker e2e（最终构建，本地 git http-backend，13601/18680）：smoke **18/18 通过**；
+  `health=ok v0.6.1 | repo=handbook docs=13 | docs=13 tags=39 | toc=9 links=4 | fts=5 like=6`；
+  仓库清理 `[]`；`/api/v1/docker/status` 404。
+- 真实 Chromium + 真实后端：家/路由/索引页 DOM 中 API 状态为 `<button type="button" class="api-pill …">`；
+  页面无“每 5 秒”/“30 秒”旧自动刷新文案；`/index` 有「不自动轮询」说明；`/routes` 有「不会自动轮询」
+  说明。无后端 API/DB 变更，原有 36 张 v0.6.0 配色/布局 QA 仍适用。
+
+### Migration
+
+- v0.6.0 → v0.6.1：仅前端刷新行为与文案变更；**无 API、DB、配置或数据迁移**；重新构建 Web 并重启/
+  刷新即可。服务端 `healthCheck.intervalMs` 配置与后台探测不变；若需要最新健康快照，点击 `/routes`
+  的「刷新」或顶栏 API 状态按钮。`devdock.theme` 与数据不受影响。
+
 ## [0.6.0] - 2026-12-22
 
 ### Changed

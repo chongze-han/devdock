@@ -85,7 +85,7 @@ function IndexSkeleton() {
  */
 export function IndexPage() {
   useDocumentTitle('索引与检索');
-  const statsQuery = useDocStats({ refetchInterval: 5_000 });
+  const statsQuery = useDocStats();
   const reindex = useReindex();
   const [lastResult, setLastResult] = useState<ReindexResponse | null>(null);
   const stats = statsQuery.data;
@@ -153,7 +153,8 @@ export function IndexPage() {
       {stats ? (
         <div className="sync-bar">
           <span className="sync-item">
-            <span className="status-dot status-dot--ok" /> 统计每 5 秒自动刷新（页面不可见时暂停）
+            <span className="status-dot status-dot--ok" />{' '}
+            不自动轮询：仅在页面加载或点击「刷新统计」时更新
           </span>
           {statsQuery.dataUpdatedAt > 0 ? (
             <span className="sync-item">

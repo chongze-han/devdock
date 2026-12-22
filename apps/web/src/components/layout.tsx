@@ -199,17 +199,21 @@ export function Layout() {
               </div>
               <div className="topbar-right">
                 <ThemeToggle />
-                <span
+                <button
+                  type="button"
                   className={cx('api-pill', `api-pill--${healthState}`)}
                   title={
                     healthState === 'online'
-                      ? '控制 API 健康检查正常（每 30 秒刷新）'
+                      ? '控制 API 健康检查正常；点击刷新 API 状态（不会自动轮询）'
                       : healthState === 'auth'
-                        ? '控制 API 可达，但需要访问令牌'
+                        ? '控制 API 可达，但需要访问令牌；点击刷新 API 状态'
                         : healthState === 'checking'
-                          ? '正在检测控制 API'
-                          : '无法连接控制 API，请确认服务已启动'
+                          ? '正在检测控制 API；点击刷新 API 状态'
+                          : '无法连接控制 API，请确认服务已启动；点击刷新 API 状态'
                   }
+                  onClick={() => {
+                    void healthQuery.refetch();
+                  }}
                 >
                   {healthState === 'checking' ? (
                     <Spinner size="sm" label="检测 API 状态" />
@@ -222,7 +226,7 @@ export function Layout() {
                     />
                   )}
                   <span className="api-pill-label">{HEALTH_LABELS[healthState]}</span>
-                </span>
+                </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm token-btn"

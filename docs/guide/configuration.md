@@ -4,6 +4,8 @@
 
 devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，也可以手工编辑。**配置只在服务启动时读取**；修改后需要重启控制 API/网关（`pnpm devdock serve --stop` 后重新 `serve --daemon`，或重启前台 `serve`）。
 
+> **v0.6.1 变更**：Web 取消自动轮询改为仅手动刷新（`/`「刷新仓库」、`/index`「刷新统计」、`/routes`「刷新」、API 状态 pill 可点击；`refetchOnWindowFocus/reconnect=false`；服务端健康探测仍按 `intervalMs`）；**没有新增/变更配置项**。
+>
 > **v0.6.0 变更**：Web 配色/美术重构（Atom One Light / One Dark、Gitea 式简洁平面、主题按钮去“主题”文字、仓库详情右树、meta `#fafafa`/`#282c34`）；**没有新增/变更配置项**。
 >
 > **v0.5.0 变更**：新增 Markdown 数学公式（`$...$` / `$$...$$`，KaTeX HTML + MathML，CSS/字体本地打包）；**没有新增配置项**（`docs` 仍只有 `ignore` / `maxFileBytes`；数学渲染与索引均自动启用）。

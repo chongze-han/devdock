@@ -4,8 +4,6 @@ import { apiRequest } from '../lib/api';
 import { proxyRouteUrl, proxyRoutesUrl } from '../lib/api-url';
 import { queryKeys } from './keys';
 
-export const PROXY_POLL_INTERVAL_MS = 5_000;
-
 /** Mirrors `proxyDeleteResponseSchema` in @devdock/shared. */
 export interface ProxyDeleteResponse {
   id: string;
@@ -16,8 +14,6 @@ export function useProxyRoutes() {
   return useQuery({
     queryKey: queryKeys.proxyRoutes,
     queryFn: ({ signal }) => apiRequest<ProxyRoutesResponse>(proxyRoutesUrl(), { signal }),
-    refetchInterval: PROXY_POLL_INTERVAL_MS,
-    refetchIntervalInBackground: false,
     staleTime: 0,
   });
 }

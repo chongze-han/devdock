@@ -136,7 +136,7 @@ function RouteCard({ route, onEdit, onDelete }: RouteCardProps) {
       <div className="route-upstreams-head">
         <span className="route-section-label">上游节点</span>
         <span className="route-section-count">
-          {route.upstreams.length} 个 · 健康状态每 5 秒刷新
+          {route.upstreams.length} 个 · 健康状态在点击「刷新」后更新
         </span>
       </div>
       <div className="upstream-list">
@@ -232,9 +232,9 @@ function RoutesSkeleton() {
 }
 
 /**
- * `/routes` — proxy route management. The list refetches every 5 seconds while
- * the page is visible (React Query pauses intervals in background tabs) so
- * upstream health dots, latency and last-check times stay fresh.
+ * `/routes` — proxy route management. Nothing polls in the background: the
+ * upstream health snapshot refreshes only on initial load, after mutations,
+ * or when the user clicks the refresh button.
  */
 export function RoutesPage() {
   useDocumentTitle('代理路由');
@@ -287,8 +287,8 @@ export function RoutesPage() {
           </div>
           <h1 className="page-title">代理路由</h1>
           <p className="page-sub">
-            把本地域名或路径转发到本机服务。保存后网关立即热更新，无需重启；健康状态与延迟每 5
-            秒自动刷新。
+            把本地域名或路径转发到本机服务。保存后网关立即热更新，无需重启；健康状态与延迟仅在
+            点击「刷新」后更新（不会自动轮询）。
           </p>
         </div>
         <div className="page-actions">

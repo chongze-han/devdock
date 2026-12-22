@@ -1,6 +1,6 @@
 {
   "name": "@devdock/web",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "devdock 管理台：文档库、代理路由与索引管理",

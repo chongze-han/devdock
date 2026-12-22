@@ -48,23 +48,19 @@ async function invalidateDocData(queryClient: QueryClient): Promise<void> {
   ]);
 }
 
-export function useDocStats(options: { refetchInterval?: number } = {}) {
+export function useDocStats() {
   return useQuery({
     queryKey: queryKeys.stats,
     queryFn: ({ signal }) => apiRequest<DocStats>(docStatsUrl(), { signal }),
     staleTime: 10_000,
-    refetchInterval: options.refetchInterval,
-    refetchIntervalInBackground: false,
   });
 }
 
-export function useDocRepos(options: { refetchInterval?: number } = {}) {
+export function useDocRepos() {
   return useQuery({
     queryKey: queryKeys.repos.list,
     queryFn: ({ signal }) => apiRequest<DocRepoListResponse>(docReposUrl(), { signal }),
     staleTime: 10_000,
-    refetchInterval: options.refetchInterval,
-    refetchIntervalInBackground: false,
   });
 }
 

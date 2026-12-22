@@ -27,6 +27,7 @@ tail -n 100 ~/.devdock/logs/server.log
 | 打开 `/` 是 404 JSON 或页面空白              | [Web 未构建 / 页面异常](#web-未构建--页面异常)                              |
 | 主题切换 / 深色模式不生效                    | [主题切换 / 深色模式不生效](#主题切换--深色模式不生效)                      |
 | 数学公式不渲染 / 红色错误 / 字体异常         | [数学公式不渲染 / 显示异常](#数学公式不渲染--显示异常)                      |
+| 统计/健康状态不自动更新、点击刷新没变化      | [统计 / 健康状态不自动更新](#统计--健康状态不自动更新--点击刷新没变化)      |
 | 搜索不到文档 / 文档缺失                      | [索引与搜索](#索引与搜索)                                                   |
 | 启动时报配置错误、401/403                    | [配置与启动](#配置与启动)                                                   |
 | 日志在哪、如何带 requestId 查                | [日志位置与采集](#日志位置与采集)                                           |
@@ -182,7 +183,7 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 - **仍是旧配色（teal/navy）或旧侧栏**：确认服务托管的是 v0.6.0 最新 `apps/web/dist`（`pnpm --filter @devdock/web build` 后重启 `serve`；`index.html` 引用的 CSS hash 应更新；`ls apps/web/dist/theme-boot.js` 应存在）；浏览器强刷/清缓存；看 DevTools Console 是否有 CSP 或 404；在页面检查 `html` 上的 `data-theme` 与 `data-theme-preference`。`/theme-boot.js` 404 通常是 Web 产物未重建或 `DEVDOCK_WEB_DIST_DIR` 指向了旧目录。
 - **主题控件显示“主题”文字或旧「跟随系统」文案**：v0.6.0 起顶栏只显示「浅色 / 深色 / 系统」（窄屏仅图标），可见界面不再出现“主题”；请清缓存/重启确认新 Web 产物（无障碍组名仍为“主题模式”，这是给读屏用的，不是可见文案）。
 - **不是故障的情况**：选了深色后 OS 切到浅色页面不变（固定偏好，属预期）；浅色主题下侧栏是白色（v0.6.0 起不再深色侧栏）；主题偏好只保存在本机浏览器，不跨设备同步；主题仅影响 Web 控制台样式，不影响 API/CLI 行为。
-- **验证覆盖**：v0.6.0 主题相关 **40** 测试（theme 16 + boot 9 + toggle 14 + topbar 1）+ 36 张 light/dark/移动/Modal 截图 QA；真实后端 light 截图已目检；未验证 Firefox/Safari。
+- **验证覆盖**：主题相关 **40** 测试（theme 16 + boot 9 + toggle 14 + topbar 1）在 v0.6.1 全量中仍通过；36 张 light/dark/移动/Modal 截图 QA 为 v0.6.0 视觉验证（v0.6.1 仅行为/文案改动、未重做视觉设计），仍代表当前配色/布局；真实后端 light 截图已目检；未验证 Firefox/Safari。
 
 ### 数学公式不渲染 / 显示异常
 
@@ -195,6 +196,20 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 - **深色主题**：KaTeX 继承 `currentColor`；v0.6.0 的 36 张 light/dark QA 截图包含含 KaTeX 的文档（mock API；真实后端 light 截图已目检），如有局部颜色异常请附页面/主题/截图。
 - **搜索/标题**：公式在 `bodyText`/摘要、标题/TOC 中保存 TeX 源串（如 `E = mc^2`、`\int_0^1 x^2 dx`）；可按 TeX 文本搜索，摘要显示 TeX 而不是渲染 HTML；MathML 不进入 `bodyText`。
 - **示例**：`docs/sample/course/graduate/凸优化笔记.md` 含 2 个 `$$` 块和 3 个行内 `$...$`（`\theta_{k+1}`、`f(\theta_k)`、`\eta`、`L`）；导入 `docs/sample` 为仓库文件夹后可对照检查。
+
+### 统计 / 健康状态不自动更新 / 点击刷新没变化
+
+- **不是故障**：v0.6.1 起 Web **不再自动轮询**，停留页面时仓库列表、统计、路由健康状态、API 状态都不会自己变；这是有意的行为变更（首屏/路由挂载仍会加载）。
+- **刷新入口**：
+  - `/` 文档库：点「**刷新仓库**」→ 同时重取 `/api/v1/docs/repos` 与 `/api/v1/docs/stats`；
+  - `/index` 索引：点「**刷新统计**」→ 重取 `/api/v1/docs/stats`；重建索引成功会自动刷新相关查询；
+  - `/routes` 路由：点「**刷新**」→ 重取 `/api/v1/proxy/routes`（含健康状态、延迟、`lastCheckedAt`）；
+  - 顶栏 **API 状态 pill**：现为可点击按钮，点击重取 `/api/v1/health`（tooltip 说明点击刷新、不自动轮询）；无 spinner 属正常。
+- **多久刷新一次 / 为什么数值不变**：没有固定周期；只有首次加载、你点击上述刷新按钮/API pill，或你完成添加/同步/移除仓库、增删改路由、重建索引等操作（mutation 成功后 `invalidateQueries`）才更新。页面不会因切回标签页/重连网络自动刷新（`refetchOnWindowFocus:false`、`refetchOnReconnect:false`）。
+- **服务端仍在探测**：网关 `ProxyRegistry` 仍按路由的 `healthCheck.intervalMs`（默认 15000ms）周期探测 upstream，`GET /api/v1/proxy/routes` / CLI `routes list` 返回的是最新快照；Web 只是不自动拉取。若点击「刷新」后健康状态变了，说明期间服务端探测更新了快照（可看 `lastCheckedAt`/延迟）；等待更久再点一次即可，不是“刷新没生效”。
+- **搜索与操作后的自动刷新仍保留**：搜索输入有 250ms 防抖，会随输入触发搜索；添加/同步/删除仓库、重建索引、增删改路由等用户操作成功后会刷新相应查询，这不是轮询。
+- **还是没变化**：确认浏览器已加载 v0.6.1 的新 Web 产物（强刷/清缓存、`index.html` 引用新 JS/CSS hash）；看 Network 是否有对应请求；`/api/v1/proxy/whitelist`? 与本问题无关；检查 `server.log` 是否有 401/404/500；控制 API 离线/401 时顶部 pill 也可点击查看状态。
+- **代码/测试**：`apps/web/src` 无 `setInterval`/`refetchInterval`；`manual-refresh.test.tsx` 5 用例覆盖 fake timers 120s 无轮询、显式 refetch 及四个刷新入口。
 
 ## 索引与搜索
 

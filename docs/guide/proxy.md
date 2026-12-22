@@ -118,7 +118,8 @@ healthCheck:
 - 判定：`2xx` / `3xx` 视为健康；`4xx` / `5xx`、网络错误、超时视为失败；
 - 每次探测前同样经过 SSRF 校验；不允许的目标不会被实际请求，并记为一次失败；
 - 记录每个 upstream 的 `status`、`consecutiveFailures`、`consecutiveSuccesses`、`lastCheckedAt`、`lastLatencyMs`、`lastError`；
-- `GET /api/v1/proxy/routes` 与 Web `/routes` 页面展示这些状态；`registry.start()` 后到期的探测会立即执行，之后按 `intervalMs` 周期探测；未 `start()` 不会自动探测（可手动 `checkNow()`），`stop()` 清理定时器。
+- `GET /api/v1/proxy/routes` 与 Web `/routes` 页面展示这些状态；`registry.start()` 后到期的探测会立即执行，之后按 `intervalMs` 周期探测；未 `start()` 不会自动探测（可手动 `checkNow()`），`stop()` 清理定时器；
+- **Web UI 不轮询（v0.6.1）**：`ProxyRegistry` 仍按 `intervalMs` 在服务端周期探测；Web `/routes` 只在页面加载或点击「刷新」时重取 `/api/v1/proxy/routes` 快照（含健康/延迟/`lastCheckedAt`）；顶栏 API 状态 pill 点击才刷新 `/api/v1/health`；`QueryClient` 关闭 `refetchOnWindowFocus`/`refetchOnReconnect`。**服务端探测没有停止**，只是 UI 不自动拉取——两次点击之间 `lastCheckedAt` 可能已更新，而页面保持上次快照。
 
 > 健康检查路径是相对于 **upstream** 的路径，不包含路由的 `prefix`。例如 upstream `http://127.0.0.1:9000` + 路由 `prefix=/app` 时，`healthCheck.path` 应写 `/healthz`（转发到 `http://127.0.0.1:9000/healthz`），不是 `/app/healthz`。
 

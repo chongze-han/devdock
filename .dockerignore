@@ -10,7 +10,7 @@
 .editorconfig
 .prettierrc
 .prettierignore
-.devdock
+.sciwork
 .idea
 .vscode
 .DS_Store

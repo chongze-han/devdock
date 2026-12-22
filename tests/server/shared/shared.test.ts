@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   categoryFromPath,
   decodeDocId,
-  devdockConfigSchema,
+  sciworkConfigSchema,
   docIdSchema,
   docListQuerySchema,
   docSummarySchema,
@@ -129,18 +129,18 @@ describe('proxy schemas', () => {
 
 describe('config schema', () => {
   const minimal = {
-    dataDir: '/tmp/devdock',
+    dataDir: '/tmp/sciwork',
   };
 
   it('fills defaults for server/gateway/security', () => {
-    const config = devdockConfigSchema.parse(minimal);
+    const config = sciworkConfigSchema.parse(minimal);
     expect(config.version).toBe(1);
     expect(config.server).toMatchObject({
       host: '127.0.0.1',
       port: 3001,
       gatewayHost: '0.0.0.0',
       gatewayPort: 80,
-      workbenchPath: '/devdock',
+      workbenchPath: '/sciwork',
     });
     expect(config.gateway.maxBodyBytes).toBe(10 * 1024 * 1024);
     expect(config.security).toEqual({ allowedUpstreamHosts: [] });
@@ -150,38 +150,38 @@ describe('config schema', () => {
 
   it('enforces port and non-loopback token constraints and rejects local docs roots', () => {
     expect(
-      devdockConfigSchema.safeParse({
+      sciworkConfigSchema.safeParse({
         ...minimal,
         server: { host: '127.0.0.1', port: 8080, gatewayPort: 8080 },
       }).success,
     ).toBe(false);
     // Obsolete Docker deployment keys are not part of the config schema anymore.
     expect(
-      devdockConfigSchema.safeParse({
+      sciworkConfigSchema.safeParse({
         ...minimal,
         gitea: { deploy: true },
       }).success,
     ).toBe(false);
     expect(
-      devdockConfigSchema.safeParse({
+      sciworkConfigSchema.safeParse({
         ...minimal,
         runner: { deploy: true },
       }).success,
     ).toBe(false);
     expect(
-      devdockConfigSchema.safeParse({
+      sciworkConfigSchema.safeParse({
         ...minimal,
         server: { host: '0.0.0.0' },
       }).success,
     ).toBe(false);
     expect(
-      devdockConfigSchema.safeParse({
+      sciworkConfigSchema.safeParse({
         ...minimal,
         server: { host: '0.0.0.0', apiToken: 'a-very-long-api-token' },
       }).success,
     ).toBe(true);
     expect(
-      devdockConfigSchema.safeParse({
+      sciworkConfigSchema.safeParse({
         ...minimal,
         docs: { roots: [{ name: 'notes', path: '/tmp/docs' }] },
       }).success,
@@ -189,38 +189,38 @@ describe('config schema', () => {
   });
 
   it('validates the workbench path and reserved route overlap helper', () => {
-    for (const workbenchPath of ['/devdock', '/console', '/a/b', '/workbench_1']) {
-      expect(devdockConfigSchema.safeParse({ ...minimal, server: { workbenchPath } }).success).toBe(
+    for (const workbenchPath of ['/sciwork', '/console', '/a/b', '/workbench_1']) {
+      expect(sciworkConfigSchema.safeParse({ ...minimal, server: { workbenchPath } }).success).toBe(
         true,
       );
     }
-    for (const workbenchPath of ['/', '', 'devdock', '/devdock/', '/a//b', '/a/../b', '/a?x=1']) {
-      expect(devdockConfigSchema.safeParse({ ...minimal, server: { workbenchPath } }).success).toBe(
+    for (const workbenchPath of ['/', '', 'sciwork', '/sciwork/', '/a//b', '/a/../b', '/a?x=1']) {
+      expect(sciworkConfigSchema.safeParse({ ...minimal, server: { workbenchPath } }).success).toBe(
         false,
       );
     }
-    expect(routePrefixConflictsWithWorkbench('/devdock', '/devdock')).toBe(true);
-    expect(routePrefixConflictsWithWorkbench('/devdock/docs', '/devdock')).toBe(true);
-    expect(routePrefixConflictsWithWorkbench('/gitea', '/devdock')).toBe(false);
-    expect(routePrefixConflictsWithWorkbench('/devdock-extra', '/devdock')).toBe(false);
-    expect(routePrefixConflictsWithWorkbench('/', '/devdock')).toBe(false);
+    expect(routePrefixConflictsWithWorkbench('/sciwork', '/sciwork')).toBe(true);
+    expect(routePrefixConflictsWithWorkbench('/sciwork/docs', '/sciwork')).toBe(true);
+    expect(routePrefixConflictsWithWorkbench('/gitea', '/sciwork')).toBe(false);
+    expect(routePrefixConflictsWithWorkbench('/sciwork-extra', '/sciwork')).toBe(false);
+    expect(routePrefixConflictsWithWorkbench('/', '/sciwork')).toBe(false);
   });
 
   it('reserves /mcp and paths beneath it (independent of the workbench path)', () => {
     expect(MCP_PATH).toBe('/mcp');
     for (const prefix of ['/mcp', '/mcp/', '/mcp/tools', '/mcp/tools/list', '/mcp/a/b']) {
       expect(routePrefixConflictsWithMcp(prefix), prefix).toBe(true);
-      expect(isReservedProxyPrefix(prefix, '/devdock'), prefix).toBe(true);
+      expect(isReservedProxyPrefix(prefix, '/sciwork'), prefix).toBe(true);
       expect(isReservedProxyPrefix(prefix, '/workbench'), prefix).toBe(true);
     }
-    for (const prefix of ['/mcp-extra', '/mcp2', '/mcp_extra', '/gitea', '/devdock-extra', '/']) {
+    for (const prefix of ['/mcp-extra', '/mcp2', '/mcp_extra', '/gitea', '/sciwork-extra', '/']) {
       expect(routePrefixConflictsWithMcp(prefix), prefix).toBe(false);
       expect(isReservedProxyPrefix(prefix, '/workbench'), prefix).toBe(false);
     }
     // Existing workbench helper behavior is unchanged (it only knows the workbench path).
-    expect(routePrefixConflictsWithWorkbench('/mcp', '/devdock')).toBe(false);
-    expect(routePrefixConflictsWithWorkbench('/devdock/x', '/devdock')).toBe(true);
-    expect(isReservedProxyPrefix('/devdock/x', '/devdock')).toBe(true);
+    expect(routePrefixConflictsWithWorkbench('/mcp', '/sciwork')).toBe(false);
+    expect(routePrefixConflictsWithWorkbench('/sciwork/x', '/sciwork')).toBe(true);
+    expect(isReservedProxyPrefix('/sciwork/x', '/sciwork')).toBe(true);
     expect(isReservedProxyPrefix('/workbench/x', '/workbench')).toBe(true);
     // isReservedProxyPrefix accepts a custom workbench path and keeps `/` allowed.
     expect(isReservedProxyPrefix('/console', '/console')).toBe(true);

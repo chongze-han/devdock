@@ -23,8 +23,8 @@ import {
 import { NotFoundError } from '@server/core/errors/index.js';
 import { ProxyRegistry, ProxyRouteRepository, type ProxyProbe } from '@server/core/proxy/index.js';
 import {
-  devdockConfigSchema,
-  type DevdockConfig,
+  sciworkConfigSchema,
+  type SciworkConfig,
   type DocCategory,
   type DocRepoAddRequest,
   type DocRepoDeleteResponse,
@@ -58,7 +58,7 @@ export interface TestWorkspace {
   cleanup: () => void;
 }
 
-export function createWorkspace(prefix = 'devdock-server-test-'): TestWorkspace {
+export function createWorkspace(prefix = 'sciwork-server-test-'): TestWorkspace {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   const dataDir = join(dir, 'data');
   // v0.4: repositories live at `<dataDir>/repos/<name>`; the selected docs
@@ -89,7 +89,7 @@ export interface ConfigOptions {
   port?: number;
   gatewayHost?: string;
   gatewayPort?: number;
-  /** Gateway built-in workbench path (defaults to the shared default `/devdock`). */
+  /** Gateway built-in workbench path (defaults to the shared default `/sciwork`). */
   workbenchPath?: string;
   corsOrigins?: string[];
   maxBodyBytes?: number;
@@ -97,7 +97,7 @@ export interface ConfigOptions {
   allowedUpstreamHosts?: string[];
 }
 
-export function makeConfig(ws: TestWorkspace, options: ConfigOptions = {}): DevdockConfig {
+export function makeConfig(ws: TestWorkspace, options: ConfigOptions = {}): SciworkConfig {
   const base = createDefaultConfig({ cwd: ws.dir, homeDir: ws.homeDir });
   const merged = {
     ...base,
@@ -126,7 +126,7 @@ export function makeConfig(ws: TestWorkspace, options: ConfigOptions = {}): Devd
       allowedUpstreamHosts: options.allowedUpstreamHosts ?? [],
     },
   };
-  return devdockConfigSchema.parse(merged);
+  return sciworkConfigSchema.parse(merged);
 }
 
 // ---------------------------------------------------------------------------
@@ -352,12 +352,12 @@ export function seedDocRepos(handle: DatabaseHandle, rows: DocRepoInsert[]): voi
 
 /**
  * Register the workspace's `sample` repository in the persistent SQLite DB at
- * `<dataDir>/devdock.db` (before a real server process starts). Its checkout is
+ * `<dataDir>/sciwork.db` (before a real server process starts). Its checkout is
  * `<dataDir>/repos/sample` and docs root `ws.docsDir` (`.../docs`), so the real
  * indexer indexes files written under `ws.docsDir` as `sample/<rel>`.
  */
 export function seedWorkspaceRepo(ws: TestWorkspace): void {
-  const handle = openDatabase({ path: join(ws.dataDir, 'devdock.db') });
+  const handle = openDatabase({ path: join(ws.dataDir, 'sciwork.db') });
   try {
     seedDocRepos(handle, [
       makeDocRepoRow({ name: 'sample', title: 'Sample Docs', folder: 'docs' }),
@@ -546,7 +546,7 @@ export interface CreateTestAppOptions extends ConfigOptions {
 
 export interface TestApp {
   ws: TestWorkspace;
-  config: DevdockConfig;
+  config: SciworkConfig;
   handle: DatabaseHandle;
   repo: ProxyRouteRepository;
   registry: ProxyRegistry;
@@ -649,7 +649,7 @@ export async function createTestApp(options: CreateTestAppOptions = {}): Promise
 
 export interface TestGateway {
   ws: TestWorkspace;
-  config: DevdockConfig;
+  config: SciworkConfig;
   handle: DatabaseHandle;
   repo: ProxyRouteRepository;
   registry: ProxyRegistry;

@@ -57,7 +57,7 @@ function parseJsonLines(text: string): Array<Record<string, unknown>> {
  */
 describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', () => {
   it('starts with node, serves control API + gateway, logs pino JSON to stdout and exits 0 on SIGTERM', async () => {
-    const ws = createWorkspace('devdock-dist-');
+    const ws = createWorkspace('sciwork-dist-');
     cleanups.push(() => ws.cleanup());
     writeFileSync(
       join(ws.docsDir, 'bundled.md'),
@@ -85,7 +85,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', ()
     const server = spawnProcess(
       process.execPath,
       [SERVER_DIST],
-      cleanEnv({ DEVDOCK_CONFIG: configPath }),
+      cleanEnv({ SCIWORK_CONFIG: configPath }),
       REPO_ROOT,
     );
     cleanups.push(async () => {
@@ -100,7 +100,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', ()
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
 
-    // No DEVDOCK_LOG_FILE -> pino JSON goes to stdout.
+    // No SCIWORK_LOG_FILE -> pino JSON goes to stdout.
     await waitForCondition(
       () => server.getStdout().includes('sciwork server started'),
       8000,
@@ -108,27 +108,27 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', ()
     );
     const stdoutLines = parseJsonLines(server.getStdout());
     const started = stdoutLines.find((line) => line.msg === 'sciwork server started');
-    expect(started?.service).toBe('devdock-server');
+    expect(started?.service).toBe('sciwork-server');
     expect(String(started?.controlUrl)).toBe(control);
     expect(String(started?.portalUrl)).toBe(`${gateway}/`);
-    expect(String(started?.workbenchUrl)).toBe(`${gateway}/devdock/`);
+    expect(String(started?.workbenchUrl)).toBe(`${gateway}/sciwork/`);
     expect(
       stdoutLines.some((line) => line.msg === 'initial reindex completed' && line.indexed === 1),
     ).toBe(true);
 
     // v0.7 gateway built-ins in the bundled entry: portal at /, workbench proxy
-    // at /devdock (with injected base), health exempt, other APIs blocked (no apiToken).
+    // at /sciwork (with injected base), health exempt, other APIs blocked (no apiToken).
     const portal = await rawHttpRequest(gateway, { path: '/' });
     expect(portal.status).toBe(200);
     expect(portal.headers['content-type']).toContain('text/html');
     expect(portal.text).toContain('服务导航');
-    expect(portal.text).toContain('href="/devdock/"');
-    const wbShell = await rawHttpRequest(gateway, { path: '/devdock/' });
+    expect(portal.text).toContain('href="/sciwork/"');
+    const wbShell = await rawHttpRequest(gateway, { path: '/sciwork/' });
     expect(wbShell.status).toBe(200);
-    expect(wbShell.text).toContain('<base href="/devdock/">');
-    const wbHealth = await rawHttpRequest(gateway, { path: '/devdock/api/v1/health' });
+    expect(wbShell.text).toContain('<base href="/sciwork/">');
+    const wbHealth = await rawHttpRequest(gateway, { path: '/sciwork/api/v1/health' });
     expect(wbHealth.status).toBe(200);
-    const wbBlocked = await rawHttpRequest(gateway, { path: '/devdock/api/v1/docs' });
+    const wbBlocked = await rawHttpRequest(gateway, { path: '/sciwork/api/v1/docs' });
     expect(wbBlocked.status).toBe(403);
     expect(errorOf(wbBlocked).code).toBe('WORKBENCH_TOKEN_REQUIRED');
 
@@ -187,7 +187,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', ()
   }, 300_000);
 
   it('exits non-zero for invalid env in the bundled entry', async () => {
-    const ws = createWorkspace('devdock-dist-bad-');
+    const ws = createWorkspace('sciwork-dist-bad-');
     cleanups.push(() => ws.cleanup());
     const configPath = join(ws.dir, 'config.yaml');
     saveConfig(
@@ -197,7 +197,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', ()
     const bad = spawnProcess(
       process.execPath,
       [SERVER_DIST],
-      cleanEnv({ DEVDOCK_CONFIG: configPath, DEVDOCK_PORT: 'nope' }),
+      cleanEnv({ SCIWORK_CONFIG: configPath, SCIWORK_PORT: 'nope' }),
       REPO_ROOT,
     );
     const started = Date.now();

@@ -1,5 +1,5 @@
 import { ZodError } from 'zod';
-import { devdockConfigSchema, type DevdockConfig } from '@shared/index.js';
+import { sciworkConfigSchema, type SciworkConfig } from '@shared/index.js';
 import { ConfigError } from '../errors/index.js';
 import { absolutizeConfigPaths } from './paths.js';
 import { stringify as stringifyYaml } from 'yaml';
@@ -87,10 +87,10 @@ function zodIssuesToSafeDetails(error: ZodError): ConfigIssue[] {
  * Invalid input raises a sanitized `ConfigError` (never echoing values, so
  * passwords/tokens cannot leak through validation messages).
  */
-export function parseConfig(raw: unknown, options: ParseConfigOptions = {}): DevdockConfig {
-  let parsed: DevdockConfig;
+export function parseConfig(raw: unknown, options: ParseConfigOptions = {}): SciworkConfig {
+  let parsed: SciworkConfig;
   try {
-    parsed = devdockConfigSchema.parse(stripLegacyDeploymentKeys(stripLegacyDocsKeys(raw)));
+    parsed = sciworkConfigSchema.parse(stripLegacyDeploymentKeys(stripLegacyDocsKeys(raw)));
   } catch (error) {
     if (error instanceof ZodError) {
       const issues = zodIssuesToSafeDetails(error);
@@ -108,7 +108,7 @@ export function parseConfig(raw: unknown, options: ParseConfigOptions = {}): Dev
  * Serialize a validated config as YAML. All fields (including optional
  * secrets, which are intentionally persisted) round-trip without loss.
  */
-export function serializeConfig(config: DevdockConfig): string {
+export function serializeConfig(config: SciworkConfig): string {
   return stringifyYaml(config, {
     lineWidth: 0,
     minContentWidth: 0,

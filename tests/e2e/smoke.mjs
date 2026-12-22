@@ -22,7 +22,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 const controlUrl = (process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3001').replace(/\/$/, '');
 const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1').replace(/\/$/, '');
 const apiToken = process.env.E2E_API_TOKEN ?? '';
-const workbenchPath = (process.env.E2E_WORKBENCH_PATH ?? '/devdock').replace(/\/+$/, '');
+const workbenchPath = (process.env.E2E_WORKBENCH_PATH ?? '/sciwork').replace(/\/+$/, '');
 const repoUrl = process.env.E2E_REPO_URL;
 const repoFolder = process.env.E2E_REPO_FOLDER;
 const repoRef = process.env.E2E_REPO_REF;
@@ -143,7 +143,7 @@ function startLocalUpstream() {
         }, 150);
         return;
       }
-      res.writeHead(200, { 'content-type': 'application/json', 'x-upstream': 'devdock-e2e' });
+      res.writeHead(200, { 'content-type': 'application/json', 'x-upstream': 'sciwork-e2e' });
       res.end(
         JSON.stringify({
           method: req.method,
@@ -264,7 +264,7 @@ try {
     assert.equal(boot.status, 200);
     assert.match(boot.headers.get('content-type') ?? '', /javascript/);
     const source = await boot.text();
-    assert.match(source, /devdock\.theme/);
+    assert.match(source, /sciwork\.theme/);
     assert.match(source, /data-theme/);
     const html = await (await fetch(`${controlUrl}/`)).text();
     const bootIndex = html.indexOf('theme-boot.js');
@@ -276,8 +276,8 @@ try {
     );
   });
 
-  await step('gateway portal and /devdock workbench entry', async () => {
-    assert.equal(workbenchPath, '/devdock', 'smoke expects the default workbench path');
+  await step('gateway portal and /sciwork workbench entry', async () => {
+    assert.equal(workbenchPath, '/sciwork', 'smoke expects the default workbench path');
     const portal = await fetch(`${gatewayUrl}/`);
     assert.equal(portal.status, 200);
     assert.match(portal.headers.get('content-type') ?? '', /text\/html/);
@@ -293,7 +293,7 @@ try {
     const workbenchHtml = await workbench.text();
     assert.ok(
       workbenchHtml.includes(`<base href="${workbenchPath}/">`),
-      'gateway workbench HTML carries the /devdock base href',
+      'gateway workbench HTML carries the /sciwork base href',
     );
     assert.match(workbenchHtml, /theme-boot\.js/);
     const boot = await fetch(`${gatewayUrl}${workbenchPath}/theme-boot.js`);
@@ -334,7 +334,7 @@ try {
     });
     assert.equal(initialized.response.status, 200, initialized.text);
     assert.equal(initialized.json?.result?.serverInfo?.name, 'sciwork');
-    assert.equal(initialized.json?.result?.serverInfo?.version, '0.9.1');
+    assert.equal(initialized.json?.result?.serverInfo?.version, '0.10.0');
     assert.equal(initialized.response.headers.get('mcp-session-id'), null, 'stateless MCP');
 
     const ping = await mcpRpc('ping');
@@ -369,7 +369,7 @@ try {
     const statusPayload = JSON.parse(status.json?.result?.content?.[0]?.text ?? 'null');
     assert.equal(statusPayload?.status, 'ok');
     assert.equal(statusPayload?.name, 'sciwork');
-    assert.equal(statusPayload?.version, '0.9.1');
+    assert.equal(statusPayload?.version, '0.10.0');
   });
 
   let repoCard;
@@ -525,7 +525,7 @@ try {
     assert.ok(json.html.includes('\\theta_{k+1}'), 'display formula content is rendered');
     assert.ok(json.html.includes('\\eta'), 'inline formula content is rendered');
     assert.equal(json.html.includes('$$'), false, 'math delimiters are consumed');
-    assert.equal(json.html.includes('devdockmath'), false, 'internal placeholders are replaced');
+    assert.equal(json.html.includes('sciworkmath'), false, 'internal placeholders are replaced');
   });
 
   await step('repository assets with traversal protection', async () => {
@@ -631,7 +631,7 @@ try {
     });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('x-request-id'), requestId);
-    assert.equal(response.headers.get('x-upstream'), 'devdock-e2e');
+    assert.equal(response.headers.get('x-upstream'), 'sciwork-e2e');
     const json = await response.json();
     assert.equal(json.url, '/hello/world?x=1&y=%E4%B8%AD%E6%96%87');
     assert.equal(json.headers['x-e2e-added'], 'updated');

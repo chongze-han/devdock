@@ -2,10 +2,10 @@ import { buildApiUrl, API_BASE_PATH } from './api-url';
 import { withBasePath } from './base-path';
 import { ApiError, parseApiErrorBody } from './errors';
 
-export const API_TOKEN_STORAGE_KEY = 'devdock.apiToken';
-export const AUTH_REQUIRED_EVENT = 'devdock:auth-required';
-export const OPEN_TOKEN_DIALOG_EVENT = 'devdock:open-token-dialog';
-export const API_TOKEN_CHANGED_EVENT = 'devdock:api-token-changed';
+export const API_TOKEN_STORAGE_KEY = 'sciwork.apiToken';
+export const AUTH_REQUIRED_EVENT = 'sciwork:auth-required';
+export const OPEN_TOKEN_DIALOG_EVENT = 'sciwork:open-token-dialog';
+export const API_TOKEN_CHANGED_EVENT = 'sciwork:api-token-changed';
 
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -78,7 +78,7 @@ function resolveRequestUrl(path: string): string {
     return path;
   }
   // Root-relative API paths passed directly (`/api/v1/...`) also follow the
-  // runtime base so they never escape `/devdock/` behind the gateway.
+  // runtime base so they never escape `/sciwork/` behind the gateway.
   if (
     path === API_BASE_PATH ||
     path.startsWith(`${API_BASE_PATH}/`) ||
@@ -183,7 +183,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 /**
  * Fetch a same-origin document asset (image) with the stored API token.
  *
- * `<img src="/api/v1/assets/...">` (or `/devdock/api/v1/assets/...` behind the
+ * `<img src="/api/v1/assets/...">` (or `/sciwork/api/v1/assets/...` behind the
  * gateway) cannot carry custom headers, so when `server.apiToken` is enabled
  * the document reader fetches local images via this helper and swaps their
  * `src` to an object URL. Root-form asset paths are resolved through the

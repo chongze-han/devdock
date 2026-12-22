@@ -4,7 +4,7 @@ import type { Duplex } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import { MCP_PATH, type DevdockConfig } from '@shared/index.js';
+import { MCP_PATH, type SciworkConfig } from '@shared/index.js';
 import { resolveRequestId } from '../lib/request-id.js';
 import { splitRawUrl } from '../lib/raw-url.js';
 import type { ProxyRegistryLike, ResolvedProxyTarget } from '../types/app.js';
@@ -12,7 +12,7 @@ import { mapGatewayError, type GatewayErrorInfo } from './errors.js';
 import { buildWebSocketHeaders } from './headers.js';
 
 export interface WebSocketProxyOptions {
-  config: DevdockConfig;
+  config: SciworkConfig;
   registry: ProxyRegistryLike;
   logger: Logger;
 }

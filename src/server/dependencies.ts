@@ -4,7 +4,7 @@ import { createDocIndexer } from '@server/core/indexing/index.js';
 import { ProxyRegistry, ProxyRouteRepository } from '@server/core/proxy/index.js';
 import { createDocRepoManager } from '@server/core/repos/index.js';
 import { createSearchService } from '@server/core/search/index.js';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import type { Logger } from 'pino';
 import { createLogger } from './lib/logger.js';
 import type { ServerDependencies } from './types/app.js';
@@ -12,7 +12,7 @@ import type { ServerDependencies } from './types/app.js';
 export interface CreateDependenciesOptions {
   /** Reuse the server's pino logger (defaults to a new logger at the config level). */
   logger?: Logger;
-  /** Override the SQLite path; defaults to `<dataDir>/devdock.db`. */
+  /** Override the SQLite path; defaults to `<dataDir>/sciwork.db`. */
   dbPath?: string;
 }
 
@@ -72,11 +72,11 @@ function toRegistryLogger(
  * filesystem watcher: repositories are added/synced through the repos API.
  */
 export function createDependencies(
-  config: DevdockConfig,
+  config: SciworkConfig,
   options: CreateDependenciesOptions = {},
 ): Promise<ServerDependencies> {
   const logger = options.logger ?? createLogger({ level: config.server.logLevel });
-  const dbPath = options.dbPath ?? resolve(config.dataDir, 'devdock.db');
+  const dbPath = options.dbPath ?? resolve(config.dataDir, 'sciwork.db');
   const dbHandle = openDatabase({ path: dbPath });
 
   try {

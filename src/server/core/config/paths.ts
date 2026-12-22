@@ -1,9 +1,9 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, normalize, resolve } from 'node:path';
-import { CONFIG_FILE_NAME, type DevdockConfig } from '@shared/index.js';
+import { CONFIG_FILE_NAME, type SciworkConfig } from '@shared/index.js';
 
 /** Directory (relative to the user's home) used for the default config file. */
-const DEFAULT_CONFIG_DIR = '.config/devdock';
+const DEFAULT_CONFIG_DIR = '.config/sciwork';
 
 /**
  * Resolve the user's home directory, preferring an explicitly supplied
@@ -46,11 +46,11 @@ export function getDefaultConfigPath(env: NodeJS.ProcessEnv = process.env): stri
 }
 
 /**
- * Path precedence: explicit argument > `DEVDOCK_CONFIG` > `~/.config/devdock/config.yaml`.
+ * Path precedence: explicit argument > `SCIWORK_CONFIG` > `~/.config/sciwork/config.yaml`.
  * Every input is expanded (`~`) and made absolute against the current directory.
  */
 export function resolveConfigPath(explicit?: string, env: NodeJS.ProcessEnv = process.env): string {
-  const fromEnv = env.DEVDOCK_CONFIG?.trim();
+  const fromEnv = env.SCIWORK_CONFIG?.trim();
   const chosen =
     explicit !== undefined && explicit.trim().length > 0
       ? explicit.trim()
@@ -71,10 +71,10 @@ export function resolveConfigPath(explicit?: string, env: NodeJS.ProcessEnv = pr
  * `parseConfig` and `saveConfig` safe to use standalone.
  */
 export function absolutizeConfigPaths(
-  config: DevdockConfig,
+  config: SciworkConfig,
   baseDir: string,
   env: NodeJS.ProcessEnv = process.env,
-): DevdockConfig {
+): SciworkConfig {
   const resolvedBase = resolve(baseDir);
   const homeDir = resolveHomeDir(env);
   return {

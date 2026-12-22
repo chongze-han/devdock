@@ -275,7 +275,7 @@ describe('文档详情 `/docs/*`', () => {
   });
 
   it('loads local document images with x-api-token and swaps them to object URLs when a token is configured', async () => {
-    window.localStorage.setItem('devdock.apiToken', 'test-token');
+    window.localStorage.setItem('sciwork.apiToken', 'test-token');
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === detailStudyApiPath) return { body: detailStudy };
@@ -362,7 +362,7 @@ describe('文档详情 `/docs/*`', () => {
       document.querySelector('.markdown-body math[display="block"]')?.getAttribute('display'),
     ).toBe('block');
     expect(document.querySelector('.markdown-body annotation')?.textContent).toBe('E = mc^2');
-    expect(document.querySelector('.markdown-body')?.textContent).not.toContain('devdockmath');
+    expect(document.querySelector('.markdown-body')?.textContent).not.toContain('sciworkmath');
   });
 });
 

@@ -313,7 +313,7 @@ describe('ThemeProvider + ThemeToggle — user switching', () => {
 });
 
 describe('ThemeProvider + ThemeToggle — cross-tab storage sync', () => {
-  it('applies storage events for devdock.theme, ignores other keys and handles invalid values / storage.clear()', () => {
+  it('applies storage events for sciwork.theme, ignores other keys and handles invalid values / storage.clear()', () => {
     const media = installMatchMedia(false);
     renderThemeUi();
     expect(currentTheme()).toBe('light');
@@ -332,7 +332,7 @@ describe('ThemeProvider + ThemeToggle — cross-tab storage sync', () => {
     expect(metaColor()).toBe(THEME_META_COLORS.dark);
 
     // Unrelated keys are ignored.
-    dispatchStorageEvent('devdock.other', 'light');
+    dispatchStorageEvent('sciwork.other', 'light');
     expect(currentPreference()).toBe('dark');
     expect(currentTheme()).toBe('dark');
 

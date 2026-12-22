@@ -7,7 +7,7 @@ import {
   MCP_PATH,
   routePrefixConflictsWithMcp,
   routePrefixConflictsWithWorkbench,
-  type DevdockConfig,
+  type SciworkConfig,
   type ProxyRoute,
   type ProxyRouteCreate,
   type ProxyRouteView,
@@ -23,7 +23,7 @@ export type UpstreamPolicyCheck = (
 ) => Promise<void>;
 
 export interface ProxyServiceOptions {
-  config: DevdockConfig;
+  config: SciworkConfig;
   repository: ProxyRepositoryLike;
   registry: ProxyRegistryLike;
   /** Injectable for tests; defaults to the core SSRF policy check. */
@@ -54,7 +54,7 @@ function unknownHealth(route: ProxyRoute): ProxyRouteView['health'] {
  * immediately without restarting the gateway.
  */
 export class ProxyService {
-  private readonly config: DevdockConfig;
+  private readonly config: SciworkConfig;
   private readonly repository: ProxyRepositoryLike;
   private readonly registry: ProxyRegistryLike;
   private readonly assertAllowed: UpstreamPolicyCheck;
@@ -73,11 +73,11 @@ export class ProxyService {
   }
 
   /**
-   * The built-in workbench (config.server.workbenchPath, default `/devdock`)
+   * The built-in workbench (config.server.workbenchPath, default `/sciwork`)
    * and the MCP endpoint (`/mcp`) are always handled by the gateway before user
    * routes, so a route prefix equal to or below either would be unreachable.
    * Root `/` (and host-limited routes with other prefixes) stays allowed;
-   * `/mcp-extra` / `/devdock-extra` are different prefixes. Enforced on create
+   * `/mcp-extra` / `/sciwork-extra` are different prefixes. Enforced on create
    * and update. `/mcp` and `/mcp/*` are reserved regardless of the configured
    * workbench path.
    */

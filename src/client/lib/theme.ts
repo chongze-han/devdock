@@ -3,7 +3,7 @@
  *
  * Pure-ish state logic lives here so it can be unit tested without React:
  * - preference (`light` | `dark` | `system`, default `system`) is persisted under
- *   `devdock.theme`; every storage access is guarded (private mode / blocked
+ *   `sciwork.theme`; every storage access is guarded (private mode / blocked
  *   storage / invalid values fall back to `system`)
  * - `resolveTheme` maps preference + OS flag to the concrete `light` | `dark`
  *   value that is written to `html[data-theme]`
@@ -13,7 +13,7 @@
  *   `style.colorScheme` and `<meta name="theme-color">`
  */
 
-export const THEME_STORAGE_KEY = 'devdock.theme';
+export const THEME_STORAGE_KEY = 'sciwork.theme';
 export const THEME_PREFERENCES = ['light', 'dark', 'system'] as const;
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 export type ResolvedTheme = 'light' | 'dark';

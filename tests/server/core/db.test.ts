@@ -20,7 +20,7 @@ describe('database foundation', () => {
   });
 
   function makeDb(): DatabaseHandle {
-    const dir = mkdtempSync(join(tmpdir(), 'devdock-db-'));
+    const dir = mkdtempSync(join(tmpdir(), 'sciwork-db-'));
     dirs.push(dir);
     const handle = openDatabase(join(dir, 'test.db'));
     handles.push(handle);
@@ -94,7 +94,7 @@ describe('database foundation', () => {
   });
 
   it('upgrades a v1 database to v2, keeps existing rows and creates doc_repos', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'devdock-db-'));
+    const dir = mkdtempSync(join(tmpdir(), 'sciwork-db-'));
     dirs.push(dir);
     const path = join(dir, 'upgrade.db');
     const legacy = new BetterSqlite3(path);

@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import type { FeatureServices } from '../feature-services.js';
 import type { z } from 'zod';
 
@@ -16,7 +16,7 @@ export const MCP_MAX_BODY_BYTES = 1024 * 1024;
 
 export interface McpToolContext {
   services: FeatureServices;
-  config: DevdockConfig;
+  config: SciworkConfig;
   startedAt: number;
 }
 

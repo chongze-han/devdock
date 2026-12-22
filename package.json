@@ -1,6 +1,6 @@
 {
   "name": "sciwork",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "private": true,
   "description": "sciwork：单应用本地开发坞，文档库、中文全文搜索、MCP 工具与热更新反向代理",
   "type": "module",

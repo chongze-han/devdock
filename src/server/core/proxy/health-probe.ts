@@ -64,7 +64,7 @@ export function probeHttpUpstream(
           headers: {
             accept: '*/*',
             connection: 'close',
-            'user-agent': 'devdock-healthcheck/0.1',
+            'user-agent': 'sciwork-healthcheck/0.1',
           },
         },
         (response: IncomingMessage) => {

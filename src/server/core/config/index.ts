@@ -7,4 +7,4 @@ export type { ParseConfigOptions } from './parse.js';
 export { getDefaultConfigPath, resolveConfigPath } from './paths.js';
 export { saveConfig } from './save.js';
 export type { SaveConfigOptions } from './save.js';
-export type { DevdockConfig, DevdockConfigInput } from '@shared/index.js';
+export type { SciworkConfig, SciworkConfigInput } from '@shared/index.js';

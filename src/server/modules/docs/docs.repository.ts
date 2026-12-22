@@ -1,5 +1,5 @@
 import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
-import { docs, type DevdockDb } from '@server/core/db/index.js';
+import { docs, type SciworkDb } from '@server/core/db/index.js';
 import type {
   DocDetail,
   DocListQuery,
@@ -49,9 +49,9 @@ function toSummary(row: DocsRow): DocSummary {
  * so payloads stay small; pagination happens in SQL with a stable ordering.
  */
 export class DocsRepository {
-  private readonly db: DevdockDb;
+  private readonly db: SciworkDb;
 
-  constructor(db: DevdockDb) {
+  constructor(db: SciworkDb) {
     this.db = db;
   }
 

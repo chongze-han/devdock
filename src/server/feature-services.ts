@@ -1,5 +1,5 @@
-import type { DevdockDb } from '@server/core/db/index.js';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkDb } from '@server/core/db/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import {
   DocsRepository,
   RepoRepository,
@@ -22,8 +22,8 @@ import type {
  * the same core adapters the HTTP layer used before the single-app merge.
  */
 export interface FeatureServiceDeps {
-  config: DevdockConfig;
-  db: DevdockDb;
+  config: SciworkConfig;
+  db: SciworkDb;
   indexer: IndexerLike;
   repoManager: RepoManagerLike;
   searchService: SearchEngineLike;

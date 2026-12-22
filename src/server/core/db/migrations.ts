@@ -121,7 +121,7 @@ export function applyMigrations(sqlite: BetterSqlite3.Database): number {
   const current = Number(sqlite.pragma('user_version', { simple: true }));
   if (current > LATEST_SCHEMA_VERSION) {
     throw new Error(
-      `数据库版本 ${current} 高于当前程序支持的版本 ${LATEST_SCHEMA_VERSION}，请升级 devdock。`,
+      `数据库版本 ${current} 高于当前程序支持的版本 ${LATEST_SCHEMA_VERSION}，请升级 sciwork。`,
     );
   }
   let version = current;

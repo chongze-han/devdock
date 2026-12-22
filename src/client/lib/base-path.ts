@@ -3,15 +3,15 @@
  *
  * The same built bundle is served both at the control API root (`/`) and
  * behind the gateway under a configurable single-segment prefix (default
- * `/devdock/`, e.g. `/console/`). The server injects `<base href="/devdock/">`
+ * `/sciwork/`, e.g. `/console/`). The server injects `<base href="/sciwork/">`
  * (or `<base href="/">` for a direct connection) into index.html, so the Web
  * app reads the base from the DOM at call time instead of baking it at build
  * time.
  *
  * Base rules:
- * - only a single safe path segment is accepted (`/devdock`); anything else
+ * - only a single safe path segment is accepted (`/sciwork`); anything else
  *   (multi-segment paths, `..`, encoded slashes, spaces, ...) falls back to ''
- * - values are returned without a trailing slash: '' (root) or '/devdock'
+ * - values are returned without a trailing slash: '' (root) or '/sciwork'
  * - reading is not cached, so tests/runtime can swap the `<base>` element
  */
 
@@ -24,8 +24,8 @@ function normalizeBaseHref(raw: string | null | undefined): string | null {
   }
   let pathname: string;
   try {
-    // URL also handles absolute (`https://host/devdock/`) and relative
-    // (`devdock/`) base hrefs; the origin is irrelevant for the path prefix.
+    // URL also handles absolute (`https://host/sciwork/`) and relative
+    // (`sciwork/`) base hrefs; the origin is irrelevant for the path prefix.
     pathname = new URL(trimmed, 'http://localhost/').pathname;
   } catch {
     return null;
@@ -65,8 +65,8 @@ function basePathFromDocument(doc: Document): string {
     // an unexpected prefix from the current page URL.
     return '';
   }
-  // No <base> tag: only an actual directory-style document URL (`/devdock/`)
-  // may act as the base. A deep route such as `/devdock/repos/foo` or `/routes`
+  // No <base> tag: only an actual directory-style document URL (`/sciwork/`)
+  // may act as the base. A deep route such as `/sciwork/repos/foo` or `/routes`
   // must not be mistaken for a prefix; the server always injects <base> when a
   // prefix is in use.
   try {
@@ -83,7 +83,7 @@ function basePathFromDocument(doc: Document): string {
   }
 }
 
-/** Read the normalized runtime base path: `''` (root) or `'/devdock'`. */
+/** Read the normalized runtime base path: `''` (root) or `'/sciwork'`. */
 export function getBasePath(
   doc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
 ): string {
@@ -100,7 +100,7 @@ export function getBasePath(
 /**
  * Prefix a same-origin path with the runtime base. Absolute URLs, protocol-
  * relative URLs, hash/query-only strings and paths that already start with the
- * base are returned unchanged. `withBasePath('/')` yields `/devdock/`.
+ * base are returned unchanged. `withBasePath('/')` yields `/sciwork/`.
  */
 export function withBasePath(path: string): string {
   const base = getBasePath();
@@ -127,8 +127,8 @@ export function withBasePath(path: string): string {
 
 /**
  * Remove the runtime base prefix from a pathname (or pathname + search/hash).
- * Root-form paths pass through untouched. `/devdock` maps to `/`, and
- * `/devdock/docs/x?q=1#h` maps to `/docs/x?q=1#h`.
+ * Root-form paths pass through untouched. `/sciwork` maps to `/`, and
+ * `/sciwork/docs/x?q=1#h` maps to `/docs/x?q=1#h`.
  */
 export function stripBasePath(pathname: string): string {
   const base = getBasePath();

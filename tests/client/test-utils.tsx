@@ -83,8 +83,8 @@ export function clearDocumentBase(): void {
 
 export interface RenderAppOptions {
   /**
-   * Runtime base to install before rendering, e.g. `/devdock` or a full base
-   * URL `https://example.com/devdock/`. Omit to keep the current DOM base
+   * Runtime base to install before rendering, e.g. `/sciwork` or a full base
+   * URL `https://example.com/sciwork/`. Omit to keep the current DOM base
    * (normally none → root). Pass `''` or `'/'` to explicitly clear it.
    */
   base?: string;
@@ -98,7 +98,7 @@ export function renderApp(initialPath: string, options: RenderAppOptions = {}) {
   const basename = getBasePath() || '/';
   let entry = initialPath;
   // MemoryRouter feeds `initialEntries` through the same `stripBasename` as
-  // BrowserRouter, so entries must be full browser paths (`/devdock/repos/foo`).
+  // BrowserRouter, so entries must be full browser paths (`/sciwork/repos/foo`).
   // Accept app-relative entries too and add the base for them.
   if (basename !== '/') {
     const alreadyPrefixed =
@@ -144,7 +144,7 @@ export const T0 = new Date(2026, 11, 22, 9, 0, 0).getTime();
 export const healthFixture: HealthResponse = {
   status: 'ok',
   name: 'sciwork',
-  version: '0.9.1',
+  version: '0.10.0',
   uptimeSeconds: 125,
   timestamp: T0,
 };

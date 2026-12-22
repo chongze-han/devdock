@@ -1,6 +1,6 @@
-import type { DatabaseHandle, DevdockDb } from '@server/core/db/index.js';
+import type { DatabaseHandle, SciworkDb } from '@server/core/db/index.js';
 import type {
-  DevdockConfig,
+  SciworkConfig,
   DocRepoAddRequest,
   DocRepoDeleteResponse,
   DocRepoDiscoverRequest,
@@ -97,8 +97,8 @@ export interface TlsCredentials {
 
 /** Dependencies required to build the control API Fastify instance. */
 export interface AppDeps {
-  config: DevdockConfig;
-  db: DevdockDb;
+  config: SciworkConfig;
+  db: SciworkDb;
   indexer: IndexerLike;
   repoManager: RepoManagerLike;
   searchService: SearchEngineLike;
@@ -129,7 +129,7 @@ export interface ServerDependencies extends AppDeps {
 
 /** Dependencies required to build the transparent gateway Fastify instance. */
 export interface GatewayDeps {
-  config: DevdockConfig;
+  config: SciworkConfig;
   registry: ProxyRegistryLike;
   /**
    * Shared feature-service instances used by the built-in `/mcp` endpoint.

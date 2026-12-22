@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parse as parseYaml, YAMLParseError } from 'yaml';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import { ConfigError } from '../errors/index.js';
 import { parseConfig } from './parse.js';
 import { resolveConfigPath } from './paths.js';
@@ -49,7 +49,7 @@ function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
  * files raise `ConfigError(code: CONFIG_INVALID)`. Relative paths inside the
  * file are resolved against the config file's directory.
  */
-export function loadConfig(options: LoadConfigOptions = {}): DevdockConfig {
+export function loadConfig(options: LoadConfigOptions = {}): SciworkConfig {
   const env = options.env ?? process.env;
   const configPath = resolveConfigPath(options.configPath, env);
   let text: string;

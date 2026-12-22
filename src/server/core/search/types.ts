@@ -1,6 +1,6 @@
-import type { DevdockDb } from '../db/index.js';
+import type { SciworkDb } from '../db/index.js';
 
 export interface SearchEngineOptions {
-  db: DevdockDb;
+  db: SciworkDb;
   now?: () => number;
 }

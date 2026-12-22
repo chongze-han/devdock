@@ -6,7 +6,7 @@ coverage/
 Thumbs.db
 .env
 .env.local
-.devdock/
+.sciwork/
 tmp/
 *.log
 

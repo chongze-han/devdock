@@ -20,7 +20,7 @@ describe('renderMarkdown: inline and block math', () => {
     expect(result.html).toContain('<annotation encoding="application/x-tex">E = mc^2</annotation>');
     expect(result.html).toContain('class="katex-html"');
     expect(result.html).not.toContain('math-block');
-    expect(result.html).not.toMatch(/devdockmath[0-9a-f]+n\d+z/u);
+    expect(result.html).not.toMatch(/sciworkmath[0-9a-f]+n\d+z/u);
     expect(result.bodyText).toContain('质能方程 E = mc^2 结束。');
     expect(result.excerpt).toContain('E = mc^2');
   });
@@ -67,7 +67,7 @@ describe('renderMarkdown: inline and block math', () => {
   it('renders multiple formulas and leaves placeholders out of HTML/text', () => {
     const result = render('先 $a$，再 $b^2$，最后 $\\frac{1}{2}$。');
     expect(result.html.match(/class="katex"/gu)?.length).toBe(3);
-    expect(result.html).not.toMatch(/devdockmath/u);
+    expect(result.html).not.toMatch(/sciworkmath/u);
     expect(result.bodyText).toContain('先 a，再 b^2，最后 \\frac{1}{2}。');
   });
 

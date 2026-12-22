@@ -15,7 +15,7 @@ const dirs: string[] = [];
 const handles: DatabaseHandle[] = [];
 
 function makeRepo(): { repo: ProxyRouteRepository; handle: DatabaseHandle } {
-  const dir = mkdtempSync(join(tmpdir(), 'devdock-proxy-repo-'));
+  const dir = mkdtempSync(join(tmpdir(), 'sciwork-proxy-repo-'));
   dirs.push(dir);
   const handle = openDatabase(join(dir, 'test.db'));
   handles.push(handle);

@@ -1,9 +1,9 @@
 /*
- * devdock theme boot script — loaded synchronously in <head> BEFORE styles and
+ * sciwork theme boot script — loaded synchronously in <head> BEFORE styles and
  * the main bundle so the first paint already uses the resolved theme.
  *
  * Mirrors src/lib/theme.ts:
- *   localStorage key : devdock.theme  ('light' | 'dark' | 'system', default system)
+ *   localStorage key : sciwork.theme  ('light' | 'dark' | 'system', default system)
  *   data-theme       : resolved 'light' | 'dark' (always set when JS runs)
  *   data-theme-preference : raw 'light' | 'dark' | 'system'
  *   <meta name="theme-color"> : light #fafafa / dark #282c34 (Atom One)
@@ -14,7 +14,7 @@
 (function () {
   'use strict';
 
-  var STORAGE_KEY = 'devdock.theme';
+  var STORAGE_KEY = 'sciwork.theme';
   var META_COLORS = { light: '#fafafa', dark: '#282c34' };
   var root = document.documentElement;
   var preference = 'system';

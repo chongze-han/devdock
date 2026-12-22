@@ -120,7 +120,7 @@ describe('renderMarkdown: frontmatter normalization', () => {
   });
 
   it('never evaluates JavaScript frontmatter', () => {
-    const marker = '__devdock_frontmatter_js_executed__';
+    const marker = '__sciwork_frontmatter_js_executed__';
     const payload = `---js\nreturn { title: '${marker}' };\n---\n# body`;
     expect(() => render(payload)).toThrow(/frontmatter/i);
     expect((globalThis as Record<string, unknown>)[marker]).toBeUndefined();

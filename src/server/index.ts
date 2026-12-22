@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from '@server/core/config/index.js';
 import { ConfigError, isAppError } from '@server/core/errors/index.js';
-import type { DevdockConfig } from '@shared/index.js';
+import type { SciworkConfig } from '@shared/index.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { buildApp } from './app.js';
@@ -20,16 +20,16 @@ import { createLogger } from './lib/logger.js';
 import { defaultWebDistDir } from './lib/web.js';
 import type { ServerDependencies, TlsCredentials } from './types/app.js';
 
-/** Load config.yaml and apply DEVDOCK_* overrides + re-validation. */
+/** Load config.yaml and apply SCIWORK_* overrides + re-validation. */
 export function loadServerConfig(
   env: ServerEnv,
   source: NodeJS.ProcessEnv = process.env,
-): DevdockConfig {
-  const loaded = loadConfig({ configPath: env.DEVDOCK_CONFIG, env: source });
+): SciworkConfig {
+  const loaded = loadConfig({ configPath: env.SCIWORK_CONFIG, env: source });
   return applyEnvOverrides(loaded, env);
 }
 
-function loadTls(config: DevdockConfig): TlsCredentials | undefined {
+function loadTls(config: SciworkConfig): TlsCredentials | undefined {
   const tls = config.server.tls;
   if (tls === undefined) {
     return undefined;
@@ -71,7 +71,7 @@ function formatFailure(error: unknown): string {
  * Server entry point.
  *
  * Responsibilities kept here (and not in app.ts/buildGateway):
- *  - validate env + load config, create the pino logger (optional DEVDOCK_LOG_FILE);
+ *  - validate env + load config, create the pino logger (optional SCIWORK_LOG_FILE);
  *  - build the dependency graph, run the initial reindex (repository sources
  *    from `doc_repos`) and start the proxy registry health timer;
  *  - listen on the control API port and the separate gateway port;

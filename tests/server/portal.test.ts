@@ -108,14 +108,14 @@ describe('portal route links', () => {
     const routes = [
       route({ name: 'visible' }),
       route({ name: 'disabled', enabled: false }),
-      route({ name: 'reserved', prefix: '/devdock' }),
-      route({ name: 'reserved-child', prefix: '/devdock/admin' }),
+      route({ name: 'reserved', prefix: '/sciwork' }),
+      route({ name: 'reserved-child', prefix: '/sciwork/admin' }),
       route({ name: 'reserved-mcp', prefix: '/mcp' }),
       route({ name: 'reserved-mcp-child', prefix: '/mcp/tools' }),
-      route({ name: 'allowed-similar', prefix: '/devdock-extra' }),
+      route({ name: 'allowed-similar', prefix: '/sciwork-extra' }),
       route({ name: 'allowed-mcp-similar', prefix: '/mcp-extra' }),
     ];
-    expect(portalVisibleRoutes(routes, '/devdock').map((item) => item.name)).toEqual([
+    expect(portalVisibleRoutes(routes, '/sciwork').map((item) => item.name)).toEqual([
       'visible',
       'allowed-similar',
       'allowed-mcp-similar',
@@ -134,7 +134,7 @@ describe('portal route links', () => {
 
 describe('renderPortalHtml', () => {
   it('renders an accessible static portal with One Light / One Dark tokens, workbench card and a friendly empty state', () => {
-    const html = renderPortalHtml({ workbenchPath: '/devdock', routes: [] });
+    const html = renderPortalHtml({ workbenchPath: '/sciwork', routes: [] });
 
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('<html lang="zh-CN">');
@@ -155,20 +155,20 @@ describe('renderPortalHtml', () => {
     }
 
     // Workbench card (always present, marked as built-in).
-    expect(html).toContain('href="/devdock/"');
+    expect(html).toContain('href="/sciwork/"');
     expect(html).toContain('>工作台<');
     expect(html).toContain('内置');
     expect(html).toContain('文档库');
     expect(html).toContain('全文搜索');
     expect(html).toContain('代理路由');
     expect(html).toContain('索引管理');
-    expect(html).toContain('href="/devdock/routes"');
+    expect(html).toContain('href="/sciwork/routes"');
 
     // No user routes → friendly empty state.
     expect(html).toContain('还没有手动添加的代理服务');
     expect(html).toContain('HTTP API / MCP');
     expect(html).toContain('前往添加服务');
-    expect(html).toContain('href="/devdock/routes"');
+    expect(html).toContain('href="/sciwork/routes"');
 
     // Script-free, self-contained: no <script>, no external fonts/icons/images/CDN.
     expect(html).not.toMatch(/<script\b/i);
@@ -207,10 +207,10 @@ describe('renderPortalHtml', () => {
         health: { upstreams: [upstream('unknown', 0)] },
       }),
       route({ name: 'hidden-service', prefix: '/hidden', enabled: false }),
-      route({ name: 'legacy-workbench', prefix: '/devdock/x' }),
+      route({ name: 'legacy-workbench', prefix: '/sciwork/x' }),
     ];
     const html = renderPortalHtml({
-      workbenchPath: '/devdock',
+      workbenchPath: '/sciwork',
       routes,
       portSuffix: ':8080',
     });
@@ -236,7 +236,7 @@ describe('renderPortalHtml', () => {
     expect(html).not.toContain('hidden-service');
     expect(html).not.toContain('href="/hidden/"');
     expect(html).not.toContain('legacy-workbench');
-    expect(html).not.toContain('href="/devdock/x');
+    expect(html).not.toContain('href="/sciwork/x');
 
     // No upstream addresses / error details leak into the portal.
     for (const address of ['127.0.0.1:4100', '127.0.0.1:4101', '127.0.0.1:4200', 'ECONNREFUSED']) {
@@ -254,19 +254,19 @@ describe('renderPortalHtml', () => {
 
   it('supports a custom workbenchPath everywhere (workbench card, empty state, conflict filter, footer)', () => {
     const routes = [
-      route({ name: 'devdock', prefix: '/devdock' }),
+      route({ name: 'sciwork', prefix: '/sciwork' }),
       route({ name: 'console-user', prefix: '/console', enabled: true }),
       route({ name: 'admin', prefix: '/workbench/admin' }),
       route({ name: 'ok', prefix: '/gitea' }),
     ];
     const html = renderPortalHtml({ workbenchPath: '/workbench', routes });
     // The built-in workbench card points at the configured path (a user route
-    // literally named `devdock` may of course still link to `/devdock/`).
+    // literally named `sciwork` may of course still link to `/sciwork/`).
     expect(html).toContain('class="card card-featured" href="/workbench/"');
     expect(html).toContain('href="/workbench/routes"');
-    expect(html).not.toContain('href="/devdock/routes"');
-    // `/devdock` is a normal user route now; `/console` is fine too; only `/workbench/*` is hidden.
-    expect(html).toContain('href="/devdock/"');
+    expect(html).not.toContain('href="/sciwork/routes"');
+    // `/sciwork` is a normal user route now; `/console` is fine too; only `/workbench/*` is hidden.
+    expect(html).toContain('href="/sciwork/"');
     expect(html).toContain('href="/console/"');
     expect(html).not.toContain('href="/workbench/admin/"');
     expect(html).not.toContain('>admin<');

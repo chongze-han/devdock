@@ -12,7 +12,7 @@ export interface TokenDialogProps {
 
 /**
  * Optional API token editor. Tokens live only in this browser's localStorage
- * (`devdock.apiToken`) and are sent as `x-api-token` on same-origin API calls.
+ * (`sciwork.apiToken`) and are sent as `x-api-token` on same-origin API calls.
  */
 export function TokenDialog({ initialToken, onClose, onSaved }: TokenDialogProps) {
   const [value, setValue] = useState(initialToken);
@@ -91,7 +91,7 @@ export function TokenDialog({ initialToken, onClose, onSaved }: TokenDialogProps
             </button>
           </div>
           <p className="field-hint">
-            仅保存在当前浏览器的 localStorage（键名 <code>devdock.apiToken</code>
+            仅保存在当前浏览器的 localStorage（键名 <code>sciwork.apiToken</code>
             ），不会写入配置文件，也不会发送到第三方。
           </p>
         </div>

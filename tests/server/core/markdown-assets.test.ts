@@ -27,7 +27,7 @@ async function expectAppError(
 
 describe('resolveDocAsset', () => {
   beforeAll(async () => {
-    baseDir = await mkdtemp(join(tmpdir(), 'devdock-assets-'));
+    baseDir = await mkdtemp(join(tmpdir(), 'sciwork-assets-'));
     rootDir = join(baseDir, 'docs');
     outsideDir = join(baseDir, 'outside');
     await mkdir(join(rootDir, 'assets'), { recursive: true });

@@ -1,6 +1,6 @@
 # 文档库、索引与搜索
 
-> 适用于 devdock 0.5.x。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
+> 适用于 devdock 0.6.x。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
 
 devdock 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机，再索引进 SQLite，提供中文可用的全文搜索。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher。
 
@@ -21,7 +21,7 @@ GET /api/v1/docs · /docs/* · /search · /assets/* · Web 页面
 - **只支持仓库来源**：文档通过 `docs add` 或 Web「添加仓库」导入；`docs/sample/` 只是示例文件，不会被自动索引（需放到 GitHub/Gitea 仓库再导入）；
 - 服务端用系统 git（建议 ≥2.25）克隆/检出；`docs sync` 执行 fetch+reset 后重索引；`docs remove` 删除该仓库 docs/错误/检出/登记；
 - 没有本地目录扫描或自动监听；`index` 只重建 DB 中 `doc_repos` 的索引；上游更新后必须 `docs sync`；
-- **仓库卡片**：Web `/` 默认按卡片展示（一卡 = 一个 `doc_repos`：仓库 + 所选文件夹；同一仓库可多卡）。卡片保留 docs 根内任意深度文件夹树（`folders` 含 `name/parent/docCount/directDocs`，`rootDocs` 顶层直接文档数）；搜索框非空时才切换到文档级结果（带仓库 badge、`<mark>` snippet），清空恢复卡片；仓库详情 `/repos/:name` 用左侧文件夹树 + 右侧直接子文件夹/直接文档浏览。
+- **仓库卡片**：Web `/` 默认按卡片展示（一卡 = 一个 `doc_repos`：仓库 + 所选文件夹；同一仓库可多卡）。卡片保留 docs 根内任意深度文件夹树（`folders` 含 `name/parent/docCount/directDocs`，`rootDocs` 顶层直接文档数）；搜索框非空时才切换到文档级结果（带仓库 badge、`<mark>` snippet），清空恢复卡片；仓库详情 `/repos/:name` 桌面端为 **全局左栏 | 主内容 | 右侧文件夹树**（v0.6.0；`.repo-sidebar` sticky 236px，≤1024px 折叠为内容上方 toggle、打开后在内容下方），主内容展示面包屑 + 直接子文件夹 tiles + 直接文档行。
 
 ## 2. 配置（只有 `ignore` / `maxFileBytes`）
 
@@ -96,7 +96,7 @@ docs:
 
 - **语法**：行内 `$...$`；块级 `$$...$$`（多行/单行/带空格均可）；段落中的 `$$...$$` 也按 display 渲染；行内 `\begin{aligned}...\end{aligned}` 同样 display。行内 `$` 要求：开 `$` 后非空白、闭 `$` 前非空白且其后不能紧跟数字；`\$` 转义；货币金额（`价格 $5 和 $10`）不解析；未闭合 `$`/`$$` 保持原文（`$$` 严格匹配闭合，不会吞到文末）；code span / 围栏代码块中的 `$`/`$$` 不解析；**不支持** `\(...\)`/`\[...\]`。
 - **输出**：KaTeX 0.16.47 生成 KaTeX HTML + MathML（`<math>`/`<annotation encoding="application/x-tex">`；`katex-mathml` + `katex-html`）；块级 `<span class="math-block"><span class="katex-display">…`，行内 `<span class="katex">…`；不支持的 TeX 命令显示红色错误文本（`errorColor #cc0000`/`.math-error`），不抛错、不影响其它内容或索引。
-- **资源**：`apps/web/src/main.tsx` 导入 `katex/dist/katex.min.css`；KaTeX 字体（woff2/woff/ttf）由 Vite 本地打包、同源提供，无 CDN/外链；主题继承 `currentColor`，深色主题保持兼容（未单独做深色真实截图；v0.5.0 浅色真实 Chromium 截图正常）。
+- **资源**：`apps/web/src/main.tsx` 导入 `katex/dist/katex.min.css`；KaTeX 字体（woff2/woff/ttf）由 Vite 本地打包、同源提供，无 CDN/外链；主题继承 `currentColor`；v0.6.0 的 36 张 light/dark QA 截图包含含 KaTeX 的文档（`/tmp/devdock-v06-shots/` 不提交；真实后端 light 截图已目检）。
 - **安全**：原始用户 HTML 的 `<math>`/`<svg>`/`<script>` 等仍被 sanitize-html 清洗；KaTeX 输出在 sanitize **之后**用随机占位符注入（只来自 KaTeX）；`trust:false`（`\href`/`\url`/`\htmlStyle`/`\htmlId` 等不生效）、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；异常/`\text{<script>...}` 等被转义为 `math-error`，不产生真实 script/img/on*；详见 [安全边界](./security.md#35-数学公式katex的信任边界)。
 - **索引/搜索/标题**：`bodyText`/摘要是公式的 **TeX 源串**（如 `E = mc^2`、`\int_0^1 x^2 dx = \frac{1}{3}`），不是 MathML/渲染 HTML，因此可用公式文本进行 FTS/LIKE 搜索；`snippet` 显示 TeX；标题/TOC 文本也使用 TeX（`# 公式 $E = mc^2$` → TOC 文本 `公式 E = mc^2`，TOC id 由含 TeX 的标题文本生成）；MathML 不重复进入 `bodyText`。
 - **示例**：[凸优化笔记.md](../sample/course/graduate/凸优化笔记.md) 含 2 个 `$$` 块与 3 个行内 `$...$`（`\theta_{k+1}`、`f(\theta_k)`、`\eta`、`L`）；导入示例库为仓库文件夹后可在 Web/搜索中看到。

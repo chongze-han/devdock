@@ -1,6 +1,6 @@
 # 故障排查
 
-> 适用于 devdock 0.5.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
+> 适用于 devdock 0.6.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
 
 ## 1. 快速定位
 
@@ -174,13 +174,15 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 
 ### 主题切换 / 深色模式不生效
 
-- **入口**：顶栏右侧分段控件「主题：浅色 / 深色 / 跟随系统」（窄屏/移动端仅显示图标，带 `aria-label` 浅色模式/深色模式/跟随系统 与 `aria-pressed`；键盘 `←`/`→`、Home/End、Enter/Space）；所有页面可用（v0.3.0 已移除 `/services` 页面）。
-- **默认跟随系统**：首次访问（无 `devdock.theme`）跟随 `prefers-color-scheme`；OS 切换时仅「跟随系统」的页面实时变化。选择「浅色」或「深色」后固定，不再受 OS 切换影响；切回「系统」恢复跟随。
+- **入口**：顶栏右侧三段控件：**浅色 / 深色 / 系统**（**可见界面不显示“主题”文字**；≤1120px/窄屏/移动端仅显示图标；无障碍组 `role="group" aria-label="主题模式"`、按钮 `aria-label="浅色模式/深色模式/跟随系统"`、`aria-pressed`；键盘 `←`/`→`、Home/End、Enter/Space）；所有页面可用（v0.3.0 已移除 `/services` 页面）。
+- **默认跟随系统**：首次访问（无 `devdock.theme`）跟随 `prefers-color-scheme`；OS 切换时仅「系统」模式（跟随系统）的页面实时变化。选择「浅色」或「深色」后固定，不再受 OS 切换影响；切回「系统」恢复跟随。
 - **偏好存储**：`localStorage['devdock.theme']`（`'light' | 'dark' | 'system'`）；跨标签页通过 `storage` 事件同步；值非法或 localStorage 不可用时按 `system` 处理；清除站点数据（DevTools → Application → Local Storage 删除该键）即恢复跟随系统。不同源（不同端口/协议）不共享偏好。
-- **首屏防闪烁**：`/theme-boot.js`（`apps/web/public/theme-boot.js`，外部静态脚本，无内联脚本/无外部请求）在 `<head>` 中、样式与主脚本之前同步设置 `html[data-theme]`、`html[data-theme-preference]`、`color-scheme`、`<meta name="theme-color">`（浅色 `#f3f5f8` / 深色 `#0a1019`）。没有 JS 时回退浅色。
-- **深色样式来源**：`apps/web/src/theme.css`（独立 dark tokens；浅色 `styles.css` 零改动）覆盖侧栏/顶栏/卡片/表单/弹窗/路由/文档 Markdown（表格、引用、行内代码、代码块、hljs tokens、`mark`、任务列表、图片）/移动导航/滚动条。
-- **仍不对/仍是旧样式**：确认服务托管的是最新 `apps/web/dist`（`pnpm --filter @devdock/web build` 后重启 `serve`；`ls apps/web/dist/theme-boot.js` 应存在）；浏览器强刷/清缓存；看 DevTools Console 是否有 CSP 或 404；在页面检查 `html` 上的 `data-theme` 与 `data-theme-preference`。`/theme-boot.js` 404 通常是 Web 产物未重建或 `DEVDOCK_WEB_DIST_DIR` 指向了旧目录。
-- **不是故障的情况**：选了深色后 OS 切到浅色页面不变（固定偏好，属预期）；主题偏好只保存在本机浏览器，不跨设备同步；主题仅影响 Web 控制台样式，不影响 API/CLI 行为。
+- **首屏防闪烁 / meta**：`/theme-boot.js`（`apps/web/public/theme-boot.js`，外部静态脚本，无内联脚本/无外部请求）在 `<head>` 中、样式与主脚本之前同步设置 `html[data-theme]`、`html[data-theme-preference]`、`color-scheme`、`<meta name="theme-color">`（**浅色 `#fafafa` / 深色 `#282c34`**；`index.html` 默认 `#fafafa`）。没有 JS 时回退浅色。
+- **One Light / One Dark 与 Gitea 式界面**：v0.6.0 用 Atom One Light / One Dark 重写主题（light bg `#fafafa`、dark bg `#21252b`、accent `#4078f2`/`#61afef`；light 侧栏 `#fff`、dark `#21252b`）；去掉 hero 渐变/光晕、`sidebar-glow`、深色侧栏渐变、glass `backdrop-filter`、大阴影/重圆角；主题继承 `currentColor`，KaTeX/代码高亮/表格/Modal/路由/索引统一。主题 `theme.css`（159 tokens）与 `styles.css` 基础层均已换色，旧 teal/navy 已清除。
+- **仍是旧配色（teal/navy）或旧侧栏**：确认服务托管的是 v0.6.0 最新 `apps/web/dist`（`pnpm --filter @devdock/web build` 后重启 `serve`；`index.html` 引用的 CSS hash 应更新；`ls apps/web/dist/theme-boot.js` 应存在）；浏览器强刷/清缓存；看 DevTools Console 是否有 CSP 或 404；在页面检查 `html` 上的 `data-theme` 与 `data-theme-preference`。`/theme-boot.js` 404 通常是 Web 产物未重建或 `DEVDOCK_WEB_DIST_DIR` 指向了旧目录。
+- **主题控件显示“主题”文字或旧「跟随系统」文案**：v0.6.0 起顶栏只显示「浅色 / 深色 / 系统」（窄屏仅图标），可见界面不再出现“主题”；请清缓存/重启确认新 Web 产物（无障碍组名仍为“主题模式”，这是给读屏用的，不是可见文案）。
+- **不是故障的情况**：选了深色后 OS 切到浅色页面不变（固定偏好，属预期）；浅色主题下侧栏是白色（v0.6.0 起不再深色侧栏）；主题偏好只保存在本机浏览器，不跨设备同步；主题仅影响 Web 控制台样式，不影响 API/CLI 行为。
+- **验证覆盖**：v0.6.0 主题相关 **40** 测试（theme 16 + boot 9 + toggle 14 + topbar 1）+ 36 张 light/dark/移动/Modal 截图 QA；真实后端 light 截图已目检；未验证 Firefox/Safari。
 
 ### 数学公式不渲染 / 显示异常
 
@@ -190,7 +192,7 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 - **代码不解析**：行内 code span 与围栏代码块中的 `$`/`$$` 保持原样；不要在代码块里写公式并期望渲染。
 - **红色错误文本**：不支持的 TeX 命令/语法错误会显示红色 `.math-error`（`errorColor #cc0000`），不会抛错、不影响其它内容或索引；按 KaTeX 0.16.47 支持的标准 TeX 命令改写即可（不支持 `\href`/`\url`/`\htmlStyle` 等，`trust:false`）。
 - **字体/样式异常**：KaTeX CSS 与字体由 Web 构建本地打包（`katex/dist/katex.min.css` + woff2/woff/ttf，同源、无 CDN）；确认 `apps/web/dist` 是最新构建并重启 `serve`、浏览器强刷；检查 Network 中 KaTeX CSS/字体 200；CSP 不需要新增外链。
-- **深色主题**：KaTeX 继承 `currentColor`，主题 CSS 保留兼容；v0.5.0 未单独做深色真实截图，如有局部颜色异常请附页面/主题/截图。
+- **深色主题**：KaTeX 继承 `currentColor`；v0.6.0 的 36 张 light/dark QA 截图包含含 KaTeX 的文档（mock API；真实后端 light 截图已目检），如有局部颜色异常请附页面/主题/截图。
 - **搜索/标题**：公式在 `bodyText`/摘要、标题/TOC 中保存 TeX 源串（如 `E = mc^2`、`\int_0^1 x^2 dx`）；可按 TeX 文本搜索，摘要显示 TeX 而不是渲染 HTML；MathML 不进入 `bodyText`。
 - **示例**：`docs/sample/course/graduate/凸优化笔记.md` 含 2 个 `$$` 块和 3 个行内 `$...$`（`\theta_{k+1}`、`f(\theta_k)`、`\eta`、`L`）；导入 `docs/sample` 为仓库文件夹后可对照检查。
 

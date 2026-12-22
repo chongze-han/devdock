@@ -1,6 +1,6 @@
 {
   "name": "devdock",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "本地开发坞：Markdown 文档库、中文全文搜索与热更新反向代理",
   "type": "module",

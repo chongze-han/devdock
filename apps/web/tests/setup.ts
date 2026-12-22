@@ -80,7 +80,7 @@ afterEach(() => {
     root.style.removeProperty('color-scheme');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', '#f3f5f8');
+      meta.setAttribute('content', '#fafafa');
     }
   }
   vi.useRealTimers();

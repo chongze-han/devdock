@@ -650,6 +650,9 @@ describe('主题切换（顶部栏集成）', () => {
     if (!group) {
       throw new Error('theme switch group missing');
     }
+    // The visible “主题” label was removed; the accessible group name stays.
+    expect(group.textContent).not.toContain('主题');
+    expect(screen.queryByText('主题')).toBeNull();
     expect(within(group).getAllByRole('button')).toHaveLength(3);
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(document.documentElement.getAttribute('data-theme-preference')).toBe('system');

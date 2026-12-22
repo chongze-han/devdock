@@ -86,9 +86,6 @@ export function ThemeToggle() {
 
   return (
     <div className="theme-switch" role="group" aria-label={THEME_TOGGLE_LABEL}>
-      <span className="theme-switch-label" aria-hidden="true">
-        主题
-      </span>
       {THEME_OPTIONS.map((option, index) => {
         const active = option.value === preference;
         return (

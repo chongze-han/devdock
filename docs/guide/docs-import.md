@@ -1,6 +1,6 @@
 # GitHub / Gitea 文档仓库导入（`docs discover / add / list / sync / remove`）
 
-> 适用于 devdock 0.5.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
+> 适用于 devdock 0.6.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
 
 v0.4.0 起，devdock 的文档来源**只有 GitHub / Gitea 仓库**：用 `devdock docs` 命令族（或 Web 管理台）发现仓库中的 docs 文件夹，由**本机 server** 克隆并稀疏检出所选文件夹到 `<dataDir>/repos/<name>/<folder>`，登记到 SQLite 的 `doc_repos` 表并索引。**不再索引本地 Markdown 目录**（没有 `docs.roots`/`docs.watch`），**CLI 不再本地 git clone、不写配置、不读写 DB**——`docs` 子命令是纯控制 API 客户端，必须先启动控制服务。
 

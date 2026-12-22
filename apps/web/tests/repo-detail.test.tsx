@@ -92,6 +92,14 @@ describe('仓库详情 `/repos/:name`', () => {
     renderApp('/repos/alpha?folder=research');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Alpha 知识库' })).toBeTruthy();
+    // Reading/keyboard order: mobile toggle → content → right-hand folder tree.
+    // (Desktop CSS places content in column 1 and the aside in column 2.)
+    const layout = document.querySelector('.repo-layout');
+    const layoutChildren = Array.from(layout?.children ?? []).map((element) => element.className);
+    expect(layoutChildren).toHaveLength(3);
+    expect(layoutChildren[0]).toContain('repo-tree-mobile-toggle-wrap');
+    expect(layoutChildren[1]).toContain('repo-content');
+    expect(layoutChildren[2]).toContain('repo-sidebar');
 
     // Hero metadata & actions.
     const hero = document.querySelector<HTMLElement>('.repo-hero');

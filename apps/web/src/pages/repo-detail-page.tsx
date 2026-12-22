@@ -351,24 +351,6 @@ export function RepoDetailPage() {
           </button>
         </div>
 
-        <aside
-          className={cx('repo-sidebar', 'card', treeOpen && 'repo-sidebar--open')}
-          aria-label="仓库文件夹"
-        >
-          <div className="repo-sidebar-head">
-            <h2 className="repo-sidebar-title">
-              <Icon name="folder" size={16} /> 文件夹
-            </h2>
-            <span className="repo-sidebar-count">{formatNumber(repo.counts.folders)} 个</span>
-          </div>
-          <RepoFolderTree
-            rootDocs={repo.rootDocs}
-            folders={repo.folders}
-            currentFolder={folderExists ? folder : ''}
-            onSelect={selectFolder}
-          />
-        </aside>
-
         <div className="repo-content">
           <nav className="repo-breadcrumb" aria-label="当前位置">
             {folder === '' ? (
@@ -544,6 +526,24 @@ export function RepoDetailPage() {
             </>
           )}
         </div>
+
+        <aside
+          className={cx('repo-sidebar', 'card', treeOpen && 'repo-sidebar--open')}
+          aria-label="仓库文件夹"
+        >
+          <div className="repo-sidebar-head">
+            <h2 className="repo-sidebar-title">
+              <Icon name="folder" size={16} /> 文件夹
+            </h2>
+            <span className="repo-sidebar-count">{formatNumber(repo.counts.folders)} 个</span>
+          </div>
+          <RepoFolderTree
+            rootDocs={repo.rootDocs}
+            folders={repo.folders}
+            currentFolder={folderExists ? folder : ''}
+            onSelect={selectFolder}
+          />
+        </aside>
       </div>
 
       {confirmRemoveOpen ? (

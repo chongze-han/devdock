@@ -1,6 +1,6 @@
 # 安全边界
 
-> 适用于 devdock 0.5.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
+> 适用于 devdock 0.6.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
 
 devdock 是一个**单用户、本地优先**的文档与代理工具，而不是面向公网的多租户平台。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 devdock 不再部署或管理 Docker / Gitea / act_runner / Postgres，因此也不持有任何容器/数据库管理员凭据。
 

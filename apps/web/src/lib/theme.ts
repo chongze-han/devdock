@@ -23,8 +23,8 @@ export const SYSTEM_THEME_QUERY = '(prefers-color-scheme: dark)';
 
 /** Browser chrome colors, mirrored by public/theme-boot.js (kept in sync by tests). */
 export const THEME_META_COLORS: Record<ResolvedTheme, string> = {
-  light: '#f3f5f8',
-  dark: '#0a1019',
+  light: '#fafafa',
+  dark: '#282c34',
 };
 
 export interface ThemeStorage {

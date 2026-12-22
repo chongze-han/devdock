@@ -46,8 +46,8 @@ describe('theme constants & defaults', () => {
   });
 
   it('defines distinct light/dark theme-color values', () => {
-    expect(THEME_META_COLORS.light).toBe('#f3f5f8');
-    expect(THEME_META_COLORS.dark).toBe('#0a1019');
+    expect(THEME_META_COLORS.light).toBe('#fafafa');
+    expect(THEME_META_COLORS.dark).toBe('#282c34');
     expect(THEME_META_COLORS.light).not.toBe(THEME_META_COLORS.dark);
   });
 });

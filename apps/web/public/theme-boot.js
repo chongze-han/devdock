@@ -6,7 +6,7 @@
  *   localStorage key : devdock.theme  ('light' | 'dark' | 'system', default system)
  *   data-theme       : resolved 'light' | 'dark' (always set when JS runs)
  *   data-theme-preference : raw 'light' | 'dark' | 'system'
- *   <meta name="theme-color"> : light #f3f5f8 / dark #0a1019
+ *   <meta name="theme-color"> : light #fafafa / dark #282c34 (Atom One)
  *
  * No inline script, no external requests. Any storage/matchMedia error falls
  * back to light so the page never breaks; without JS, the CSS default is light.
@@ -15,7 +15,7 @@
   'use strict';
 
   var STORAGE_KEY = 'devdock.theme';
-  var META_COLORS = { light: '#f3f5f8', dark: '#0a1019' };
+  var META_COLORS = { light: '#fafafa', dark: '#282c34' };
   var root = document.documentElement;
   var preference = 'system';
 

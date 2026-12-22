@@ -142,6 +142,25 @@ function dispatchStorageEvent(key: string | null, newValue: string | null): void
 }
 
 describe('ThemeProvider + ThemeToggle — initial state', () => {
+  it('keeps the accessible 主题模式 group label but renders no visible 主题 text', () => {
+    installMatchMedia(false);
+    renderThemeUi();
+
+    const group = screen.getByRole('group', { name: THEME_TOGGLE_LABEL });
+    expect(group.getAttribute('aria-label')).toBe('主题模式');
+    // Visible text is only the three short option labels — the word “主题” is gone.
+    expect(group.textContent).not.toContain('主题');
+    expect(screen.queryByText('主题')).toBeNull();
+    expect(group.querySelector('.theme-switch-label')).toBeNull();
+    expect(within(group).getByText('浅色')).toBeTruthy();
+    expect(within(group).getByText('深色')).toBeTruthy();
+    expect(within(group).getByText('系统')).toBeTruthy();
+    // Accessible button names stay descriptive for screen readers.
+    expect(optionButton('浅色模式').getAttribute('aria-label')).toBe('浅色模式');
+    expect(optionButton('深色模式').getAttribute('aria-label')).toBe('深色模式');
+    expect(optionButton('跟随系统').getAttribute('aria-label')).toBe('跟随系统');
+  });
+
   it('defaults to system and follows an OS dark preference on first render (no storage write)', () => {
     const media = installMatchMedia(true);
     renderThemeUi();

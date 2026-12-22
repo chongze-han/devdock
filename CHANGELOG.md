@@ -3,6 +3,70 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-12-22
+
+### Changed
+
+- **全站配色改为 Atom One Light / One Dark**：`theme.css` 重写为 159 个主题 tokens，`styles.css` 基础层
+  系统性替换旧 teal/navy 硬编码色（旧 teal/navy 在 CSS/构建产物中 0 命中）。关键值：
+  - Light：`bg #fafafa`、`surface #ffffff`、`text #383a42`、`text-strong #202124`、`accent #4078f2`、
+    `border #e5e5e6`；语义色 `#50a14f/#c18401/#e45649/#a626a4/#0184bc/#986801`；代码底 `#f6f6f7`；
+    selection `#d7d4f0`。
+  - Dark：`bg #21252b`、`surface #282c34`、`text #abb2bf`、`text-strong #d7dae0`、`accent #61afef`、
+    `border #3e4451`；语义色 `#98c379/#e5c07b/#e06c75/#c678dd/#56b6c2/#d19a66`；代码底 `#21252b`；
+    selection `#3e4451`。主按钮 light `#4078f2`+白字 / dark `#61afef`+深字；hljs 使用 One Light/Dark
+    对应语法色（keyword/string/number/title/comment 等）；KaTeX 继承 `currentColor`。
+- **Gitea 式简洁平面美术**：移除装饰性 hero 渐变/光晕、`sidebar-glow`、深色侧栏渐变、玻璃模糊与大阴影；
+  **light 侧栏改为白色表面、dark `#21252b` + 1px 边框**（不再固定深色侧栏）；顶栏 56px、无 blur/大阴影、
+  1px 底边；导航 36px/6px 圆角 + 蓝色 tint/2px 左条；卡片/按钮/输入 6px、badge 4px、轻 tint；路由网关卡
+  与索引统计/FTS/错误卡、Modal/backdrop/确认框/Token/路由表单统一为平面 One 风格；favicon 换 One 蓝。
+- **主题切换器去掉可见“主题”两字**：顶栏现在只显示 `浅色 / 深色 / 系统`（带图标；≤1120px 仅图标），
+  不再有可见的“主题”标签/分隔文案。无障碍 `role="group" aria-label="主题模式"`、按钮
+  `aria-label="浅色模式/深色模式/跟随系统"`、`aria-pressed`、键盘 ←/→/Home/End/Enter/Space、持久化、
+  跨标签同步与首屏防闪烁全部保留。
+- **仓库详情页文件夹树移到右侧**：桌面布局为「全局左侧栏 | 主内容（子文件夹 tiles + 文档）| 右侧文件夹树
+  `.repo-sidebar`（sticky、236px）」，hero 横跨整行，与左侧全局栏视觉平衡；DOM 顺序
+  `toggle → repo-content → repo-sidebar`；子文件夹 tiles 自适应（1440 4 列、1280/1024 3 列、320/390 1 列）；
+  ≤1024px 单列，文件夹树折叠为内容上方 toggle、打开后在内容下方；无横向溢出。
+- **theme meta 与首屏**：`THEME_META_COLORS` / `theme-boot.js` / `index.html` 改为 light `#fafafa`、
+  dark `#282c34`；无 JS 回退浅色；首屏同步脚本仍无外部请求。
+- 版本号升至 `0.6.0`（根包、各 workspace 包、`APP_VERSION`、Web 元数据、CLI `--version`）。
+  新增/更新主题相关 40 个测试、Web 17 files / 160 tests（+1 visible-text 测试、repo-detail 7 含 DOM 顺序断言）。
+
+### Verified
+
+- WSL（Node 26.15.1 / pnpm 12.30.1）：`pnpm install --frozen-lockfile` 通过；`pnpm -r typecheck` 37s；
+  `pnpm -r lint` 108s（0 error / 0 warning）；`pnpm -r test` **199s，53 test files / 713 tests**
+  （shared 1/9、core 17/297、server 10/105、cli 8/142、**web 17/160**）；`pnpm -r build` 10s；
+  `pnpm exec prettier --check .`、`node scripts/check-docs.mjs`（7 篇指南、141 本地链接、0 error/0 warning）全部通过。
+- 构建产物：`apps/server/dist/server.js` 775,654 B；`apps/cli/dist/index.js` 37,004 B + 48 dist 文件
+  （CLI dist 2.5M）；`apps/web/dist` **1.8M**：`index.html` 1,177 B、`theme-boot.js` 2,007 B、
+  JS `index-DytltrHt.js` 442,166 B、CSS `index-Vz_Lwa_i.css` 198,241 B、KaTeX 字体 19 woff2/20 woff/20 ttf；
+  `--version` → `0.6.0`。
+- **真实 dist + mock API 的 headless Chromium QA：36 张截图**（`/tmp/devdock-v06-shots/`，不提交）覆盖
+  light/dark 的首页、文档详情（KaTeX 行内/块公式、hljs 代码、表格、TOC）、仓库详情（1440 新右树、
+  1280、1024、390/320、打开文件夹树、长中文路径）、路由、索引、添加仓库 Modal（候选/推荐/radio）、
+  确认框、Token 弹窗、路由表单、404；桌面 1440/1280/1024、移动 390/320 均无横向溢出；旧 teal/navy、
+  渐变、backdrop-filter 计算样式审计为 0；light tokens `#fafafa/#ffffff/#383a42/#202124/#4078f2/#e5e5e6`、
+  dark tokens `#21252b/#282c34/#abb2bf/#d7dae0/#61afef/#3e4451`、侧栏背景 light `#fff` / dark `#21252b`、
+  主按钮 light `#4078f2`+白字 / dark `#61afef`+深字，实际计算值核对通过。QA 期间修复移动端内容挤右、
+  隐藏 glow 仍计入、stat 轻阴影/health focus 环、Modal 过渡中间态等。
+- **真实无 Docker e2e（最终构建，本地 git http-backend，13601/18680）**：smoke **18/18 通过**；
+  输出 `health=ok v0.6.0 | repo=handbook docs=13 | docs=13 tags=39 | toc=9 links=4 | fts=5 like=6`；
+  仓库清理 `[]`；`/api/v1/docker/status` 404；`/theme-boot.js` 200。
+- **真实 Chromium + 真实后端**：`/` 渲染“添加仓库”/handbook、无 `theme-switch-label`；`/repos/handbook`
+  DOM 中 `repo-content` 在 `repo-sidebar` 前（右侧文件夹树）并含“文件夹/根目录”；文档详情有
+  katex/math-block、无占位；light 截图人工查看（首页、仓库详情右树、含公式文档）正常。
+- 局限：QA 仅 headless Chromium（1440/1280/1024/390/320），未验证 Firefox/Safari；旧未使用的 CSS
+  选择器（doc-card/filter/watcher 等死规则）保留但无引用、无旧色/无渐变；真实后端深色/Modal/移动端由
+  mock API QA 覆盖，真实后端仅 light 截图/DOM 验证。
+
+### Migration
+
+- v0.5.x → v0.6.0：仅前端视觉/布局与主题 meta 颜色变更；**无 API、DB、配置或数据迁移**；
+  重新构建 Web（`pnpm -r build`）并重启/刷新即可。`devdock.theme` 存储键与三态偏好不变，
+  用户已选浅色/深色/系统继续有效；变化的是主题色（One Light/Dark）与界面美术。
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

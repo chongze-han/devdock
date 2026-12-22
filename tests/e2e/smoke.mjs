@@ -383,6 +383,25 @@ try {
     summary.push(`toc=${json.toc.length} links=${links.length}`);
   });
 
+  await step('math renders as inline KaTeX and display math blocks', async () => {
+    const target = docs.find((d) => d.path.endsWith('凸优化笔记.md'));
+    assert.ok(target, 'sample math document is present in the imported repository');
+    const { response, json } = await api(`/docs/${encodeDocId(target.id)}`);
+    assert.equal(response.status, 200);
+    assert.ok(json.html.includes('class="katex"'), 'inline KaTeX output is present');
+    assert.ok(json.html.includes('class="math-block"'), 'block math wrapper is present');
+    assert.ok(json.html.includes('class="katex-display"'), 'display math is present');
+    assert.ok(
+      json.html.includes('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">'),
+      'block MathML is present',
+    );
+    assert.ok(json.html.includes('<annotation encoding="application/x-tex">'), 'TeX annotation');
+    assert.ok(json.html.includes('\\theta_{k+1}'), 'display formula content is rendered');
+    assert.ok(json.html.includes('\\eta'), 'inline formula content is rendered');
+    assert.equal(json.html.includes('$$'), false, 'math delimiters are consumed');
+    assert.equal(json.html.includes('devdockmath'), false, 'internal placeholders are replaced');
+  });
+
   await step('repository assets with traversal protection', async () => {
     const docRoot = docRootName;
     const asset = await fetch(

@@ -1,6 +1,6 @@
 {
   "name": "@devdock/web",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "devdock 管理台：文档库、代理路由与索引管理",
@@ -15,6 +15,7 @@
   "dependencies": {
     "@devdock/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
+    "katex": "^0.16.47",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8"

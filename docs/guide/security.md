@@ -1,6 +1,6 @@
 # 安全边界
 
-> 适用于 devdock 0.4.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
+> 适用于 devdock 0.5.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
 
 devdock 是一个**单用户、本地优先**的文档与代理工具，而不是面向公网的多租户平台。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 devdock 不再部署或管理 Docker / Gitea / act_runner / Postgres，因此也不持有任何容器/数据库管理员凭据。
 
@@ -44,7 +44,7 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 
 ### 2.3 安全响应头
 
-控制 API/Web 使用 `@fastify/helmet` 设置安全头（CSP、`X-Content-Type-Options: nosniff`、点击劫持防护、Referrer Policy 等）；启用 TLS 时还会发送 HSTS。为兼容本地 HTTP 开发、Swagger UI 与带 token 的图片 blob 渲染，CSP 允许 inline 脚本/样式、图片允许 `data:`/`blob:`，不强制 `upgrade-insecure-requests`。因此**不要把 CSP 当作唯一 XSS 防线**——Markdown 内容已在服务端严格清洗。Swagger 文档：`/api/docs`（OpenAPI JSON 在 `/api/docs/json`）。
+控制 API/Web 使用 `@fastify/helmet` 设置安全头（CSP、`X-Content-Type-Options: nosniff`、点击劫持防护、Referrer Policy 等）；启用 TLS 时还会发送 HSTS。为兼容本地 HTTP 开发、Swagger UI 与带 token 的图片 blob 渲染，CSP 允许 inline 脚本/样式、图片允许 `data:`/`blob:`，不强制 `upgrade-insecure-requests`。因此**不要把 CSP 当作唯一 XSS 防线**——Markdown 内容已在服务端严格清洗。数学公式的 KaTeX CSS/字体由 Vite 本地打包并同源提供（无 CDN/外链），**不需要为数学公式放宽 CSP 或新增外部来源**。Swagger 文档：`/api/docs`（OpenAPI JSON 在 `/api/docs/json`）。
 
 ## 3. 文档渲染与存储安全
 
@@ -53,11 +53,13 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 文档 HTML 在服务端渲染时经过严格 allowlist 清洗，前端只对已清洗的 HTML 使用 `dangerouslySetInnerHTML`：
 
 - 允许：标题、段落、列表、引用、代码块、表格、链接、图片、`details/summary`、`kbd`、`sup/sub`、`figure/figcaption`、只读任务列表 checkbox 等；
-- 移除：`script`、`style`、`iframe`、`object`、`embed`、`form`、`svg`（正文内）、`math`、`link`、`meta`、`base` 等；
+- 移除：`script`、`style`、`iframe`、`object`、`embed`、`form`、`svg`（正文内）、`link`、`meta`、`base` 等；
 - 移除所有 `on*` 事件属性与 `style` 属性；
 - 拒绝 `javascript:`、`data:`、`vbscript:` 等协议；不允许协议相对 URL；
 - 标题 `id` 与 class 只保留白名单内的安全值；
 - 外部链接强制 `rel="noopener noreferrer"` 并加 `target="_blank"`；站内链接不加 `target`。
+
+**注意**：原始用户 HTML 的 `<math>` 也仍会被清洗移除；数学公式必须写成 `$...$` / `$$...$$`，由 devdock 的可信 KaTeX 渲染并在 sanitize **之后**注入（见 §3.5）。
 
 **边界**：清洗器只保证 HTML 层面安全；它不会阻止你主动把敏感内容写进文档、也不会阻止你点击外链。
 
@@ -79,6 +81,14 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 - `docs add` 的检出目录 `<dataDir>/repos/<name>/` 是服务端 git sparse checkout 副本（只含所选 folder 与 `.git/`）；`doc_repos` 表保存 name/title/来源/owner/repo/folder/ref/最近提交/同步时间/syncError 等非敏感元数据，**没有 `source.json`/sidecar**。私有仓库认证由服务端 git credential helper 或 SSH 配置管理，**devdock 不保存仓库凭据**；不要将 token 写入 URL、检出脚本或仓库内容；
 - 文本搜索基于 SQLite FTS5；所有用户输入通过参数绑定/安全转义进入查询，不拼接 SQL；特殊字符不会导致语法错误或 SQL 注入；
 - 备份与清理见 [故障排查](./troubleshooting.md#重置与清理) 与 [导入指南 §5](./docs-import.md)。
+
+### 3.5 数学公式（KaTeX）的信任边界
+
+- **原始 HTML vs KaTeX 输出**：用户直接写的 `<math>`、`<svg>`、`<script>` 等仍被 sanitize-html 清洗；只有 `$...$` / `$$...$$` 由 devdock 自己解析、交给 KaTeX 渲染。KaTeX 输出不受用户 HTML 白名单限制（它包含 MathML/复杂的 KaTeX HTML），但**只来自 KaTeX、且在 sanitize 之后用随机占位符注入**；用户不能借公式绕过白名单；
+- 处理顺序：markdown-it（自定义数学行内/块级规则）→ 数学结果暂存为随机占位符 → 其余 HTML 经 `sanitize-html` → KaTeX 渲染数学并回填占位符；异常/非法命令 catch 为转义后的 `<code class="math-error">`；
+- KaTeX 选项：`trust:false`（`\href`、`\url`、`\htmlStyle`、`\htmlId` 等不生效）、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；`\text{<script>...}`、`\text{<img onerror=...>}` 等被转义，不产生真实 script/img/on* 属性；raw `<math>` + 合法 `$...$` 同文档时仅可信 KaTeX MathML 输出存在；
+- **资源**：`katex/dist/katex.min.css` 与 KaTeX 字体（woff2/woff/ttf）由 `apps/web` 的 Vite 构建打包、同源提供，不请求 CDN/外链；CSP 不新增外部来源；
+- **边界**：公式仍是用户内容，可能包含敏感信息；数学符号会进入索引/搜索（保存 TeX 源），不会把 MathML 重复写入 `bodyText`；不支持 `\(...\)` / `\[...\]` 定界符。
 
 ## 4. 网关（8080）的安全属性
 
@@ -146,7 +156,7 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 - 语义/向量搜索、中文分词、拼写纠错、LLM 问答（当前只有 BM25 + trigram/LIKE）；
 - 密钥管理服务/Vault、磁盘加密、静态数据加密、自动备份；
 - Windows 服务/系统守护进程、systemd 单元、开机自启（后台运行用 `serve --daemon` 与 pid 文件）；
-- Markdown 的 Math/LaTeX、Mermaid、目录嵌入等渲染；
+- Mermaid、目录嵌入等渲染；数学公式仅支持 KaTeX 标准 TeX（`$`/`$$`，不支持 `\(...\)`/`\[...\]`，不支持宏定义/任意 HTML 注入）；
 - 对自行部署的 Gitea 等服务的漏洞修复或隔离保证。
 
 ## 8. 加固清单

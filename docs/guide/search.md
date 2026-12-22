@@ -1,6 +1,6 @@
 # 文档库、索引与搜索
 
-> 适用于 devdock 0.4.x。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
+> 适用于 devdock 0.5.x。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
 
 devdock 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机，再索引进 SQLite，提供中文可用的全文搜索。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher。
 
@@ -87,10 +87,19 @@ docs:
 
 ### 4.3 渲染与清洗
 
-- `gray-matter` 解析 frontmatter → `markdown-it`（`html:true`、表格、删除线、任务列表、自动链接、标题锚点）→ `highlight.js`（同步高亮）→ `sanitize-html`；
+- `gray-matter` 解析 frontmatter → `markdown-it`（`html:true`、表格、删除线、任务列表、自动链接、标题锚点、自定义数学行内/块级规则）→ `highlight.js`（同步高亮）+ KaTeX（数学）→ `sanitize-html`（数学结果以随机占位符保留，sanitize 后注入 KaTeX 输出）；
 - 代码块：`<pre class="hljs" data-language="…"><code class="hljs language-…">…</code></pre>`；未知语言也安全转义；标题锚点中文友好，重复标题自动去重；TOC 从标题 tokens 提取；
-- 支持白名单原生 HTML：`details`/`summary`、`kbd`、`sup`/`sub`、`figure`/`figcaption` 等；**不渲染** Math/LaTeX、Mermaid、自定义容器（按文本/代码显示）；
-- 清洗：禁止 `script/style/iframe/object/embed/form/svg/math/link/meta/base`、`on*`、`style`、`javascript:`/`data:`/`vbscript:`、协议相对 URL；外链强制 `target="_blank"` + `rel="noopener noreferrer"`；详见 [安全边界](./security.md#3-文档渲染与存储安全)。
+- 支持白名单原生 HTML：`details`/`summary`、`kbd`、`sup`/`sub`、`figure`/`figcaption` 等；**数学公式由 KaTeX 渲染**（见 §4.4）；**不渲染** Mermaid、自定义容器（按文本/代码显示）；
+- 清洗：禁止 `script/style/iframe/object/embed/form/svg/link/meta/base`、`on*`、`style`、`javascript:`/`data:`/`vbscript:`、协议相对 URL；外链强制 `target="_blank"` + `rel="noopener noreferrer"`；**原始用户 HTML 的 `<math>` 也被清洗**，只有 `$`/`$$` 的 KaTeX 可信输出在 sanitize 后以占位符注入（详见 §4.4 与 [安全边界](./security.md#35-数学公式katex的信任边界)）；
+
+### 4.4 数学公式（KaTeX）
+
+- **语法**：行内 `$...$`；块级 `$$...$$`（多行/单行/带空格均可）；段落中的 `$$...$$` 也按 display 渲染；行内 `\begin{aligned}...\end{aligned}` 同样 display。行内 `$` 要求：开 `$` 后非空白、闭 `$` 前非空白且其后不能紧跟数字；`\$` 转义；货币金额（`价格 $5 和 $10`）不解析；未闭合 `$`/`$$` 保持原文（`$$` 严格匹配闭合，不会吞到文末）；code span / 围栏代码块中的 `$`/`$$` 不解析；**不支持** `\(...\)`/`\[...\]`。
+- **输出**：KaTeX 0.16.47 生成 KaTeX HTML + MathML（`<math>`/`<annotation encoding="application/x-tex">`；`katex-mathml` + `katex-html`）；块级 `<span class="math-block"><span class="katex-display">…`，行内 `<span class="katex">…`；不支持的 TeX 命令显示红色错误文本（`errorColor #cc0000`/`.math-error`），不抛错、不影响其它内容或索引。
+- **资源**：`apps/web/src/main.tsx` 导入 `katex/dist/katex.min.css`；KaTeX 字体（woff2/woff/ttf）由 Vite 本地打包、同源提供，无 CDN/外链；主题继承 `currentColor`，深色主题保持兼容（未单独做深色真实截图；v0.5.0 浅色真实 Chromium 截图正常）。
+- **安全**：原始用户 HTML 的 `<math>`/`<svg>`/`<script>` 等仍被 sanitize-html 清洗；KaTeX 输出在 sanitize **之后**用随机占位符注入（只来自 KaTeX）；`trust:false`（`\href`/`\url`/`\htmlStyle`/`\htmlId` 等不生效）、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；异常/`\text{<script>...}` 等被转义为 `math-error`，不产生真实 script/img/on*；详见 [安全边界](./security.md#35-数学公式katex的信任边界)。
+- **索引/搜索/标题**：`bodyText`/摘要是公式的 **TeX 源串**（如 `E = mc^2`、`\int_0^1 x^2 dx = \frac{1}{3}`），不是 MathML/渲染 HTML，因此可用公式文本进行 FTS/LIKE 搜索；`snippet` 显示 TeX；标题/TOC 文本也使用 TeX（`# 公式 $E = mc^2$` → TOC 文本 `公式 E = mc^2`，TOC id 由含 TeX 的标题文本生成）；MathML 不重复进入 `bodyText`。
+- **示例**：[凸优化笔记.md](../sample/course/graduate/凸优化笔记.md) 含 2 个 `$$` 块与 3 个行内 `$...$`（`\theta_{k+1}`、`f(\theta_k)`、`\eta`、`L`）；导入示例库为仓库文件夹后可在 Web/搜索中看到。
 
 ## 5. 相对链接、图片与资源
 
@@ -117,6 +126,7 @@ docs:
 - **中文 ≥3 字才能走 FTS**：trigram 以连续 3 个字符为索引单元；`语义检索`（4 字）走 FTS，`复制`（2 字）走 LIKE；LIKE 回退最多扫描 5000 行，文档多时较旧文档可能漏召回；优先 3 字以上关键词或加过滤；
 - 查询是**整 token 子串匹配**（不做中文分词/同义词/拼写纠错）；FTS5 运算符（`OR`/`NEAR`/`*`/引号等）不会被当作运算符，也不会导致 SQLite 语法错误；`%`、`_`、`\` 在 LIKE 中安全转义；
 - 过滤：`category` 五类之一；`tag` 精确标签（SQL `lower()` 比较，不区分大小写）；`directory` 为前缀匹配（包含子目录）；`page` ≥1；`pageSize` 1–100 默认 20；`q` ≤200 字符；
+- **公式搜索**：公式在 `bodyText`/摘要中保存 TeX 源串（不是 MathML）；可用 `E = mc^2`、`\int_0^1 x^2 dx` 等公式文本进行 FTS/LIKE 搜索；标题/TOC 同样保留 TeX 文本；
 - **snippet 安全**：`snippet()` 只对正文列生成；先 HTML 转义，再把控制标记替换为 `<mark>`/`</mark>`；仅标题/标签/路径命中时由 JS 从 `bodyText` 生成同样先转义的高亮摘要；snippet 是唯一允许含 `<mark>` 的响应字段；
 - 响应字段：`query, mode, items[{id,title,category,tags,date,directory,snippet,score}], total, page, pageSize, totalPages, tookMs`；`tookMs` 为非负整数毫秒；
 - 文档列表（非搜索）：`GET /api/v1/docs?page&pageSize&directory&tag&category&repo&folder`，按 `directory, title, id` 稳定排序；Web 空搜索时展示仓库卡片（`GET /api/v1/docs/repos`），非空搜索用 `/search`（可带 `repo`）；仓库详情用 `repo`+`folder` 取直接文档。

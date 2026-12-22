@@ -1,9 +1,11 @@
 # 配置参考
 
-> 适用于 devdock 0.4.x。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
+> 适用于 devdock 0.5.x。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
 
 devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，也可以手工编辑。**配置只在服务启动时读取**；修改后需要重启控制 API/网关（`pnpm devdock serve --stop` 后重新 `serve --daemon`，或重启前台 `serve`）。
 
+> **v0.5.0 变更**：新增 Markdown 数学公式（`$...$` / `$$...$$`，KaTeX HTML + MathML，CSS/字体本地打包）；**没有新增配置项**（`docs` 仍只有 `ignore` / `maxFileBytes`；数学渲染与索引均自动启用）。
+>
 > **v0.4.0 变更**：文档来源改为 **GitHub / Gitea 仓库**，`docs` 只保留 `ignore` / `maxFileBytes`；**没有 `docs.roots` / `docs.watch`**（不再索引本地 Markdown 目录，也没有文件监听）。文档仓库通过 `docs add` / Web 添加并由服务端克隆到 `<dataDir>/repos/`、登记 `doc_repos` 表。旧 v0.2 的 `gitea`/`runner` 与 v0.3 的 `docs.roots`/`docs.watch` 会被自动剥离，详见 [从旧版升级](#7-从旧版升级到-v040)。
 
 ## 1. 配置文件位置与优先级

@@ -2905,6 +2905,39 @@ mark {
   font-size: 0.72em;
 }
 
+/* KaTeX math: inline `$...$` and block `$$...$$` (displayMode). */
+.markdown-body .katex {
+  font-size: 1.06em;
+}
+
+.markdown-body .katex-display {
+  margin: 1.25em 0;
+  padding: 0.15em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-body .math-block {
+  display: block;
+  margin: 1.25em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-body .math-block > .katex-display {
+  margin: 0;
+  padding: 0;
+}
+
+.markdown-body .math-error {
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: #fff1f2;
+  color: #b91c1c;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
 .markdown-body .hljs-comment,
 .markdown-body .hljs-quote {
   color: #7d8fa8;

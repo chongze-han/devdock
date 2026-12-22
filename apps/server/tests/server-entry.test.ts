@@ -104,7 +104,7 @@ describe('server entry point (tsx source mode)', () => {
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
     expect(health.name).toBe('devdock');
-    expect(health.version).toBe('0.4.0');
+    expect(health.version).toBe('0.5.0');
     expect(typeof health.uptimeSeconds).toBe('number');
 
     // The log file (pino JSON, parent dirs auto-created) records startup, the

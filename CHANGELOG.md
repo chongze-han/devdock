@@ -3,6 +3,64 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.5.0] - 2026-12-22
+
+### Added
+
+- **数学公式渲染（KaTeX 0.16.47）**：Markdown 正文支持行内 `$...$` 与公式块 `$$...$$`：
+  - 块级支持多行 `$$\n...\n$$`、单行 `$$x^2$$` 与带空格 `$$ x + y $$`；多行/单行/空白行均正确识别；
+    段落中的 `$$...$$` 也以 display 模式渲染；行内 `\begin{aligned}...\end{aligned}` 等环境按 display 处理。
+  - 行内规则遵循常见 Pandoc 约定：开 `$` 后必须非空白、闭 `$` 前必须非空白且其后不能紧跟数字；支持 `\$` 转义；
+    货币金额（如 `价格 $5 和 $10`）、未闭合 `$` / `$$` 保持普通文本；code span 与围栏代码块中的 `$`/`$$` 不解析。
+  - 输出 KaTeX HTML + MathML（`<math>`/`<annotation encoding="application/x-tex">`），内置本地 KaTeX CSS/字体
+    （`katex/dist/katex.min.css`，Vite 打包到 Web dist；**无 CDN、无外链资源**）；块级 HTML 包裹
+    `.math-block > .katex-display`，行内为 `.katex`。新增 `.markdown-body` 数学排版/横向滚动/错误样式与深色错误样式。
+  - 不支持的 TeX 命令显示红色错误文本（`#cc0000`/`.math-error`），`throwOnError:false` 不抛出、不影响其它内容/索引。
+  - `bodyText`/摘录与标题/TOC 文本保存 TeX 源串（例如 `E = mc^2`、`\int_0^1 x^2 dx = \frac{1}{3}`），
+    MathML 不重复进入 `bodyText`；FTS/LIKE 可按公式文本与上下文搜索；标题/TOC 文本含 TeX。
+- **自实现 markdown-it 数学 tokenizer/渲染器**：仅依赖 `katex`，未引入 `@vscode/markdown-it-katex` /
+  `markdown-it-katex` 等 CJS 插件（避免 tsup/tsx 打包互操作问题，并可严格处理未闭合 `$$`）。
+  `packages/core` 与 `apps/web` 新增 `katex ^0.16.47`。
+- **安全边界**：原始用户 HTML 的 `<math>`/`<svg>`/`<script>` 等仍由 sanitize-html 清洗；KaTeX 输出在
+  sanitize 之后通过随机占位符替换注入，只来自 KaTeX 本身。KaTeX 运行在 `trust:false`、`strict:'ignore'`、
+  `maxExpand:1000`、`maxSize:20`；`\href`/`\url`/`\htmlStyle`/`\htmlId` 不生效；`\text{<script>...}`、
+  `\text{<img onerror=...>}` 被转义；异常兜底为转义后的 `<code class="math-error">`。
+- **示例**：`docs/sample/course/graduate/凸优化笔记.md` 增加一个公式演示段（2 个 `$$` 块 + 3 个行内
+  `\eta`/`L` 公式）；文档仍为 13 篇，链接 88、TOC 9、tags 39、FTS 计数不变。
+
+### Changed
+
+- Web 文档详情由 KaTeX 官方 CSS + 本地字体渲染（`math-block`/`katex-display`/`katex-mathml`），浅色截图
+  人工检查正常（行内 `η`/`L`、块级 `θ_{k+1}=...`、`f(θ_k)-f(θ^*) ≤ ...` 的分式/上下标/字体）；主题仍继承
+  `currentColor`，三态主题 39 个测试保留（未单独做深色真实截图）。
+- 构建产物因 KaTeX 增大：server.js 775,654 B（gzip 176,610 B）；CLI dist 约 2.5M（`index.js` 37,004 B + 48 文件）；
+  Web dist 1.8M（JS 442,255 B、CSS 147,940 B、KaTeX 字体 19 woff2/20 woff/20 ttf）；无配置/DB/API 变更。
+- 版本号升至 `0.5.0`（根包、各 workspace 包、`APP_VERSION`、Web 元数据、CLI `--version`）。
+
+### Verified
+
+- WSL（Node 26.15.1 / pnpm 12.30.1）：`pnpm install --frozen-lockfile`、`pnpm -r typecheck` 38s、
+  `pnpm -r lint` 110s（0 error / 0 warning）、`pnpm -r test` **rc=0，209s，53 test files / 712 tests**
+  （shared 1/9、core 17/297、server 10/105、cli 8/142、web 17/159）、`pnpm -r build` 9s、
+  `pnpm exec prettier --check .`、`node scripts/check-docs.mjs`（7 篇指南、141 条本地链接、0 error/0 warning）全部通过。
+- 新增 `packages/core/tests/markdown-math.test.ts` **13 用例**：行内/块级/单行/带空格/aligned、公式在标题/
+  TOC/bodyText、多个公式与占位符不泄漏、货币/代码/转义/未闭合、XSS/trust/原始 HTML `<math>` 清洗、
+  不支持命令错误渲染；`markdown-security` 11、`markdown` 27、`assets` 8 全过。Web 新增数学详情渲染用例 1 个。
+- 真实无 Docker e2e（本地 `git http-backend` 模拟 Gitea，13601/18680）：smoke **18/18 通过**，新增
+  `math renders as inline KaTeX and display math blocks`（detail html 含 katex/math-block/katex-display/
+  MathML/annotation/`\theta_{k+1}`/`\eta`，无 `$$`、无 `devdockmath` 占位）；输出
+  `health=ok v0.5.0 | repo=handbook docs=13 | docs=13 tags=39 | toc=9 links=4 | fts=5 like=6`；
+  smoke 结束自动删除仓库（`repos_after_cleanup=[]`）；`/api/v1/docker/status` 404。
+- 真实 Chromium headless（最终构建 + 真实后端 + 本地 smart-HTTP `handbook/docs`）打开
+  `/docs/handbook/course/graduate/凸优化笔记.md`：DOM 有 **5 个 `.katex`、2 个 `.math-block`**、MathML/
+  annotation、无占位、无错误页；截图人工查看公式排版正常（临时截图未提交）。
+
+### Migration
+
+- v0.4.x → v0.5.0：无配置/数据库/API 破坏性变更；安装新依赖、重新构建并重启即可（server 启动会全量 reindex）。
+  已包含 `$`/`$$` 公式的旧文档在重启/`devdock index`/`docs sync` 后刷新渲染与 bodyText（旧索引里的公式此前按
+  普通文本存储）；未包含公式的文档无需处理。
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

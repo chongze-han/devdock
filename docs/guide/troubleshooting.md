@@ -1,6 +1,6 @@
 # 故障排查
 
-> 适用于 devdock 0.4.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
+> 适用于 devdock 0.5.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
 
 ## 1. 快速定位
 
@@ -26,6 +26,7 @@ tail -n 100 ~/.devdock/logs/server.log
 | 网关 502 / 504 / 403 / 404 / 503             | [代理与网关](#代理与网关)                                                   |
 | 打开 `/` 是 404 JSON 或页面空白              | [Web 未构建 / 页面异常](#web-未构建--页面异常)                              |
 | 主题切换 / 深色模式不生效                    | [主题切换 / 深色模式不生效](#主题切换--深色模式不生效)                      |
+| 数学公式不渲染 / 红色错误 / 字体异常         | [数学公式不渲染 / 显示异常](#数学公式不渲染--显示异常)                      |
 | 搜索不到文档 / 文档缺失                      | [索引与搜索](#索引与搜索)                                                   |
 | 启动时报配置错误、401/403                    | [配置与启动](#配置与启动)                                                   |
 | 日志在哪、如何带 requestId 查                | [日志位置与采集](#日志位置与采集)                                           |
@@ -180,6 +181,18 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 - **深色样式来源**：`apps/web/src/theme.css`（独立 dark tokens；浅色 `styles.css` 零改动）覆盖侧栏/顶栏/卡片/表单/弹窗/路由/文档 Markdown（表格、引用、行内代码、代码块、hljs tokens、`mark`、任务列表、图片）/移动导航/滚动条。
 - **仍不对/仍是旧样式**：确认服务托管的是最新 `apps/web/dist`（`pnpm --filter @devdock/web build` 后重启 `serve`；`ls apps/web/dist/theme-boot.js` 应存在）；浏览器强刷/清缓存；看 DevTools Console 是否有 CSP 或 404；在页面检查 `html` 上的 `data-theme` 与 `data-theme-preference`。`/theme-boot.js` 404 通常是 Web 产物未重建或 `DEVDOCK_WEB_DIST_DIR` 指向了旧目录。
 - **不是故障的情况**：选了深色后 OS 切到浅色页面不变（固定偏好，属预期）；主题偏好只保存在本机浏览器，不跨设备同步；主题仅影响 Web 控制台样式，不影响 API/CLI 行为。
+
+### 数学公式不渲染 / 显示异常
+
+- **只认 `$` / `$$`**：行内 `$...$`，块级 `$$...$$`（多行、单行、带空格均可；段落中的 `$$...$$` 也按 display 渲染；行内 `\begin{aligned}...\end{aligned}` 同样 display）。不支持 `\(...\)` / `\[...\]`；原始 HTML `<math>` 会被清洗，必须写成 `$` 语法。
+- **行内 `$` 规则**：开 `$` 后必须非空白、闭 `$` 前必须非空白、闭 `$` 后不能紧跟数字；`\$` 表示字面美元；`价格 $5 和 $10` 这类货币金额不会解析。`$` 紧贴中文/标点时请按规则留空格或改用 `$$`。未闭合的 `$` 保持文本。
+- **`$$` 未闭合**：`$$` 严格要求匹配闭合，未闭合不会吞到文末（保持原文）；检查是否漏了结尾 `$$` 或中间被空行/代码块打断。
+- **代码不解析**：行内 code span 与围栏代码块中的 `$`/`$$` 保持原样；不要在代码块里写公式并期望渲染。
+- **红色错误文本**：不支持的 TeX 命令/语法错误会显示红色 `.math-error`（`errorColor #cc0000`），不会抛错、不影响其它内容或索引；按 KaTeX 0.16.47 支持的标准 TeX 命令改写即可（不支持 `\href`/`\url`/`\htmlStyle` 等，`trust:false`）。
+- **字体/样式异常**：KaTeX CSS 与字体由 Web 构建本地打包（`katex/dist/katex.min.css` + woff2/woff/ttf，同源、无 CDN）；确认 `apps/web/dist` 是最新构建并重启 `serve`、浏览器强刷；检查 Network 中 KaTeX CSS/字体 200；CSP 不需要新增外链。
+- **深色主题**：KaTeX 继承 `currentColor`，主题 CSS 保留兼容；v0.5.0 未单独做深色真实截图，如有局部颜色异常请附页面/主题/截图。
+- **搜索/标题**：公式在 `bodyText`/摘要、标题/TOC 中保存 TeX 源串（如 `E = mc^2`、`\int_0^1 x^2 dx`）；可按 TeX 文本搜索，摘要显示 TeX 而不是渲染 HTML；MathML 不进入 `bodyText`。
+- **示例**：`docs/sample/course/graduate/凸优化笔记.md` 含 2 个 `$$` 块和 3 个行内 `$...$`（`\theta_{k+1}`、`f(\theta_k)`、`\eta`、`L`）；导入 `docs/sample` 为仓库文件夹后可对照检查。
 
 ## 索引与搜索
 

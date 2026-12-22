@@ -4,6 +4,8 @@
 
 devdock 面向个人与小团队的本地知识库场景：从 GitHub / Gitea 仓库选择文档文件夹，由本机 server 克隆并索引成可搜索、可互链的文档库；用通用动态路由把本地多个服务统一到 `localhost:8080` 网关；控制 API/Web 在 `3001`。数据、检出副本与索引都留在自己的机器上。
 
+> **v0.5.0 新增数学公式渲染**：支持行内 `$...$` 与块级 `$$...$$`（含多行/单行/带空格；段落中的 `$$...$$` 同样 display），由 KaTeX 0.16.47 生成 HTML + MathML；CSS/字体本地打包、无 CDN；货币金额/未闭合/代码块中的 `$` 不误解；原始 HTML 的 `<math>` 仍被清洗，KaTeX 输出在 sanitize 后以占位符注入（`trust:false`）。标题/TOC/搜索保留 TeX 源（详见下文「数学公式」）。
+>
 > **v0.4.0 文档来源改为仓库化**：文档来源**仅支持 GitHub / Gitea 仓库**中的文件夹，由服务端克隆到 `<dataDir>/repos/<name>/<folder>` 并登记 `doc_repos`；**不再索引本地 Markdown 目录**，配置不再有 `docs.roots` / `docs.watch`，`init` 不再询问/创建本地文档目录；`docs` 命令全部通过控制 API（需先 `serve`），新增 `docs discover` / `docs remove`，`docs sync` 不再使用 `source.json`，`index --watch` 已移除。详见 [从 v0.3 升级](#从-v03-升级到-v040)。
 
 > **v0.3.0 变更**：不再编排 Docker / Gitea / act_runner。`up` / `down` / `restart` / `logs` 命令、Gitea/runner/管理员/token/Postgres 配置与自动 `gitea` 路由均已移除。详见 [从 v0.2.x 升级](#从-v02x-升级到-v030)。
@@ -39,6 +41,7 @@ devdock 面向个人与小团队的本地知识库场景：从 GitHub / Gitea �
 - **仓库卡片与文件夹树**：**一张卡片 = 一个导入的「仓库 + 所选文件夹」**（例如根 `docs` 与 `CR-2026-001/docs` 可各成一张卡；同一仓库可多次 `docs add` 选不同 folder → 多张卡）。卡片保留该 docs 根内**任意深度**的文件夹层级：`DocRepoView.folders` 树含 `name/parent/docCount/directDocs`，`rootDocs` 为顶层直接文档数；`docs` ID 为 `<name>/<docs 根内相对路径>`。
 - **frontmatter 与自动分类**：`title` / `tags` / `date` / `category` / `description`；`category` 支持中英文别名并按路径推断为 `research`、`course`、`literature`、`book`、`other` 五类（仓库内文件夹路径）。
 - **安全的 GFM 渲染**：表格、删除线、任务列表、代码高亮（highlight.js）、标题锚点与 TOC；`details/summary` 等白名单 HTML；服务端 `sanitize-html` 严格清洗，默认屏蔽脚本/样式/iframe/事件属性/危险协议。
+- **数学公式（v0.5.0，KaTeX）**：行内 `$...$`、块级 `$$...$$`（多行/单行/带空格；段落中的 `$$...$$` 也按 display 渲染）；生成 KaTeX HTML + MathML（`katex-mathml`/`katex-html`）；货币金额/未闭合/转义 `\$`/code span 与围栏代码块中的 `$` 不解析；不支持的 TeX 命令显示红色错误文本不影响其它内容；CSS/字体本地打包无 CDN；搜索/摘要与标题/TOC 均保留 **TeX 源**。详见下文「数学公式（KaTeX，v0.5.0）」。
 - **相对链接与本地图片重写**：相对 `.md` 链接 → 站内 `/docs/<id>`（保留 hash/query）；相对资源 → `/api/v1/assets/<id>`；越出仓库文件夹自动失效，支持中文/空格路径；资源接口做 `realpath` 越界检查与白名单扩展名限制，SVG 加沙箱 CSP。
 - **中文全文搜索**：SQLite FTS5 **trigram**；查询词按空白拆分、全部 ≥3 字符走 FTS，BM25 字段权重 **标题 8 / 标签 4 / 路径 2 / 正文 1**；任一短词（如两字中文）回退 LIKE（最多扫描 5000 行）；结果带安全高亮摘要（只允许 `<mark>`）。
 - **增量索引**：`mtime+size` 快速跳过 → 内容 `sha256` 比对；另有 inode `ctime` 安全网；错误隔离并可在 `/index` 或仓库详情查看；`docs sync` 由服务端 fetch+reset 后重索引，`docs remove` 清理该仓库文档/错误/检出目录。
@@ -203,7 +206,7 @@ pnpm devdock init
 #    http://localhost:3001
 ```
 
-`pnpm devdock init` 做什么（v0.4.0，无 Docker）：
+`pnpm devdock init` 做什么（v0.5.0，无 Docker）：
 
 1. 检查 Node.js ≥ 20；git 可用性只做提示（服务端 `docs add/sync` 需要；缺失不阻塞初始化）；
 2. 交互向导：数据目录（默认 `~/.devdock`）→ 控制台/网关端口（默认 3001/8080；冲突时建议空闲端口，已运行的本项目服务沿用）→ 是否启动服务（默认是）；**不再询问/创建本地文档目录**；
@@ -218,7 +221,7 @@ pnpm devdock init
 
 > 失败时：预检（非法端口、非 TTY 无 `--yes` 等）不会写文件；若在写配置之后的 Web 构建或 daemon 启动阶段失败，`config.yaml`、DB 与可能已启动的 daemon 会保留，CLI 会打印清理提示；修复后重跑 `init --yes` 是幂等的。
 
-**首次启动后还没有文档**：v0.4.0 不再索引本地目录，`docs/sample` 只是示例文件。请用 Web「添加仓库」或命令行添加一个 GitHub / Gitea 文档仓库：
+**首次启动后还没有文档**：v0.5.0 不再索引本地目录，`docs/sample` 只是示例文件。请用 Web「添加仓库」或命令行添加一个 GitHub / Gitea 文档仓库：
 
 ```bash
 # 先看仓库有哪些 docs 候选文件夹（推荐项带 ★）
@@ -234,7 +237,7 @@ pnpm devdock status
 验证服务：
 
 ```bash
-curl -s http://127.0.0.1:3001/api/v1/health          # → {"status":"ok","name":"devdock","version":"0.4.0",...}
+curl -s http://127.0.0.1:3001/api/v1/health          # → {"status":"ok","name":"devdock","version":"0.5.0",...}
 curl -s http://127.0.0.1:3001/api/v1/docs/stats      # 初始 totalDocs=0；添加仓库后 >0
 curl -s http://127.0.0.1:3001/api/v1/docs/repos
 curl -s http://127.0.0.1:3001/api/v1/proxy/routes
@@ -578,13 +581,13 @@ pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample
 
 （也可换成你自己的 Gitea 仓库 URL，或把 `docs/sample` 放到其它仓库文件夹；`--path` 接受任意含 Markdown 的文件夹。）
 
-| 分类（目录）                  | 示例                                                                                                                                                                                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `research/`（科研项目，3 篇） | [project-alpha.md](docs/sample/research/project-alpha.md)（进度/里程碑/参考文献/IDEA）、[idea-semantic-graph.md](docs/sample/research/idea-semantic-graph.md)、[experiment-log.md](docs/sample/research/experiment-log.md)                                                      |
-| `course/`（课程笔记，3 篇）   | [undergraduate/operating-systems.md](docs/sample/course/undergraduate/operating-systems.md)、[undergraduate/databases.md](docs/sample/course/undergraduate/databases.md)、[graduate/凸优化笔记.md](docs/sample/course/graduate/凸优化笔记.md)（中文文件名）                     |
-| `literature/`（文献库，3 篇） | [attention-is-all-you-need.md](docs/sample/literature/attention-is-all-you-need.md)、[rag-lewis-2020.md](docs/sample/literature/rag-lewis-2020.md)、[文献卡片模板.md](docs/sample/literature/文献卡片模板.md)（中文文件名）                                                     |
-| `book/`（图书章节，3 篇）     | [reading-notes/ddia-ch05-replication.md](docs/sample/book/reading-notes/ddia-ch05-replication.md)、[d2l-ch03-linear-regression.md](docs/sample/book/reading-notes/d2l-ch03-linear-regression.md)、[sl-perceptron-ch02.md](docs/sample/book/reading-notes/sl-perceptron-ch02.md) |
-| 根目录（其他，1 篇）          | [README.md](docs/sample/README.md) 示例库导览                                                                                                                                                                                                                                   |
+| 分类（目录）                  | 示例                                                                                                                                                                                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `research/`（科研项目，3 篇） | [project-alpha.md](docs/sample/research/project-alpha.md)（进度/里程碑/参考文献/IDEA）、[idea-semantic-graph.md](docs/sample/research/idea-semantic-graph.md)、[experiment-log.md](docs/sample/research/experiment-log.md)                                                                 |
+| `course/`（课程笔记，3 篇）   | [undergraduate/operating-systems.md](docs/sample/course/undergraduate/operating-systems.md)、[undergraduate/databases.md](docs/sample/course/undergraduate/databases.md)、[graduate/凸优化笔记.md](docs/sample/course/graduate/凸优化笔记.md)（中文文件名；含 `$...$`/`$$...$$` 公式示例） |
+| `literature/`（文献库，3 篇） | [attention-is-all-you-need.md](docs/sample/literature/attention-is-all-you-need.md)、[rag-lewis-2020.md](docs/sample/literature/rag-lewis-2020.md)、[文献卡片模板.md](docs/sample/literature/文献卡片模板.md)（中文文件名）                                                                |
+| `book/`（图书章节，3 篇）     | [reading-notes/ddia-ch05-replication.md](docs/sample/book/reading-notes/ddia-ch05-replication.md)、[d2l-ch03-linear-regression.md](docs/sample/book/reading-notes/d2l-ch03-linear-regression.md)、[sl-perceptron-ch02.md](docs/sample/book/reading-notes/sl-perceptron-ch02.md)            |
+| 根目录（其他，1 篇）          | [README.md](docs/sample/README.md) 示例库导览                                                                                                                                                                                                                                              |
 
 - 每篇都带 frontmatter：`title` / `tags` / `date`（2026 年）/ `category` / `description`；包含 GFM 表格、任务列表、代码块、引用、相对 `.md` 互链与本地图片；`assets/research-loop.svg` 与 `assets/文献阅读闭环.svg`（安全静态 SVG，含中文文件名）；
 - 静态自检：`node scripts/check-docs.mjs`（检查 frontmatter、四类覆盖、相对 `.md` 链接、图片、GFM 要素；与是否导入仓库无关）。
@@ -594,9 +597,19 @@ pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample
 - 字段：`title`（1–200，回退首个 `h1` → 文件名）、`tags`（数组或逗号/空白分隔字符串，≤40 个、每个 ≤60、不区分大小写去重）、`date`（字符串；YAML 日期规范为 ISO 字符串；可为 null）、`category`（别名归一化，≤30 字符）、`description`（≤4000；空视为 null）；
 - `category` 优先 frontmatter，否则按**检出文件夹内的相对路径段**推断：`research`/`course`/`literature`/`book` 最稳；支持中文别名与关键字包含；都不匹配 → `other`；
 - 解析/校验失败的文件不会进入索引，会出现在 `GET /api/v1/docs/stats` 的 `errors` 与 Web `/index`/仓库详情（错误截断到 1000 字符）；单个错误不阻塞其它文件；
-- 渲染：`gray-matter` → `markdown-it`（`html:true`、表格、删除线、任务列表、自动链接、标题锚点）→ `highlight.js` → `sanitize-html`；`<pre class="hljs" data-language="…"><code class="hljs language-…">`；未知语言安全转义；标题锚点中文友好；TOC 从标题 tokens 提取；
-- 支持白名单原生 HTML：`details`/`summary`、`kbd`、`sup`/`sub`、`figure`/`figcaption` 等；**不渲染** Math/LaTeX、Mermaid、自定义容器；
+- 渲染：`gray-matter` → `markdown-it`（`html:true`、表格、删除线、任务列表、自动链接、标题锚点、自定义数学行内/块级规则）→ `highlight.js` + KaTeX（数学）→ `sanitize-html`（数学结果以随机占位符保留，sanitize 后注入 KaTeX 输出）；`<pre class="hljs" data-language="…"><code class="hljs language-…">`；未知语言安全转义；标题锚点中文友好；TOC 从标题 tokens 提取（数学保留 TeX 源）；
+- 支持白名单原生 HTML：`details`/`summary`、`kbd`、`sup`/`sub`、`figure`/`figcaption` 等；**数学公式支持 KaTeX**（`$...$` / `$$...$$`）；**不渲染** Mermaid、自定义容器；
 - 清洗：白名单标签/属性；禁止 `script/style/iframe/object/embed/form/svg/math/link/meta/base`、`on*`、`style`、`javascript:`/`data:`/`vbscript:`、协议相对 URL；外链强制 `target="_blank"` + `rel="noopener noreferrer"`；详见 [安全边界](docs/guide/security.md#3-文档渲染与存储安全)。
+
+### 数学公式（KaTeX，v0.5.0）
+
+- **语法**：行内 `$...$`；块级 `$$...$$`（多行 `$$\n...\n$$`、单行 `$$x^2$$`、带空格 `$$ x + y $$` 均可）；段落中的 `$$...$$` 也按 display 渲染（`<span class="math-block"><span class="katex-display">…`）；行内 `\begin{aligned}...\end{aligned}` 同样按 display。行内单个 `$`：开 `$` 后必须非空白、闭 `$` 前必须非空白且其后不能紧跟数字；`\$` 转义；**货币金额**（如 `价格 $5 和 $10`）不解析；未闭合 `$`/`$$` 保持原文（`$$` 严格匹配闭合，不会吞到文末）；code span / 围栏代码块中的 `$`/`$$` 不解析。**不支持** `\(...\)` / `\[...\]` 定界符，只支持 `$` / `$$`。
+- **输出/UI**：KaTeX **0.16.47** 支持的标准 TeX 命令；生成 KaTeX HTML + MathML（`<math>` / `<annotation encoding="application/x-tex">`，`katex-mathml` + `katex-html` 可访问）；块级包裹 `<span class="math-block"><span class="katex-display">…`，行内 `<span class="katex">…`。不支持的 TeX 命令显示红色错误文本（`errorColor #cc0000` / `.math-error`），不抛错、不影响其它内容或索引。
+- **本地资源 / 无 CDN**：`katex/dist/katex.min.css` 在 `apps/web/src/main.tsx` 导入，经 Vite 本地打包；KaTeX 字体（woff2/woff/ttf）与 CSS 同源提供，不请求 CDN/外链；主题继承 `currentColor`，深色主题保持兼容（未单独做深色真实截图）。
+- **安全**：原始用户 HTML 的 `<math>` / `<svg>` / `<script>` 等仍被现有 `sanitize-html` 清洗；KaTeX 输出在 sanitize **之后**通过随机占位符注入（只来自 KaTeX 渲染）；选项 `trust:false`（`\href`/`\url`/`\htmlStyle`/`\htmlId` 等不生效）、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；异常 catch 为转义后的 `<code class="math-error">`；`\text{<script>...}` 等被转义；CSP 不新增外链。详见 [安全边界](docs/guide/security.md#35-数学公式katex的信任边界)。
+- **索引/搜索/标题**：`bodyText` / 摘要保存公式的 **TeX 源串**（如 `E = mc^2`、`\int_0^1 x^2 dx = \frac{1}{3}`），FTS/LIKE 可按公式文本搜索，摘要显示 TeX（不是渲染后的 HTML）；标题/TOC 文本也使用 TeX（`# 公式 $E = mc^2$` → TOC 文本 `公式 E = mc^2`，TOC id 由含 TeX 的标题文本生成）；MathML 不会重复进入 `bodyText`。
+- **示例**：[凸优化笔记.md](docs/sample/course/graduate/凸优化笔记.md) 新增了公式演示段：2 个 `$$` 块（`\theta_{k+1}=...`、`f(\theta_k)-f(\theta^*) \le ...`）与 3 个行内 `$\eta$` / `$L$` / `$\eta = 1/L$`；导入 `docs/sample` 为仓库文件夹后可在 Web 看到。
+- **仍不支持**：Mermaid、自定义容器、目录嵌入；仅 KaTeX 标准 TeX 子集（不支持的命令显示红色错误文本）；只认 `$`/`$$` 定界符。
 
 ### 相对链接、图片与资源
 
@@ -633,6 +646,7 @@ pnpm devdock docs add https://github.com/chongze-han/devdock --path docs/sample
 - 查询是**整 token 子串匹配**（不做中文分词/同义词/拼写纠错）；FTS5 运算符（`OR`/`NEAR`/`*`/引号等）不会被当作运算符，也不会导致 SQLite 语法错误；特殊字符均安全；
 - 过滤：`category` 五类之一；`tag` 精确标签（SQL `lower()` 比较，不区分大小写）；`directory` 前缀匹配（包含子目录）；`page` ≥1；`pageSize` 1–100 默认 20；`q` ≤200 字符；
 - **snippet 安全**：`snippet()` 只对正文列生成；先 HTML 转义，再把控制标记替换为 `<mark>`/`</mark>`；仅标题/标签/路径命中时由 JS 从 `bodyText` 生成同样先转义的高亮摘要；snippet 是唯一允许含 `<mark>` 的响应字段；
+- **公式搜索**：公式在 `bodyText`/摘要中以 TeX 源串保存（不是 MathML/渲染 HTML），可用 `E = mc^2`、`\int_0^1 x^2 dx` 等公式文本进行 FTS/LIKE 搜索；标题/TOC 也是 TeX 文本；
 - 响应字段：`query, mode, items[{id,title,category,tags,date,directory,snippet,score}], total, page, pageSize, totalPages, tookMs`；
 - 文档列表：`GET /api/v1/docs?page&pageSize&directory&tag&category&repo&folder`，按 `directory, title, id` 稳定排序；Web 空搜索时用列表接口。
 
@@ -827,25 +841,26 @@ pnpm format:check    # Prettier 格式检查（pnpm format 可自动修复）
 - 构建产物：`apps/web/dist/index.html` + assets（含 `theme-boot.js`）、`apps/server/dist/server.js`、`apps/cli/dist/index.js`（带 shebang）；
 - 构建后可直接运行：`node apps/cli/dist/index.js --help`、`DEVDOCK_CONFIG=... node apps/server/dist/server.js`；
 - 文档自检：`node scripts/check-docs.mjs`（`--verbose`）；真实 YAML 合法性、渲染与清洗、索引与搜索由 core 单测与真实运行验证；
-- 黑盒 smoke：`tests/e2e/smoke.mjs` 针对已启动实例运行（覆盖 health、Web/theme-boot、仓库 discover/add/卡片/文件夹树/folder 过滤、docs、搜索、详情/资源、route CRUD 热更新、HTTP 头/2MB、SSE、404/SSRF、WS 等）；`E2E_REPO_URL`（必需）与 `E2E_REPO_FOLDER` 指定一个临时仓库文件夹，脚本结束时自动删除该仓库；v0.4.0 最终构建后实测 17/17 通过；
-- 真实 e2e 使用独立 `HOME`、数据目录/配置与端口（如 13401/18480）；`docs` 测试可用本地 `git http-backend`（smart-HTTP）作为 GitHub/Gitea 风格仓库，不会触碰已有 `local-workbench-*` 容器或真实数据。
+- 黑盒 smoke：`tests/e2e/smoke.mjs` 针对已启动实例运行（覆盖 health、Web/theme-boot、仓库 discover/add/卡片/文件夹树/folder 过滤、docs、搜索、详情/资源、**数学公式 KaTeX**、route CRUD 热更新、HTTP 头/2MB、SSE、404/SSRF、WS 等）；`E2E_REPO_URL`（必需）与 `E2E_REPO_FOLDER` 指定一个临时仓库文件夹，脚本结束时自动删除该仓库；v0.5.0 最终构建后实测 **18/18** 通过；
+- 真实 e2e 使用独立 `HOME`、数据目录/配置与端口（如 13601/18680）；`docs` 测试可用本地 `git http-backend`（smart-HTTP）作为 GitHub/Gitea 风格仓库，不会触碰已有 `local-workbench-*` 容器或真实数据。
 
 ### 验证方法与结果
 
-> 以下为 **v0.4.0 最终验收（2026-12-22，WSL）**。环境：Node 26.15.1 / pnpm 12.30.1。除注明外，命令均在仓库根执行；所有代码/测试/文档在最终格式化后重新运行，真实 smoke 与浏览器联调使用最终构建产物。
+> 以下为 **v0.5.0 最终验收（2026-12-22，WSL）**。环境：Node 26.15.1 / pnpm 12.30.1。除注明外，命令均在仓库根执行；测试/构建/真实 smoke 使用最终格式化后的 v0.5.0 代码与构建产物；下列数字均为本轮最终实测。
 
-| 验证项                                                 | 命令 / 方法                                                                                                                                                                                                                | 真实结果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 文档自检 / 格式                                        | `node scripts/check-docs.mjs`；`pnpm exec prettier --check .`                                                                                                                                                              | docs 自检 **0 errors / 0 warnings**：13 篇示例（research 3 / course 3 / literature 3 / book 3 / other 1）、88 条相对 `.md` 链接（13 篇有出链）、4 条本地图片引用、2 张 SVG；**docs/guide 7 篇**；README/指南本地链接 **135**；全仓 Prettier **全过**                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 全量安装 / 类型 / Lint / 测试                          | `pnpm install --frozen-lockfile`；`pnpm -r typecheck`；`pnpm -r lint`；`pnpm -r test`                                                                                                                                      | 安装 **rc=0**（lock 最新，无 chokidar/dockerode）；typecheck **rc=0，34s**；lint **rc=0，104s，0 error / 0 warning**；测试 **rc=0，186s，52 test files / 698 tests**：shared 1/9、core 16/284、server 10/105、cli 8/142、web 17/158                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| 构建产物                                               | `pnpm -r build`                                                                                                                                                                                                            | **rc=0，8s**；`apps/server/dist/server.js` **278,603 B**；`apps/cli/dist/index.js` **37,004 B** + 48 个 dist 文件；`apps/web/dist` **556K**：`index.html` 1,178 B、`theme-boot.js` 1,996 B、CSS `index-XDRy09RS.css` 118,140 B（gzip 22,289 B）、JS `index-D-sqmM-g.js` 442,255 B（gzip 133,666 B）；`node apps/cli/dist/index.js --version` → **0.4.0**                                                                                                                                                                                                                                                                                                                                                                    |
-| 真实无 Docker e2e（dist CLI→dist server，13501/18580） | 独立 `HOME`/数据目录；本地 git smart-HTTP 仓库（127.0.0.1 主机，按 Gitea provider）：`init --yes` → discover/add/list/sync/remove → status → stop                                                                          | `init --yes` **23.4s**；配置仅 `version,dataDir,docs{ignore,maxFileBytes},server,gateway,security`；`discover handbook` 候选 `docs`（推荐，2 篇）+ `guides/docs`（1 篇）；`add handbook`（省略 `--path`）自动选 `docs` 成功；`add notes` 成功；`add multi`（无根 docs，2 候选）→ **rc=1** 候选表；`add multi --path handbook/docs --title 多候选手册` 成功；重复 add → 409 中文提示；上游更新后 `sync handbook` → commit 变化、indexed=2/unchanged=1/total=5；`sync` 全量全成功；暂时移走 notes 上游后全量 sync → **rc=1**（部分失败，`syncError` 保留）；恢复后重试清空；`status --json` → totalDocs=5、`repos=[handbook 3, notes 2]`、无 `roots`/`watching`；`docs remove notes` → removedDocs=2；`serve --stop` 正常退出 |
-| 真实 Web 联调（真实后端 + Chromium）                   | 最终 `server.js` + 本地 git smart-HTTP 仓库（13601/18680）；导入 `handbook/docs` 后用 headless Chromium `--dump-dom` 渲染 `/` 与 `/repos/handbook?folder=research`；Web 单测 + 视觉 QA                                     | Web **17 files / 158 tests**（仓库卡片/搜索、添加仓库 Modal、仓库详情文件夹树、索引、文档详情、主题 39 用例）；真实后端 DOM：`/` 含「添加仓库」、`handbook`、`research`、13 篇计数、无错误页；`/repos/handbook?folder=research` 含 `handbook`/`research`/「项目 Alpha」/「实验记录」/「IDEA」/「返回文档库」且文件夹树存在 `aria-current`、无错误页；**15 张 mock 截图**（light/dark、1440/390/320、modal 候选、深 folder 树等）在 `/tmp/devdock-v04-shots/`；**未做完整的真实后端 UI 交互自动化**（add modal 的真实后端提交/删除由 API smoke 与 jsdom 测试覆盖）                                                                                                                                                           |
-| Web 主题（浅色/深色/跟随系统）                         | v0.2.0 主题专项 + v0.4.0 全量测试/截图回归                                                                                                                                                                                 | 三态主题/首屏防闪烁实现保留；v0.2.0 时期 20 张 light/dark 截图（1440/390/320）、Chromium 0 CSP 错误、`html[data-theme=light][data-theme-preference=system]`、meta `#f3f5f8`；v0.4.0 新页面 15 张 mock 截图含 light/dark，主题 39 测试全过                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 黑盒 smoke（无 Docker，最终构建）                      | `E2E_REPO_URL=http://127.0.0.1:46082/acme/handbook E2E_REPO_FOLDER=docs E2E_CONTROL_URL=http://127.0.0.1:13601 E2E_GATEWAY_URL=http://127.0.0.1:18680 node tests/e2e/smoke.mjs`（本地 `git http-backend` 模拟 Gitea 仓库） | **All 17 smoke checks passed**：health `v0.4.0`、Web/theme-boot、discover 候选、add 导入仓库卡片（handbook/docs，13 篇）、仓库卡片/文件夹树/精确 folder 过滤（research 直接文档、root README）、`stats.repos`、详情/TOC/清洗、资产（仅导入仓库根）越界拦截、FTS `梯度下降`=5 / LIKE `科研`=6 / repo 过滤、路由热更新、HTTP 头与 2MB 上传、SSE 154ms、502/404/SSRF、WebSocket 115ms；输出 `health=ok v0.4.0 \| repo=handbook docs=13 \| docs=13 tags=39 \| toc=9 links=4 \| fts=5 like=6`；smoke 自动删除所建仓库（`repos_after_cleanup=[]`）；`/api/v1/docker/status` 404；`/theme-boot.js` 200                                                                                                                             |
-| 清理                                                   | smoke/CLI e2e 后检查 pid/端口/临时目录/仓库                                                                                                                                                                                | 停止后 health 000、pid 删除、端口释放、临时 HOME/data/git-http/仓库目录清理；smoke 结束 `repos=[]`；未触碰 `/root/devdock` 或 `local-workbench-*`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 验证项                         | 命令 / 方法                                                                                                                                                                                                               | 真实结果                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 依赖安装 / 类型 / Lint         | `pnpm install --frozen-lockfile`；`pnpm -r typecheck`；`pnpm -r lint`                                                                                                                                                     | 安装 **rc=0**；typecheck **rc=0，38s**；lint **rc=0，110s，0 error / 0 warning**                                                                                                                                                                                                                                                                                                                                                                 |
+| 全量测试                       | `pnpm -r test`                                                                                                                                                                                                            | **rc=0，209s，53 files / 712 tests**：shared 1/9、core 17/297、server 10/105、cli 8/142、web 17/159；新增 markdown-math **13** 用例（XSS/trust/未闭合/货币/代码/标题/bodyText 等）、web 数学详情 **1** 用例；旧 markdown-security 11、markdown 27、assets 8 全过                                                                                                                                                                                 |
+| 构建产物                       | `pnpm -r build`                                                                                                                                                                                                           | **rc=0，9s**；`apps/server/dist/server.js` **775,654 B**（含 KaTeX，gzip 176,610 B）；`apps/cli/dist/index.js` **37,004 B** + 48 个 dist 文件（CLI dist 约 2.5M，含 KaTeX chunks）；`apps/web/dist` **1.8M**：`index.html` 1,178 B、`theme-boot.js` 1,996 B、JS `index-DMdsHmsA.js` **442,255 B**（gzip 133,666 B）、CSS `index-DNe5dhJj.css` **147,940 B**（`gzip -c` 30,238 B）、KaTeX 字体 19×woff2 / 20×woff / 20×ttf；`--version` **0.5.0** |
+| 文档自检 / 格式                | `node scripts/check-docs.mjs`；`pnpm exec prettier --check .`                                                                                                                                                             | docs 自检 **0 errors / 0 warnings**：13 篇示例（research 3 / course 3 / literature 3 / book 3 / other 1）、88 条相对 `.md` 链接（13 篇有出链）、4 条本地图片引用、2 张 SVG；**docs/guide 7 篇**；README/指南本地链接 **141**；Prettier 全过                                                                                                                                                                                                      |
+| 真实无 Docker e2e / smoke      | 本地 `git http-backend` smart-HTTP 仓库；独立 HOME/data，端口 13601/18680；`E2E_REPO_URL=... E2E_REPO_FOLDER=docs E2E_CONTROL_URL=http://127.0.0.1:13601 E2E_GATEWAY_URL=http://127.0.0.1:18680 node tests/e2e/smoke.mjs` | **All 18 smoke checks passed**；新增 `math renders as inline KaTeX and display math blocks`：detail html 含 `class="katex"` / `class="math-block"` / `class="katex-display"` / `<math display="block">` / annotation / `\theta_{k+1}` / `\eta`，且无 `$$`、无 `devdockmath` 占位；摘要 `health=ok v0.5.0 \| repo=handbook docs=13 \| docs=13 tags=39 \| toc=9 links=4 \| fts=5 like=6`；smoke 后仓库清理 `[]`；`/api/v1/docker/status` 404       |
+| 真实 Chromium 数学渲染         | 最终构建 + 真实后端 + 本地 smart-HTTP `handbook/docs`；headless Chromium 打开 `/docs/handbook/course/graduate/凸优化笔记.md` 并人工查看截图                                                                               | DOM 有 **5 个 `class="katex"`、2 个 `class="math-block"`**、MathML/annotation；无 `devdockmath` 占位、无错误页；截图人工查看：行内 `η` / `L`、块级 `θ_{k+1}=...` 与 `f(θ_k)-f(θ^*) ≤ ...` 正常排版（分式、上下标、字体）。临时截图不提交                                                                                                                                                                                                         |
+| 安全边界测试                   | markdown-math 13 用例 + markdown-security / markdown / assets                                                                                                                                                             | 全部通过：原始 HTML `<math>`/`<svg>`/`<script>` 仍被清洗；KaTeX 输出在 sanitize 后以随机占位符注入；`trust:false` 下 `\href`/`\url`/`\htmlStyle`/`\htmlId` 不生效；`\text{<script>...}`、`\text{<img onerror=...>}` 被转义（无真实 script/img/on*）；raw `<math>` + 合法 `$...$` 同文档时仅可信 KaTeX MathML 存在；CSP 无新增外链，KaTeX CSS/字体同源                                                                                            |
+| Web 主题（浅色/深色/跟随系统） | v0.2.0 主题专项 + v0.5.0 全量测试回归                                                                                                                                                                                     | 三态主题/首屏防闪烁实现保留；39 个主题测试保留；KaTeX 主题继承 `currentColor`，深色主题保持兼容（**未单独做深色真实截图**）；v0.2.0 时期 20 张 light/dark 截图仍作为历史基线；v0.5.0 新增浅色真实 Chromium 截图检查                                                                                                                                                                                                                              |
+| 清理                           | smoke/CLI e2e 后检查 pid/端口/临时目录/仓库                                                                                                                                                                               | 停止后 health 000、pid 删除、端口释放；临时仓库清理 `[]`、临时 HOME/数据目录清理；未触碰 `/root/devdock` 或 `local-workbench-*`                                                                                                                                                                                                                                                                                                                  |
 
-> **说明**：上表为 v0.4.0 最终代码格式化/构建后的实测结果；v0.3.0 及更早的 Docker/Postgres e2e 已不适用于当前功能（仅保留在 CHANGELOG 历史）。
+> **说明**：上表为 v0.5.0 最终代码与构建的实测结果；v0.4.0 旧构建 hash/17 项 smoke 已不再作为当前验证；v0.3.0 及更早的 Docker/Postgres e2e 仅保留在 CHANGELOG 历史。
 
 ## 依赖选型说明
 
@@ -889,19 +904,27 @@ pnpm format:check    # Prettier 格式检查（pnpm format 可自动修复）
 - `ipaddr.js` 提供 `parse`/`parseCIDR`/`range()` 等成熟实现；对主机名解析出的全部 A/AAAA 逐一校验，对白名单条目做归一化与网段匹配；拒绝 `169.254.169.254` 等元数据地址、CGNAT、`0.0.0.0`、组播等；
 - 同时用于白名单的 `*.suffix` 等规则，比在业务代码里堆正则更可靠、可单测。
 
+### 为什么自实现 markdown-it 数学规则 + KaTeX，而不是 markdown-it-katex
+
+- **自定义 markdown-it 行内/块级规则**：严格处理 `$`/`$$` 的边界（货币金额、`\$` 转义、未闭合、code span/围栏代码块不解析）；`$$` 严格要求匹配闭合，未闭合保持文本，不会吞到文末；`$$...$$` 在段落中也按 display 渲染；选项/未闭合边界均可单测；
+- **未使用 `@vscode/markdown-it-katex` / `markdown-it-katex`**：CJS 插件在 server 的 tsup/tsx 打包路径下存在 `plugin.apply` 互操作问题；自实现规则更可控、无该依赖；
+- **KaTeX 0.16.47**：`packages/core` 用于同步渲染 HTML + MathML 并按 TeX 源建索引；`apps/web` 引入 `katex/dist/katex.min.css` 与字体（Vite 本地打包，无 CDN/外链）。`packages/core` 仍无 chokidar/dockerode；CLI 无新直接依赖（core bundle 含 KaTeX）；
+- 安全：KaTeX 输出不进 sanitize-html 白名单，而是在 sanitize 之后用随机占位符注入（详见 [安全边界](docs/guide/security.md#35-数学公式katex的信任边界)）；不引入 MathJax（体积/异步/网络字体）或远程渲染服务。
+
 ### 其它关键依赖
 
-| 依赖                                                                                  | 作用 / 选择理由                                                                                         |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `zod` 4                                                                               | `packages/shared` 中统一的配置/DTO/请求校验 schema；服务端/CLI/Web 共用，错误可转为安全字段摘要         |
-| `gray-matter` + `yaml`                                                                | frontmatter 解析（支持 YAML/JSON）；配置序列化 round-trip                                               |
-| `markdown-it` + `markdown-it-anchor` + `markdown-it-task-lists` + `sanitize-html`     | GFM 渲染、中文友好标题锚点、TOC、严格清洗（allowlist）                                                  |
-| `ws` 8                                                                                | 网关 WebSocket 升级、双向转发、背压与关闭清理；与 `@fastify/reply-from` 解耦                            |
-| `pino` 10（`pino-pretty` dev）                                                        | 结构化 JSON 日志；每条带 requestId/method/path/status/durationMs；可写文件                              |
-| `commander` 15 + `@clack/prompts` 1 + `picocolors` 1                                  | CLI 参数解析、交互向导与终端 UI；向导纯逻辑与展示分离，便于单测                                         |
-| `@fastify/*`（cors 11、helmet 13、static 11、swagger 9、swagger-ui 6、reply-from 12） | 与 Fastify 5 配套的官方/生态插件；CORS、安全头、静态 Web、Swagger 文档、代理底层                        |
-| 系统 `git`（非 npm 依赖）                                                             | v0.4.0 仓库发现/克隆/同步；缺失时仅影响 `docs discover/add/sync`（`doctor` 警告）                       |
-| `Playwright` 等浏览器自动化                                                           | **未引入**：Web 以纯函数/组件/jsdom 测试为主；主题视觉 QA 用 Chromium headless 截图人工抽查；减少重依赖 |
+| 依赖                                                                                  | 作用 / 选择理由                                                                                                                                                      |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zod` 4                                                                               | `packages/shared` 中统一的配置/DTO/请求校验 schema；服务端/CLI/Web 共用，错误可转为安全字段摘要                                                                      |
+| `gray-matter` + `yaml`                                                                | frontmatter 解析（支持 YAML/JSON）；配置序列化 round-trip                                                                                                            |
+| `markdown-it` + `markdown-it-anchor` + `markdown-it-task-lists` + `sanitize-html`     | GFM 渲染、中文友好标题锚点、TOC、严格清洗（allowlist）                                                                                                               |
+| `ws` 8                                                                                | 网关 WebSocket 升级、双向转发、背压与关闭清理；与 `@fastify/reply-from` 解耦                                                                                         |
+| `pino` 10（`pino-pretty` dev）                                                        | 结构化 JSON 日志；每条带 requestId/method/path/status/durationMs；可写文件                                                                                           |
+| `commander` 15 + `@clack/prompts` 1 + `picocolors` 1                                  | CLI 参数解析、交互向导与终端 UI；向导纯逻辑与展示分离，便于单测                                                                                                      |
+| `@fastify/*`（cors 11、helmet 13、static 11、swagger 9、swagger-ui 6、reply-from 12） | 与 Fastify 5 配套的官方/生态插件；CORS、安全头、静态 Web、Swagger 文档、代理底层                                                                                     |
+| 系统 `git`（非 npm 依赖）                                                             | v0.4.0 仓库发现/克隆/同步；缺失时仅影响 `docs discover/add/sync`（`doctor` 警告）                                                                                    |
+| `katex` ^0.16.47（core + web）                                                        | 数学公式同步渲染（KaTeX HTML + MathML）；web 侧打包 CSS/字体本地提供；`trust:false`、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；无 CDN |
+| `Playwright` 等浏览器自动化                                                           | **未引入**：Web 以纯函数/组件/jsdom 测试为主；主题视觉 QA 用 Chromium headless 截图人工抽查；减少重依赖                                                              |
 
 ## 安全边界与明确不做范围
 
@@ -911,7 +934,7 @@ pnpm format:check    # Prettier 格式检查（pnpm format 可自动修复）
 
 - 默认仅监听 `127.0.0.1`（控制 API/Web 与网关）；未配置 `apiToken` 时管理 API 仅回环可访问；配置 `apiToken` 后所有管理 API（`/health` 除外，含 assets、docs repos）强制 `x-api-token`/Bearer（本机也一样）——常量时间比较，token 不写日志/错误；
 - CORS 仅允许 `server.corsOrigins`；helmet 安全头（CSP、`nosniff`、frameguard、referrer policy 等）；CSP 为兼容本地开发与 Swagger UI 允许 inline 脚本/样式（图片允许 `data:`/`blob:`），XSS 主防线是服务端 Markdown 清洗；启用 TLS 时发送 HSTS；
-- Markdown 严格白名单清洗 + `rel="noopener noreferrer"` + 外链 `target="_blank"`；资源接口 `realpath` 越界校验、扩展名白名单、SVG 沙箱 CSP；`/docs/*` 路径安全校验；搜索 snippet 先转义后只插 `<mark>`；
+- Markdown 严格白名单清洗 + `rel="noopener noreferrer"` + 外链 `target="_blank"`；资源接口 `realpath` 越界校验、扩展名白名单、SVG 沙箱 CSP；`/docs/*` 路径安全校验；搜索 snippet 先转义后只插 `<mark>`；**数学公式**：原始 HTML 的 `<math>`/`<svg>`/`<script>` 仍被清洗；仅 KaTeX 可信输出在 sanitize 后以随机占位符注入，`trust:false` 禁用 `\href`/`\url`/`\htmlStyle` 等，`\text{<script>}` 等被转义；CSP 无新增外链，CSS/字体同源；
 - 仓库导入：服务端按 URL 用系统 git 克隆/稀疏检出；拒绝 URL 内凭据/查询串/片段；凭据由服务端 git credential helper/SSH 处理，devdock 不保存；`repos/`、`doc_repos`、`docs` 都在本机；`docs sync` 会 `fetch+reset` 覆盖检出目录内的本地修改；
 - 网关 SSRF：默认只允许本机/内网/`localhost`/`*.localhost`；默认拒绝公网、链路本地（含云元数据）、CGNAT、`0.0.0.0`、组播；白名单显式追加（精确 host、`*.suffix`、IP、CIDR）；每次连接/探测前校验；逐跳头剥离；请求体上限；错误不泄露堆栈；
 - TLS 支持：手工 cert/key，控制 API 与网关都启用 HTTPS，WS 为 `wss`；非 ACME；
@@ -928,7 +951,7 @@ pnpm format:check    # Prettier 格式检查（pnpm format 可自动修复）
 - Kubernetes/Helm、多机高可用、副本复制、自动故障切换、Windows 服务/systemd 单元/开机自启；
 - 镜像仓库（Registry）、Git 镜像同步/远端克隆、Docker 镜像构建；
 - 语义/向量搜索、中文分词、同义词、拼写纠错、LLM 问答（当前仅 BM25 trigram + LIKE 回退）；
-- Markdown 的 Math/LaTeX、Mermaid、目录嵌入渲染；
+- Mermaid、目录嵌入等渲染；数学公式仅支持 KaTeX 标准 TeX（`$`/`$$`，不支持 `\(...\)`/`\[...\]`）；
 - 密钥管理/Vault、静态数据加密、自动备份、日志轮转、自动升级/依赖巡检；
 - 对自行部署的 Gitea 等服务的漏洞修复或隔离保证；其安全由你选择的部署与配置决定。
 
@@ -938,7 +961,7 @@ pnpm format:check    # Prettier 格式检查（pnpm format 可自动修复）
 
 - **搜索**：trigram 不做中文分词；中文查询需 ≥3 字才走 FTS，两字词/短英文走 LIKE 且最多扫描 5000 行（旧文档可能漏召回）；整 token 子串匹配，查询越长越可能不命中；不支持 `OR`/`NEAR` 等运算符；不提供同义词、纠错、语义向量检索；无结果高亮加权学习。
 - **文档来源/索引**：v0.4.0 仅支持 **GitHub / Gitea 仓库**（不接受任意本地目录）；`docs add` 省略 `--path` 时若多候选或 0 候选必须显式 `--path`；只检出单个文件夹；仓库更新仅通过 `docs sync`（无自动定期同步）；没有文件 watcher，本地改动检出目录会被 `sync` 覆盖；`docs remove` 会彻底删除检出与索引（不可恢复）；`repos/` 下 git 克隆需要服务端 git（建议 ≥2.25；partial clone 不被服务端支持时 git 自动退回普通克隆）；私有仓库凭据由服务端 git 配置。
-- **文档渲染**：不渲染 Math/LaTeX、Mermaid、自定义容器；正文内原生 HTML 仅白名单子集；TOC 仅来自标题；`date` 只做字符串规范化；不索引 `.txt`/`.pdf` 等（仅作为资源提供）。
+- **文档渲染**：支持 KaTeX 数学公式（`$...$` / `$$...$$`，HTML+MathML；不支持的命令显示红色错误文本）；不渲染 Mermaid、自定义容器；正文内原生 HTML 仅白名单子集；TOC 仅来自标题；`date` 只做字符串规范化；不索引 `.txt`/`.pdf` 等（仅作为资源提供）。
 - **资源与 token**：`/api/v1/assets/*` 与其他管理 API 一样受 `apiToken` 保护；Web 对图片做了带 token 的 fetch→blob 处理，但文档内**非图片资源**（PDF/音视频等）的直接链接点击可能 401；外部客户端访问 assets 需要 token。
 - **TLS/端点 URL**：v1 的 `server.tls` 仅用于服务端监听（同时作用于控制 API 与网关）；`status`、`/api/v1/...` 等返回的端点 URL 仍按 `http://` 拼接，启用 TLS 时需自行改用 `https://`/`wss://`；无 ACME、无证书热加载、无自动续期。
 - **单机单用户**：SQLite 单机；多写者靠 WAL + `busy_timeout` 重试，非多机/高可用方案；两个 server 不应共用同一 DB；无多用户/权限隔离；无审计日志；无速率限制。
@@ -951,7 +974,7 @@ pnpm format:check    # Prettier 格式检查（pnpm format 可自动修复）
 ### 下一步（候选方向）
 
 - 搜索：混合排序/语义召回的可选实验模块（保持本地与可解释）、查询类型路由、摘要窗口与字段高亮增强；放宽/可配置 LIKE 扫描上限或为短查询建立额外索引。
-- 文档：Math/Mermaid 可选渲染（安全沙箱）、更多资源类型、标签管理 UI、批量导入/导出、自动/定时同步、多仓库并发同步、导入进度显示。
+- 文档：Mermaid 可选渲染（安全沙箱）、更多 KaTeX 宏/数学增强（如 `\(...\)` 定界符、公式编号）、更多资源类型、标签管理 UI、批量导入/导出、自动/定时同步、多仓库并发同步、导入进度显示。
 - 代理：按路由超时与健康方法/期望状态、上游 mTLS、限流；更细的 SSRF 审计日志；WebSocket 压缩协商。
 - 认证：真正的多用户/OIDC、路由级权限、审计日志、密钥托管（属于新范围，需单独设计）。
 - 部署：ACME/证书自动续期、HTTPS 端点 URL 完整支持、日志轮转与备份命令、systemd 单元/Windows 服务。

@@ -1,6 +1,6 @@
 # 安装与快速开始
 
-> 适用于 devdock 0.4.x。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
+> 适用于 devdock 0.5.x。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
 
 devdock 是一个**本地优先**的文档坞：GitHub / Gitea 仓库文档库、中文全文搜索、文档仓库管理与通用动态反向代理。它在本机以单个 Node.js 进程运行，**不需要 Docker**（v0.3.0 起已移除 Docker/Gitea/runner 编排）；v0.4.0 起文档来源仅支持 GitHub / Gitea 仓库（不再索引本地 Markdown 目录，也没有 `docs.roots`/`docs.watch`）。
 
@@ -45,7 +45,7 @@ pnpm devdock init
 #    http://localhost:3001
 ```
 
-`pnpm devdock init` 做什么（v0.4.0，无 Docker）：
+`pnpm devdock init` 做什么（v0.5.0，无 Docker）：
 
 1. 检查 Node.js ≥ 20；git 可用性只做提示（缺失不阻塞，服务端 `docs add/sync` 才需要）；
 2. 交互向导：数据目录（默认 `~/.devdock`）→ 控制台/网关端口（默认 3001/8080；冲突时建议空闲端口，已运行的本项目服务沿用）→ 是否启动服务（默认是）；**不再询问/创建本地文档目录**；
@@ -92,7 +92,7 @@ pnpm devdock status
 ```bash
 # 控制 API 健康检查（免 token）
 curl -s http://127.0.0.1:3001/api/v1/health
-# → {"status":"ok","name":"devdock","version":"0.4.0",...}
+# → {"status":"ok","name":"devdock","version":"0.5.0",...}
 
 # 文档/仓库统计（初始 totalDocs=0；添加仓库后 >0）
 curl -s http://127.0.0.1:3001/api/v1/docs/stats
@@ -110,6 +110,7 @@ pnpm devdock status
 - `/docs/...`：文档正文、TOC、图片与相对链接；
 - `/routes`：代理路由管理；`/index`：索引状态与重建；
 - Web 顶栏右侧可切换主题「浅色 / 深色 / 跟随系统」（默认跟随系统，偏好保存在本机浏览器 `localStorage`；详见 [主题切换 / 深色模式不生效](./troubleshooting.md#主题切换--深色模式不生效)）。
+- 文档中的 `$...$` / `$$...$$` 由 KaTeX 渲染为 HTML + MathML（样式与字体随 Web 本地打包，无需外网/CDN）；示例见 [凸优化笔记.md](../sample/course/graduate/凸优化笔记.md)（导入 `docs/sample` 后）。
 
 如果 `/` 返回 404 JSON「Web 前端尚未构建」：说明 `apps/web/dist` 不存在——执行 `pnpm build`（或 `pnpm --filter @devdock/web build`）后重启/刷新；`init` 通常已自动构建，设置过 `DEVDOCK_SKIP_WEB_BUILD=1` 或构建失败时需手动补。详见 [故障排查](./troubleshooting.md#web-未构建--页面异常)。
 

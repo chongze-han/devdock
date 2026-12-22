@@ -326,6 +326,44 @@ describe('文档详情 `/docs/*`', () => {
     });
     expect(screen.getByRole('link', { name: /前往索引管理/ })).toBeTruthy();
   });
+
+  it('renders inline KaTeX and display math-block HTML from the API without stripping it', async () => {
+    const mathDoc: DocSummary = {
+      ...docChinesePath,
+      id: 'alpha/math/formula.md',
+      path: 'math/formula.md',
+      directory: 'alpha/math',
+      title: '公式渲染',
+      excerpt: '质能方程 E = mc^2',
+    };
+    const mathHtml = [
+      '<h1 id="math">公式渲染</h1>',
+      '<p>质能方程 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi></mrow><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="mord mathnormal">E</span></span></span> 结束。</p>',
+      '<span class="math-block"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>a</mi></mrow></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="mord mathnormal">a</span></span></span></span></span>',
+    ].join('');
+    installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/alpha/math/formula.md') {
+        return {
+          body: makeDetail(mathDoc, mathHtml, [{ id: 'math', text: '公式渲染', level: 1 }]),
+        };
+      }
+      return { status: 404, body: errorBody('NOT_FOUND', 'not found') };
+    });
+
+    renderApp('/docs/alpha/math/formula.md');
+
+    expect(
+      (await screen.findAllByRole('heading', { level: 1, name: '公式渲染' })).length,
+    ).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.markdown-body .katex').length).toBe(2);
+    expect(document.querySelector('.markdown-body .math-block .katex-display')).toBeTruthy();
+    expect(
+      document.querySelector('.markdown-body math[display="block"]')?.getAttribute('display'),
+    ).toBe('block');
+    expect(document.querySelector('.markdown-body annotation')?.textContent).toBe('E = mc^2');
+    expect(document.querySelector('.markdown-body')?.textContent).not.toContain('devdockmath');
+  });
 });
 
 describe('代理路由 `/routes`', () => {

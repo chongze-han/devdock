@@ -4,15 +4,15 @@
 
 ## 用户指南（7 篇）
 
-| 文档                                                  | 内容                                                                                                                                                                   |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [安装与快速开始](./guide/installation.md)             | 前置条件（Node/pnpm；git 仅 docs 导入可选）、无 Docker 的 `init` 向导、添加第一个文档仓库、首次启动验证、主题、WSL/Linux/macOS/Windows 注意事项                        |
-| [配置参考](./guide/configuration.md)                  | 配置文件位置与优先级、v0.4.0 全部字段/默认值（`docs.ignore`/`maxFileBytes`，无 roots/watch）、环境变量、TLS、从旧版升级、修改配置流程                                  |
-| [反向代理与路由](./guide/proxy.md)                    | 通用路由字段、匹配优先级、轮询、健康检查、SSE/WS、请求头、错误码、SSRF 白名单；Gitea 等仅作为外部 upstream 示例                                                        |
-| [文档库、索引与搜索](./guide/search.md)               | 仓库卡片/任意深度文件夹树、文档仓库检出后的扫描规则、frontmatter/分类、相对链接与资源、增量索引（无 watcher）、FTS5 trigram 与 LIKE 回退、`docs stats` 新结构          |
-| [GitHub / Gitea 文档仓库导入](./guide/docs-import.md) | 仓库化文档来源：`docs discover/add/list/sync/remove`（纯控制 API）、候选发现与自动选择、`doc_repos`、`repos/<name>/<folder>`、错误码、同步失败处理、私有仓库服务端凭据 |
-| [故障排查](./guide/troubleshooting.md)                | 端口、代理 502/504/403/404/503、Web 未构建、主题切换、索引/搜索、docs 命令离线、旧配置迁移（v0.2/v0.3）、日志、重置清理                                                |
-| [安全边界](./guide/security.md)                       | 威胁模型、token/TLS/CORS、Markdown 清洗、SSRF、本机限制、仓库导入 Git 凭据（服务端）、明确不做范围                                                                     |
+| 文档                                                  | 内容                                                                                                                                                                                                       |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [安装与快速开始](./guide/installation.md)             | 前置条件（Node/pnpm；git 仅 docs 导入可选）、无 Docker 的 `init` 向导、添加第一个文档仓库、首次启动验证、主题、WSL/Linux/macOS/Windows 注意事项                                                            |
+| [配置参考](./guide/configuration.md)                  | 配置文件位置与优先级、v0.5.0 全部字段/默认值（`docs.ignore`/`maxFileBytes`，无 roots/watch；数学公式无需新配置）、环境变量、TLS、从旧版升级、修改配置流程                                                  |
+| [反向代理与路由](./guide/proxy.md)                    | 通用路由字段、匹配优先级、轮询、健康检查、SSE/WS、请求头、错误码、SSRF 白名单；Gitea 等仅作为外部 upstream 示例                                                                                            |
+| [文档库、索引与搜索](./guide/search.md)               | 仓库卡片/任意深度文件夹树、扫描规则、frontmatter/分类、**数学公式（KaTeX：`$...$`/`$$...$$`、MathML、安全/索引）**、相对链接与资源、增量索引（无 watcher）、FTS5 trigram 与 LIKE 回退、`docs stats` 新结构 |
+| [GitHub / Gitea 文档仓库导入](./guide/docs-import.md) | 仓库化文档来源：`docs discover/add/list/sync/remove`（纯控制 API）、候选发现与自动选择、`doc_repos`、`repos/<name>/<folder>`、错误码、同步失败处理、私有仓库服务端凭据                                     |
+| [故障排查](./guide/troubleshooting.md)                | 端口、代理 502/504/403/404/503、Web 未构建、主题切换、**数学公式不渲染/红色错误/字体异常**、索引/搜索、docs 命令离线、旧配置迁移（v0.2/v0.3）、日志、重置清理                                              |
+| [安全边界](./guide/security.md)                       | 威胁模型、token/TLS/CORS、Markdown 清洗、**数学公式 KaTeX 信任边界（raw HTML math 清洗、trust:false、后置注入）**、SSRF、本机限制、仓库导入 Git 凭据（服务端）、明确不做范围                               |
 
 ## 示例文档库
 
@@ -50,6 +50,7 @@ node scripts/check-docs.mjs --verbose
 
 ## 说明
 
+- **v0.5.0 数学公式渲染**：支持行内 `$...$` 与块级 `$$...$$`（KaTeX 0.16.47 HTML + MathML；CSS/字体本地打包、无 CDN）；货币金额/未闭合/代码块中的 `$` 不解析；原始 HTML `<math>` 仍被清洗、KaTeX 输出在 sanitize 后以占位符注入（`trust:false`）；搜索/摘要、标题/TOC 保留 TeX 源。示例：`course/graduate/凸优化笔记.md`。
 - **v0.4.0 文档仓库卡片化**：文档来源仅 GitHub / Gitea 仓库；**一卡 = 一个「仓库 + 所选文件夹」**（同一仓库不同 folder 可多卡，如 `docs` 与 `CR-2026-001/docs`）；卡片保留 docs 根内任意深度文件夹树；Web 首页仓库卡片、添加仓库 Modal（自动发现/自动选择/手动 folder）、仓库详情文件夹树；`docs discover/add/list/sync/remove` 全部通过控制 API（先 `serve`）；服务端克隆到 `<dataDir>/repos/<name>/<folder>` 并登记 `doc_repos`；无本地文档目录、`docs.roots`/`docs.watch`、`index --watch`、`source.json`/sidecar。
 - **v0.3.0 移除 Docker 部署**：devdock 是纯本机的文档库 + 搜索 + 通用代理 + 文档仓库管理工具，不再需要 Docker，也不再提供 `up/down/restart/logs`、`gitea.*`/`runner.*` 配置、自动 `gitea` 路由、Web `/services` 页面或 `/api/v1/docker/*` 接口；Gitea 仅作为外部仓库来源或用户自建 upstream。
 - 旧 v0.2 的 `gitea`/`runner` 与 v0.3 的 `docs.roots`/`docs.watch` 会被自动忽略（`init --yes` 重写后移除）；旧 Docker 容器/卷/数据与旧本地文档目录不在 devdock 管理范围，请自行评估处理。

@@ -20,6 +20,7 @@ description: 'devdock 自带示例文档库的导览：四类目录、frontmatte
 | 相对 `.md` 互链                  | 下方导航全部是相对路径，重写后仍在站内跳转                                      |
 | 本地图片与中文路径               | 科研文档引用 `assets/research-loop.svg`，文献卡片引用 `assets/文献阅读闭环.svg` |
 | GFM 表格、任务列表、代码块、引用 | 各篇文档中均有使用                                                              |
+| 数学公式 `$...$` / `$$...$$`     | `course/graduate/凸优化笔记.md`（2 个 `$$` 块 + 3 个行内 `$...$`；KaTeX）       |
 | 中文文件名                       | `course/graduate/凸优化笔记.md`、`literature/文献卡片模板.md`                   |
 
 ## 四类内容导航

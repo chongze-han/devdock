@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { createQueryClient } from './api/query-client';
 import { App } from './app';
+import 'katex/dist/katex.min.css';
 import './styles.css';
 import './theme.css';
 

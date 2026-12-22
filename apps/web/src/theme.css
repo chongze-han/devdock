@@ -936,6 +936,11 @@ html[data-theme='dark'] .markdown-body img.doc-image--failed {
   color: var(--md-failed-text);
 }
 
+html[data-theme='dark'] .markdown-body .math-error {
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+}
+
 html[data-theme='dark'] .markdown-body details {
   border: 1px solid var(--md-border);
   background: var(--md-details-bg);

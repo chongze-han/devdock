@@ -116,6 +116,60 @@ export function applyForwardedRequestHeaders(
   return out;
 }
 
+export interface WorkbenchRequestHeaderInput {
+  request: ForwardableRequest;
+  headers: ProxyHeaders;
+  /** Configured workbench path; the gateway always overwrites the marker header with this. */
+  workbenchPath: string;
+  targetUrl: string;
+}
+
+/**
+ * Request headers for the built-in workbench proxy (gateway → control service).
+ * Keeps credentials (x-api-token / Authorization) and all normal headers, strips
+ * hop-by-hop headers, appends X-Forwarded-*, sets the request id, and always
+ * overwrites `x-devdock-workbench-path` with the configured value so a client
+ * can never inject an arbitrary HTML base into the control service.
+ */
+export function applyWorkbenchRequestHeaders(
+  input: WorkbenchRequestHeaderInput,
+): IncomingHttpHeaders {
+  const { request, workbenchPath, targetUrl } = input;
+  const out = stripHopByHop(input.headers);
+
+  // Drop any client-supplied marker in any casing before setting the trusted one.
+  for (const name of Object.keys(out)) {
+    if (name.toLowerCase() === 'x-devdock-workbench-path') {
+      delete out[name];
+    }
+  }
+
+  const remoteAddress = request.socket.remoteAddress ?? request.ip;
+  const incomingXff = headerString(request.headers['x-forwarded-for']);
+  out['x-forwarded-for'] =
+    incomingXff !== undefined && incomingXff !== ''
+      ? `${incomingXff}, ${remoteAddress}`
+      : remoteAddress;
+  out['x-forwarded-proto'] = isEncryptedSocket(request) ? 'https' : 'http';
+  const originalHost = headerString(request.headers.host);
+  if (originalHost !== undefined) {
+    out['x-forwarded-host'] = originalHost;
+  }
+  out['x-request-id'] = String(request.id);
+  out['x-devdock-workbench-path'] = workbenchPath;
+
+  // reply-from sets `host` to the control service authority; keep it (fallback
+  // only if it was lost so Node never sends the gateway's own Host upstream).
+  if (out.host === undefined) {
+    try {
+      out.host = new URL(targetUrl).host;
+    } catch {
+      // targetUrl is built from validated config values.
+    }
+  }
+  return out;
+}
+
 /** Response headers: strip hop-by-hop leftovers and guarantee x-request-id. */
 export function applyForwardedResponseHeaders(
   headers: ProxyHeaders,

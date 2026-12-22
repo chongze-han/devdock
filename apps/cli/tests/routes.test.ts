@@ -49,7 +49,7 @@ function readRoutes(config: DevdockConfig): ProxyRoute[] {
 }
 
 function routesResponse(items: ProxyRoutesResponse['items']): ProxyRoutesResponse {
-  return { items, gateway: { host: 'localhost', port: 8080, baseUrl: 'http://localhost:8080/' } };
+  return { items, gateway: { host: 'localhost', port: 80, baseUrl: 'http://localhost/' } };
 }
 
 describe('buildRouteInputFromOptions', () => {
@@ -190,7 +190,7 @@ describe('routes API-first behaviour', () => {
     expect(seenToken).toBe('token-0123456789abcdef');
     expect(snapshot.source).toBe('api');
     expect(snapshot.items).toHaveLength(1);
-    expect(snapshot.gateway.baseUrl).toBe('http://localhost:8080/');
+    expect(snapshot.gateway.baseUrl).toBe('http://localhost/');
   });
 
   it('adds a route via POST and returns the API view', async () => {
@@ -348,9 +348,9 @@ describe('routes local fallback (server unreachable)', () => {
     expect(snapshot.items).toHaveLength(1);
     expect(snapshot.items[0]?.name).toBe('docs');
     expect(snapshot.gateway).toEqual({
-      host: '127.0.0.1',
-      port: 8080,
-      baseUrl: 'http://127.0.0.1:8080/',
+      host: 'localhost',
+      port: 80,
+      baseUrl: 'http://localhost/',
     });
 
     const duplicate = await addRoute(config, input, { fetch: unreachableFetch }).catch(
@@ -434,8 +434,227 @@ describe('routes command output & API-first CLI fallback', () => {
     };
     expect(payload.source).toBe('local');
     expect(payload.items[0]?.name).toBe('docs');
-    expect(payload.gateway.baseUrl).toBe('http://127.0.0.1:8080/');
+    expect(payload.gateway.baseUrl).toBe('http://localhost/');
     expect(io.errText).toContain('服务未运行');
+  });
+
+  it('rejects workbench-reserved prefixes before any API call or DB write; / and /devdock-extra are allowed', async () => {
+    const dir = newDir();
+    const config = makeTestConfig({ dir, server: { port: 45014 } });
+    let fetchCalls = 0;
+    const countingFetch = fetchFromHandler(() => {
+      fetchCalls += 1;
+      return jsonResponse({ error: { code: 'UNEXPECTED', message: 'should not be called' } }, 500);
+    });
+    for (const prefix of ['/devdock', '/devdock/', '/devdock/x', '/devdock/x/y']) {
+      const input = buildRouteInputFromOptions({
+        name: 'bad',
+        prefix,
+        upstream: ['http://127.0.0.1:4400'],
+      });
+      const error = await addRoute(config, input, { fetch: countingFetch }).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error, prefix).toBeInstanceOf(CliError);
+      const cliError = error as CliError;
+      const expectedPrefix = prefix === '/devdock/' ? '/devdock' : prefix;
+      expect(cliError.message, prefix).toBe(
+        `前缀 ${expectedPrefix} 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀`,
+      );
+      expect(cliError.exitCode).toBe(1);
+      expect(cliError.hint).toContain('/gitea');
+      expect(cliError.hint).toContain('server.workbenchPath');
+    }
+    expect(fetchCalls).toBe(0);
+    expect(readRoutes(config)).toEqual([]);
+
+    const root = buildRouteInputFromOptions({
+      name: 'root',
+      prefix: '/',
+      upstream: ['http://127.0.0.1:4400'],
+    });
+    const rootResult = await addRoute(config, root, { fetch: unreachableFetch });
+    expect(rootResult.source).toBe('local');
+    expect(rootResult.route.prefix).toBe('/');
+    const extra = buildRouteInputFromOptions({
+      name: 'extra',
+      prefix: '/devdock-extra',
+      upstream: ['http://127.0.0.1:4400'],
+    });
+    const extraResult = await addRoute(config, extra, { fetch: unreachableFetch });
+    expect(extraResult.source).toBe('local');
+    expect(extraResult.route.prefix).toBe('/devdock-extra');
+    expect(
+      readRoutes(config)
+        .map((route) => route.name)
+        .sort(),
+    ).toEqual(['extra', 'root']);
+  });
+
+  it('honours a custom server.workbenchPath (/console): its subtree is reserved, /devdock is then allowed', async () => {
+    const dir = newDir();
+    const config = makeTestConfig({
+      dir,
+      server: { port: 45015, workbenchPath: '/console' },
+    });
+    const blocked = await addRoute(
+      config,
+      buildRouteInputFromOptions({
+        name: 'console-route',
+        prefix: '/console/panel',
+        upstream: ['http://127.0.0.1:4400'],
+      }),
+      { fetch: unreachableFetch },
+    ).catch((caught: unknown) => caught);
+    expect(blocked).toBeInstanceOf(CliError);
+    expect((blocked as CliError).message).toBe(
+      '前缀 /console/panel 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀',
+    );
+    expect(readRoutes(config)).toEqual([]);
+
+    const allowed = await addRoute(
+      config,
+      buildRouteInputFromOptions({
+        name: 'devdock',
+        prefix: '/devdock',
+        upstream: ['http://127.0.0.1:4400'],
+      }),
+      { fetch: unreachableFetch },
+    );
+    expect(allowed.source).toBe('local');
+    expect(readRoutes(config).map((route) => route.name)).toEqual(['devdock']);
+  });
+
+  it('maps a server 400 ROUTE_PREFIX_RESERVED to the same Chinese error without local fallback', async () => {
+    const dir = newDir();
+    const config = makeTestConfig({ dir, server: { port: 45016 } });
+    const calls: string[] = [];
+    const fetchImpl = fetchFromHandler((url, init) => {
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${url}`);
+      if (url.endsWith('/api/v1/health')) {
+        return jsonResponse(healthBody());
+      }
+      if (url.endsWith('/proxy/routes') && method === 'POST') {
+        return jsonResponse(
+          {
+            error: {
+              code: 'ROUTE_PREFIX_RESERVED',
+              message: '路由前缀为内置工作台保留路径',
+              details: { hint: '换用其他前缀' },
+            },
+          },
+          400,
+        );
+      }
+      return jsonResponse({ error: { code: 'UNEXPECTED', message: 'unexpected' } }, 404);
+    });
+    const error = await addRoute(
+      config,
+      buildRouteInputFromOptions({
+        name: 'custom',
+        prefix: '/reserved',
+        upstream: ['http://127.0.0.1:4400'],
+      }),
+      { fetch: fetchImpl },
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as CliError).message).toBe(
+      '前缀 /reserved 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀',
+    );
+    expect((error as CliError).hint).toContain('/gitea');
+    expect((error as CliError).exitCode).toBe(1);
+    expect(readRoutes(config)).toEqual([]);
+    expect(calls.some((call) => call.startsWith('POST '))).toBe(true);
+    expect(
+      calls.filter((call) => call.startsWith('GET ') && call.includes('/proxy/routes')),
+    ).toEqual([]);
+  });
+
+  it('CLI routes add rejects a reserved prefix (exit 1, no DB write) and accepts /gitea; list shows the built-in workbench hint', async () => {
+    const dir = newDir();
+    const config = makeTestConfig({ dir, server: { port: 45017 } });
+    const configPath = writeTestConfig(dir, config);
+    const commonDeps = {
+      env: { HOME: join(dir, 'home') },
+      cwd: dir,
+      fetch: unreachableFetch,
+    } as const;
+
+    const badIO = createMemoryIO({ color: false });
+    const badCode = await runCli(
+      [
+        'node',
+        'devdock',
+        'routes',
+        'add',
+        '--name',
+        'bad',
+        '--prefix',
+        '/devdock',
+        '--upstream',
+        'http://127.0.0.1:3000',
+        '--config',
+        configPath,
+      ],
+      { ...commonDeps, io: badIO },
+    );
+    expect(badCode).toBe(1);
+    expect(badIO.outText).toBe('');
+    expect(badIO.errText).toContain(
+      '前缀 /devdock 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀',
+    );
+    expect(readRoutes(config)).toEqual([]);
+
+    const okIO = createMemoryIO({ color: false });
+    const okCode = await runCli(
+      [
+        'node',
+        'devdock',
+        'routes',
+        'add',
+        '--name',
+        'gitea',
+        '--prefix',
+        '/gitea',
+        '--strip-prefix',
+        '--upstream',
+        'http://127.0.0.1:3000',
+        '--config',
+        configPath,
+        '--json',
+      ],
+      { ...commonDeps, io: okIO },
+    );
+    expect(okCode, okIO.errText).toBe(0);
+    expect(JSON.parse(okIO.outText)).toMatchObject({
+      source: 'local',
+      route: { name: 'gitea', prefix: '/gitea', stripPrefix: true },
+    });
+    expect(readRoutes(config).map((route) => route.name)).toEqual(['gitea']);
+
+    const listIO = createMemoryIO({ color: false, columns: 160 });
+    const listCode = await runCli(['node', 'devdock', 'routes', 'list', '--config', configPath], {
+      ...commonDeps,
+      io: listIO,
+    });
+    expect(listCode, listIO.errText).toBe(0);
+    expect(listIO.outText).toContain('内置工作台：/devdock/（不在路由表中）');
+    expect(listIO.outText).toContain('不会自动创建');
+
+    const listJsonIO = createMemoryIO({ color: false });
+    const listJsonCode = await runCli(
+      ['node', 'devdock', 'routes', 'list', '--json', '--config', configPath],
+      { ...commonDeps, io: listJsonIO },
+    );
+    expect(listJsonCode, listJsonIO.errText).toBe(0);
+    const payload = JSON.parse(listJsonIO.outText) as {
+      items: Array<{ name: string }>;
+      gateway: { host: string; port: number; baseUrl: string };
+    };
+    expect(payload.items.map((item) => item.name)).toEqual(['gitea']);
+    expect(payload.gateway).toEqual({ host: 'localhost', port: 80, baseUrl: 'http://localhost/' });
+    expect(JSON.stringify(payload)).not.toContain('/devdock');
   });
 
   it('routes list/add/remove work through the CLI with --config before or after the command', async () => {

@@ -210,7 +210,7 @@ describe('server launch resolution', () => {
 });
 
 describe('argument/command helpers', () => {
-  it('parses the open target (web only in v0.3.0)', () => {
+  it('parses the open target (web only)', () => {
     expect(parseOpenTarget(undefined)).toBe('web');
     expect(parseOpenTarget('web')).toBe('web');
     expect(parseOpenTarget('WEB')).toBe('web');
@@ -219,12 +219,17 @@ describe('argument/command helpers', () => {
     expect(() => parseOpenTarget('docs')).toThrow(UsageError);
   });
 
-  it('resolves open URLs and platform commands', () => {
+  it('resolves the gateway workbench URL (port 80 omitted, 0.0.0.0 → localhost) and platform commands', () => {
     const dir = newDir();
     const config = makeTestConfig({ dir });
-    expect(resolveOpenUrl(config)).toBe('http://127.0.0.1:3001/');
+    expect(resolveOpenUrl(config)).toBe('http://localhost/devdock/');
     const custom = makeTestConfig({ dir: newDir(), server: { port: 45099, gatewayPort: 45098 } });
-    expect(resolveOpenUrl(custom)).toBe('http://127.0.0.1:45099/');
+    expect(resolveOpenUrl(custom)).toBe('http://localhost:45098/devdock/');
+    const customPath = makeTestConfig({
+      dir: newDir(),
+      server: { gatewayHost: '127.0.0.1', gatewayPort: 8080, workbenchPath: '/console' },
+    });
+    expect(resolveOpenUrl(customPath)).toBe('http://127.0.0.1:8080/console/');
     expect(resolveOpenCommand('http://x', 'win32')).toEqual({
       command: 'cmd',
       args: ['/c', 'start', '', 'http://x'],
@@ -341,7 +346,7 @@ describe('serve command with injected server hooks', () => {
       status,
       pid,
       controlUrl: `http://127.0.0.1:${config.server.port}/`,
-      gatewayUrl: `http://127.0.0.1:${config.server.gatewayPort}/`,
+      gatewayUrl: `http://localhost:${config.server.gatewayPort}/`,
       logFile: paths.serverLogFile,
       pidFile: paths.pidFile,
       reused: status === 'already-running',
@@ -367,7 +372,10 @@ describe('serve command with injected server hooks', () => {
     expect(received[0]?.config.server.port).toBe(45031);
     expect(io.outText).toContain('后台启动');
     expect(io.outText).toContain('http://127.0.0.1:45031/');
-    expect(io.outText).toContain('http://127.0.0.1:45032/');
+    expect(io.outText).toContain('http://localhost:45032/');
+    expect(io.outText).toContain('http://localhost:45032/devdock/');
+    expect(io.outText).toContain('门户 / 导航');
+    expect(io.outText).toContain('网关工作台');
     expect(io.outText).toContain('server.log');
     expect(io.outText).toContain('devdock serve --stop');
   });
@@ -496,7 +504,7 @@ describe('daemon lifecycle with a real fake server process', () => {
       expect(started.reused).toBe(false);
       expect(started.pid).toBeGreaterThan(0);
       expect(started.controlUrl).toBe(`http://127.0.0.1:${port}/`);
-      expect(started.gatewayUrl).toBe(`http://127.0.0.1:${gatewayPort}/`);
+      expect(started.gatewayUrl).toBe(`http://localhost:${gatewayPort}/`);
       expect(started.logFile).toBe(paths.serverLogFile);
       expect(started.pidFile).toBe(paths.pidFile);
       expect(readPidFile(paths.pidFile)).toBe(startedPid);

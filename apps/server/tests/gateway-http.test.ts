@@ -102,13 +102,17 @@ function makeLabelUpstream(label: string): Promise<TestUpstream> {
 }
 
 describe('gateway routing errors', () => {
-  it('returns unified JSON 404 NO_ROUTE (with x-request-id) for unmatched paths and methods', async () => {
+  it('returns unified JSON 404 NO_ROUTE (with x-request-id) for unmatched paths and methods (non-root)', async () => {
     const { t, base } = await startGateway();
+    // v0.7: `GET /` (and `/index.html`) no longer 404 — without a matching root
+    // route the gateway renders the service portal (covered in gateway-workbench /
+    // portal tests). Other unmatched paths and non-GET methods stay JSON 404.
     for (const [method, path] of [
       ['GET', '/nope'],
       ['POST', '/nope'],
-      ['GET', '/'],
       ['OPTIONS', '/whatever'],
+      ['POST', '/'],
+      ['GET', '/nope/index.html'],
     ] as const) {
       const response = await rawHttpRequest(base, { method, path });
       expect(response.status, `${method} ${path}`).toBe(404);

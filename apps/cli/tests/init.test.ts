@@ -84,7 +84,7 @@ function readYaml(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
-describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
+describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token, mocked daemon)', () => {
   it('writes 0600 config + DB, starts the daemon via the hook, and prints addresses/next commands', async () => {
     const dir = newDir();
     const controlPort = await getFreePort();
@@ -113,7 +113,7 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     expect('gitea' in config).toBe(false);
     expect('runner' in config).toBe(false);
     expect('admin' in config).toBe(false);
-    expect(JSON.stringify(config)).not.toMatch(/gitea|runner|admin|password|token/i);
+    expect(JSON.stringify(config)).not.toMatch(/gitea|runner|admin|password|legacy-/i);
     expect(config.dataDir).toBe(join(dir, 'data'));
     expect(Object.keys(config.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
     expect('roots' in config.docs).toBe(false);
@@ -122,20 +122,47 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     expect(config.docs.maxFileBytes).toBe(2 * 1024 * 1024);
     expect(config.server.port).toBe(controlPort);
     expect(config.server.gatewayPort).toBe(gatewayPort);
+    expect(config.server.host).toBe('127.0.0.1');
+    expect(config.server.gatewayHost).toBe('0.0.0.0');
+    expect(config.server.workbenchPath).toBe('/devdock');
+    const token = config.server.apiToken;
+    expect(token).toBeDefined();
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(config.gateway).toEqual({ upstreamTimeoutMs: 30000, maxBodyBytes: 10 * 1024 * 1024 });
     expect(config.security).toEqual({ allowedUpstreamHosts: [] });
 
     const paths = getDevdockPaths(config);
     expect(existsSync(paths.dbPath)).toBe(true);
     const handle = openDatabase({ path: paths.dbPath });
+    expect(handle.sqlite.prepare('SELECT name FROM proxy_routes').all()).toEqual([]);
     handle.close();
 
     expect(harness.calls.daemon).toHaveLength(1);
     expect(harness.calls.daemon[0]?.configPath).toBe(configPath);
     expect(harness.calls.daemon[0]?.config.server.port).toBe(controlPort);
+    expect(harness.calls.daemon[0]?.config.server.gatewayHost).toBe('0.0.0.0');
+    expect(harness.calls.daemon[0]?.config.server.workbenchPath).toBe('/devdock');
+    expect(harness.calls.daemon[0]?.config.server.apiToken).toBe(token);
 
+    expect(io.outText).toContain('本机控制台直连');
     expect(io.outText).toContain(`http://127.0.0.1:${controlPort}/`);
-    expect(io.outText).toContain(`http://127.0.0.1:${gatewayPort}/`);
+    expect(io.outText).toContain('门户 / 导航');
+    expect(io.outText).toContain(`http://localhost:${gatewayPort}/`);
+    expect(io.outText).toContain('网关工作台');
+    expect(io.outText).toContain(`http://localhost:${gatewayPort}/devdock/`);
+    expect(io.outText).toContain('0.0.0.0');
+    expect(io.outText).toContain('根路径 / 为网关导航门户');
+    expect(io.outText).toContain('不会自动创建任何路由');
+    expect(io.outText).toContain(
+      'devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+    );
+    // New token is printed exactly once, with save + Web "API 令牌" guidance.
+    expect(io.outText).toContain('已生成新的 API 令牌（仅显示这一次，请立即保存）');
+    expect(io.outText).toContain('右上角「API 令牌」');
+    expect(io.outText).toContain('请立即保存');
+    expect(io.outText.split(token ?? '\u0000').length - 1).toBe(1);
+    expect(io.errText).not.toContain(token ?? '\u0000');
+    expect(io.outText).toContain('已配置 API 令牌');
     expect(io.outText).toContain(configPath);
     expect(io.outText).toContain(paths.serverLogFile);
     expect(io.outText).toContain('devdock 初始化完成');
@@ -149,7 +176,6 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     // No Docker/Gitea deployment output or secrets.
     expect(io.outText).not.toMatch(/Docker|Gitea \/ runner|管理员密码|registrationToken/);
     expect(io.errText).not.toMatch(/Docker|管理员密码|registrationToken/);
-    expect(io.outText).not.toContain('gitea');
     expect(io.outText).not.toContain('文档目录');
     expect(io.outText).toContain('GitHub / Gitea 仓库');
   });
@@ -179,6 +205,7 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
 
     const configPath = join(dir, 'config.yaml');
     const before = loadConfig({ configPath, env });
+    expect(before.server.apiToken).toBeDefined();
     const second = makeHarness({ alreadyRunning: true });
     const secondIO = createMemoryIO({ color: false, columns: 160 });
     const secondCode = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
@@ -192,13 +219,109 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
     const after = loadConfig({ configPath, env });
     expect(after).toEqual(before);
     expect(after.server.port).toBe(controlPort);
+    expect(after.server.apiToken).toBe(before.server.apiToken);
     expect(after.docs).toEqual(before.docs);
     expect(Object.keys(after.docs).sort()).toEqual(['ignore', 'maxFileBytes']);
     expect('roots' in after.docs).toBe(false);
     expect('watch' in after.docs).toBe(false);
     expect(secondIO.outText).toContain('未重复启动');
+    expect(secondIO.outText).toContain('已保留现有配置中的 server.apiToken');
+    expect(secondIO.outText.split(before.server.apiToken ?? '\u0000').length - 1).toBe(0);
+    expect(secondIO.errText).not.toContain(before.server.apiToken ?? '\u0000');
     expect(secondIO.outText).toContain('devdock 初始化完成');
     expect(secondIO.outText).not.toMatch(/Docker|管理员密码|registrationToken/);
+  });
+
+  it('DEVDOCK_API_TOKEN + DEVDOCK_WORKBENCH_PATH override defaults and the env token is never printed', async () => {
+    const dir = newDir();
+    const controlPort = await getFreePort();
+    const gatewayPort = await getFreePort();
+    const envToken = 'env-token-0123456789abcdef';
+    const env = initEnv(dir, controlPort, gatewayPort, {
+      DEVDOCK_GATEWAY_HOST: '127.0.0.1',
+      DEVDOCK_WORKBENCH_PATH: '/console',
+      DEVDOCK_API_TOKEN: envToken,
+    });
+    const harness = makeHarness();
+    const io = createMemoryIO({ color: false, columns: 160 });
+    const code = await runCli(
+      ['node', 'devdock', 'init', '--yes', '--config', join(dir, 'config.yaml')],
+      { ...harness.deps, io, env, cwd: dir, fetch: unreachableFetch },
+    );
+    expect(code, io.errText).toBe(0);
+    const configPath = join(dir, 'config.yaml');
+    const config = loadConfig({ configPath, env });
+    expect(config.server.apiToken).toBe(envToken);
+    expect(config.server.gatewayHost).toBe('127.0.0.1');
+    expect(config.server.gatewayPort).toBe(gatewayPort);
+    expect(config.server.workbenchPath).toBe('/console');
+    expect(io.outText).toContain(`http://127.0.0.1:${gatewayPort}/`);
+    expect(io.outText).toContain(`http://127.0.0.1:${gatewayPort}/console/`);
+    expect(io.outText).toContain('使用 DEVDOCK_API_TOKEN');
+    expect(io.outText).not.toContain(envToken);
+    expect(io.errText).not.toContain(envToken);
+    expect(io.outText.split(envToken).length - 1).toBe(0);
+  });
+
+  it('invalid DEVDOCK_WORKBENCH_PATH fails clearly before writing config or starting anything', async () => {
+    const dir = newDir();
+    const env = initEnv(dir, await getFreePort(), await getFreePort(), {
+      DEVDOCK_WORKBENCH_PATH: '/devdock/',
+    });
+    const harness = makeHarness();
+    const io = createMemoryIO({ color: false, columns: 160 });
+    const configPath = join(dir, 'config.yaml');
+    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+      ...harness.deps,
+      io,
+      env,
+      cwd: dir,
+      fetch: unreachableFetch,
+    });
+    expect(code).toBe(1);
+    expect(io.errText).toContain('DEVDOCK_WORKBENCH_PATH');
+    expect(io.errText).toContain('工作台路径');
+    expect(io.errText).toContain('非根路径');
+    expect(existsSync(configPath)).toBe(false);
+    expect(harness.calls.daemon).toEqual([]);
+
+    const slashEnv = initEnv(dir, await getFreePort(), await getFreePort(), {
+      DEVDOCK_WORKBENCH_PATH: '/',
+    });
+    const slashIO = createMemoryIO({ color: false, columns: 160 });
+    expect(
+      await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+        ...harness.deps,
+        io: slashIO,
+        env: slashEnv,
+        cwd: dir,
+        fetch: unreachableFetch,
+      }),
+    ).toBe(1);
+    expect(slashIO.errText).toContain('DEVDOCK_WORKBENCH_PATH');
+    expect(existsSync(configPath)).toBe(false);
+  });
+
+  it('invalid DEVDOCK_API_TOKEN (too short) fails clearly before writing config', async () => {
+    const dir = newDir();
+    const env = initEnv(dir, await getFreePort(), await getFreePort(), {
+      DEVDOCK_API_TOKEN: 'short-token',
+    });
+    const harness = makeHarness();
+    const io = createMemoryIO({ color: false, columns: 160 });
+    const configPath = join(dir, 'config.yaml');
+    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+      ...harness.deps,
+      io,
+      env,
+      cwd: dir,
+      fetch: unreachableFetch,
+    });
+    expect(code).toBe(1);
+    expect(io.errText).toContain('DEVDOCK_API_TOKEN');
+    expect(io.errText).toContain('16-256');
+    expect(existsSync(configPath)).toBe(false);
+    expect(harness.calls.daemon).toEqual([]);
   });
 
   it('treats missing git as a non-blocking warning (docs add/sync only)', async () => {
@@ -297,6 +420,9 @@ describe('init --yes (v0.3.0: no Docker, mocked daemon)', () => {
       expect(io.outText).toContain('端口冲突');
       expect(io.outText).toContain('自动改用空闲端口');
       expect(config.server.port).toBe(existing.server.port);
+      expect(config.server.gatewayHost).toBe('0.0.0.0');
+      expect(config.server.workbenchPath).toBe('/devdock');
+      expect(config.server.apiToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
       expect(harness.calls.daemon[0]?.config.server.gatewayPort).toBe(config.server.gatewayPort);
     } finally {
       await new Promise<void>((resolvePromise) => {
@@ -451,7 +577,12 @@ describe('legacy v0.2 + v0.3 config migration through init --yes', () => {
     expect(config.dataDir).toBe(join(dir, 'legacy-data'));
     expect(config.server.port).toBe(controlPort);
     expect(config.server.gatewayPort).toBe(gatewayPort);
+    expect(config.server.gatewayHost).toBe('0.0.0.0');
+    expect(config.server.workbenchPath).toBe('/devdock');
     expect(config.server.apiToken).toBe('0123456789abcdef0123456789abcdef');
+    expect(io.outText).toContain('已保留现有配置中的 server.apiToken');
+    expect(io.outText).not.toContain('0123456789abcdef0123456789abcdef');
+    expect(io.errText).not.toContain('0123456789abcdef0123456789abcdef');
     expect(config.gateway).toEqual({ upstreamTimeoutMs: 12345, maxBodyBytes: 4096 });
     expect(config.security.allowedUpstreamHosts).toEqual(['internal.example']);
     expect(config.docs).toEqual({ ignore: ['.git', 'custom-ignore'], maxFileBytes: 8192 });

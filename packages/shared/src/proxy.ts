@@ -34,6 +34,20 @@ export const proxyPrefixSchema = z
   }, 'prefix 必须以 / 开头，且不能包含 ..、?、#、\\ 或连续斜杠')
   .transform((p) => (p.length > 1 ? p.replace(/\/+$/, '') : '/'));
 
+/**
+ * Returns true when a user proxy route would occupy the reserved workbench
+ * prefix or a path underneath it. A root (`/`) route is allowed (it can win
+ * for the gateway root/host routing), but the built-in workbench route always
+ * takes precedence on `workbenchPath` itself.
+ */
+export function routePrefixConflictsWithWorkbench(prefix: string, workbenchPath: string): boolean {
+  const normalized = prefix.length > 1 ? prefix.replace(/\/+$/u, '') : '/';
+  if (normalized === '/') {
+    return false;
+  }
+  return normalized === workbenchPath || normalized.startsWith(`${workbenchPath}/`);
+}
+
 export const upstreamUrlSchema = z
   .string()
   .trim()

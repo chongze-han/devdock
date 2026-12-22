@@ -454,7 +454,7 @@ describe('Swagger /api/docs', () => {
     };
     expect(spec.openapi).toBe('3.0.3');
     expect(spec.info.title).toContain('devdock');
-    expect(spec.info.version).toBe('0.6.1');
+    expect(spec.info.version).toBe('0.7.0');
     expect(spec.tags.map((tag) => tag.name)).toEqual([
       'system',
       'docs',

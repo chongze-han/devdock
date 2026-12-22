@@ -54,10 +54,13 @@ function loadTls(config: DevdockConfig): TlsCredentials | undefined {
   }
 }
 
-/** Render `0.0.0.0` / `::` bind hosts as something a browser can open. */
+/**
+ * Render wildcard bind hosts as something a browser can open. The v0.7 gateway
+ * defaults to `0.0.0.0:80`, which is displayed as `http://localhost/...`.
+ */
 function displayHost(host: string): string {
   if (host === '0.0.0.0') {
-    return '127.0.0.1';
+    return 'localhost';
   }
   if (host === '::' || host === '[::]') {
     return '[::1]';
@@ -160,10 +163,14 @@ async function main(): Promise<void> {
     await gateway.listen({ host: config.server.gatewayHost, port: config.server.gatewayPort });
 
     const scheme = https === undefined ? 'http' : 'https';
+    const gatewayUrl = `${scheme}://${displayHost(config.server.gatewayHost)}:${config.server.gatewayPort}`;
     logger.info(
       {
         controlUrl: `${scheme}://${displayHost(config.server.host)}:${config.server.port}`,
-        gatewayUrl: `${scheme}://${displayHost(config.server.gatewayHost)}:${config.server.gatewayPort}`,
+        gatewayUrl,
+        portalUrl: `${gatewayUrl}/`,
+        workbenchUrl: `${gatewayUrl}${config.server.workbenchPath}/`,
+        workbenchPath: config.server.workbenchPath,
         webDistDir,
         webAvailable: existsSync(resolve(webDistDir, 'index.html')),
       },

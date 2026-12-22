@@ -73,6 +73,8 @@ export interface ProxyRegistryLike {
     path: string;
     search?: string;
   }): Promise<ResolvedProxyTarget | null>;
+  /** Pure route lookup (no round-robin cursor / health/SSRF work); used by the root portal. */
+  match(request: { host?: string; path: string }): ProxyRoute | undefined;
   listViews(): ProxyRouteView[];
   getView(id: string): ProxyRouteView | undefined;
 }

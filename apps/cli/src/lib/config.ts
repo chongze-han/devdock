@@ -25,8 +25,9 @@ export function resolveCliConfigPath(
 
 /**
  * Apply server-related environment overrides (DEVDOCK_HOST/PORT/GATEWAY_* /
- * DEVDOCK_API_TOKEN) on top of a loaded config. The spawned server applies the
- * same overrides, so CLI health checks/URLs stay in sync with it.
+ * DEVDOCK_WORKBENCH_PATH / DEVDOCK_API_TOKEN) on top of a loaded config. The
+ * spawned server applies the same overrides, so CLI health checks/URLs stay in
+ * sync with it.
  */
 export function applyRuntimeOverrides(
   config: DevdockConfig,
@@ -37,7 +38,7 @@ export function applyRuntimeOverrides(
     overrides = serverEnvOverrides(env);
   } catch (error) {
     throw new CliError(error instanceof Error ? error.message : '服务环境变量无效', {
-      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT 的取值。',
+      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_WORKBENCH_PATH 的取值。',
       cause: error,
     });
   }
@@ -48,6 +49,7 @@ export function applyRuntimeOverrides(
     overrides.port !== undefined ||
     overrides.gatewayHost !== undefined ||
     overrides.gatewayPort !== undefined ||
+    overrides.workbenchPath !== undefined ||
     hasToken;
   if (!hasOverride) {
     return config;
@@ -64,7 +66,7 @@ export function applyRuntimeOverrides(
   } catch (error) {
     const message = error instanceof ZodError ? formatZodError(error) : String(error);
     throw new CliError(`环境变量覆盖后的配置无效：${message}`, {
-      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_API_TOKEN。',
+      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_WORKBENCH_PATH / DEVDOCK_API_TOKEN。',
       cause: error,
     });
   }

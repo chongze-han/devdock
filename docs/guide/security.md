@@ -1,17 +1,17 @@
 # 安全边界
 
-> 适用于 devdock 0.6.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
+> 适用于 devdock 0.7.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
 
-devdock 是一个**单用户、本地优先**的文档与代理工具，而不是面向公网的多租户平台。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 devdock 不再部署或管理 Docker / Gitea / act_runner / Postgres，因此也不持有任何容器/数据库管理员凭据。
+devdock 是一个**单用户、本地优先、但也可直接服务器部署**的文档与代理工具，而不是面向公网的多租户平台。**v0.7.0 起新配置默认网关监听 `0.0.0.0:80`（对网络可见）**，控制 API/Web 仍只监听 `127.0.0.1:3001`（仅本机）。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 devdock 不再部署或管理 Docker / Gitea / act_runner / Postgres，因此也不持有任何容器/数据库管理员凭据。
 
 ## 1. 默认信任模型
 
 默认假设：
 
 - devdock 运行在你自己的机器/用户下，能访问它的本机用户是可信的；
-- 控制 API/Web 只监听 `127.0.0.1:3001`，网关只监听 `127.0.0.1:8080`；
+- 控制 API/Web 只监听 `127.0.0.1:3001`（仅本机/内部）；**网关默认监听 `0.0.0.0:80`**（服务器可直接部署、对网络可见）；已有配置的显式 `gatewayHost`/`gatewayPort` 保留（旧 `127.0.0.1:8080` 不强制改）；
 - 文档仓库检出副本（`<dataDir>/repos/<name>/<folder>`）、SQLite 数据、`config.yaml` 都受操作系统文件权限保护；
-- 只有你信任的笔记、仓库与 URL 会进入文档库 / 被导入 / 被配置为 upstream。
+- 只有你信任的笔记、仓库与 URL 会进入文档库 / 被导入 / 被配置为 upstream；**用户路由的 upstream 服务自行负责认证**；工作台 API 由 `apiToken` 保护；根 `/` 导航门户公开但只展示服务名称/前缀/host/健康摘要（不展示 upstream URL）。
 
 **默认不假设**：多用户隔离、不可信租户、公网暴露、不可信上游或不可信 Git 仓库。
 
@@ -26,7 +26,13 @@ devdock 是一个**单用户、本地优先**的文档与代理工具，而不�
 | 未配置 `server.apiToken`                | 只接受回环来源（`127.0.0.1`、`::1`、`::ffff:127.0.0.1`）；其它来源返回 `403 FORBIDDEN`。`health` 始终免鉴权                                                                 |
 | 配置了 `server.apiToken`（16–256 字符） | **包括本机回环在内**，所有管理 API 请求都必须带 `x-api-token: <token>` 或 `Authorization: Bearer <token>`；缺失 `401 UNAUTHORIZED`，错误 `403 FORBIDDEN`。`health` 仍免鉴权 |
 
-token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆盖（不写回配置）。Web 端把 token 存在浏览器 `localStorage` 的 `devdock.apiToken`，请求时自动附带；文档正文里的 `<img src="/api/v1/assets/...">` 也由 Web 使用带 token 的 fetch 转成 blob URL 渲染。外部客户端（curl/脚本）与其它站点直接访问 assets 必须自带 token；文档内非图片资源（PDF/音视频等）的直接链接点击可能因浏览器导航无法带自定义头而 401，属已知限制。
+`init --yes` 在无 `DEVDOCK_API_TOKEN` 且无现有 `apiToken` 时**自动生成 32 字符令牌并写入 `server.apiToken`**，仅 stdout 打印一次（请立即保存；Web 右上角「API 令牌」填入）；`DEVDOCK_API_TOKEN` 有值时 init 也会写入 0600 配置（运行时 env 仍覆盖；不想持久化 env secret 可留意）。已有 token 默认保留；`status`/`doctor`/日志不输出 token 值；更换可删除配置值后重新 init/编辑/改 env。Web 端把 token 存在浏览器 `localStorage` 的 `devdock.apiToken`，请求时自动附带；文档正文里的 `<img src="/api/v1/assets/...">` 也由 Web 使用带 token 的 fetch 转成 blob URL 渲染。外部客户端（curl/脚本）与其它站点直接访问 assets 必须自带 token；文档内非图片资源（PDF/音视频等）的直接链接点击可能因浏览器导航无法带自定义头而 401，属已知限制。
+
+**网关工作台（`/devdock/`）的令牌行为（v0.7.0）**：
+
+- 配置 `server.apiToken` 后：`/devdock/api/*` 经网关去前缀代理到控制 API，`/devdock/api/v1/health` 免 token，其余与管理 API 一样需要 `x-api-token`/Bearer（本机直连 3001 与网关工作台都一样；缺失 401、错误 403）；
+- **未配置 token**：网关对 `/devdock/api/*`（仅 `/devdock/api/v1/health` 豁免）返回 **403 `WORKBENCH_TOKEN_REQUIRED`**，提示配置 `server.apiToken`/重新 `init`；`/devdock/` 静态页面可加载但数据 API 被拒；本机直连 3001 在未配置时仍仅回环可用；
+- 工作台 HTML 与静态资源可公开加载（无敏感数据）；令牌存在浏览器 `localStorage['devdock.apiToken']`；共享浏览器用完清除。
 
 **绑定到非回环地址**（`server.host` 为 `0.0.0.0`、局域网 IP 等）时：
 
@@ -90,13 +96,15 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 - **资源**：`katex/dist/katex.min.css` 与 KaTeX 字体（woff2/woff/ttf）由 `apps/web` 的 Vite 构建打包、同源提供，不请求 CDN/外链；CSP 不新增外部来源；
 - **边界**：公式仍是用户内容，可能包含敏感信息；数学符号会进入索引/搜索（保存 TeX 源），不会把 MathML 重复写入 `bodyText`；不支持 `\(...\)` / `\[...\]` 定界符。
 
-## 4. 网关（8080）的安全属性
+## 4. 网关（默认 80）的安全属性
 
-### 4.1 网关**没有**认证
+### 4.1 用户路由**没有** devdock 认证（网关默认对网络可见）
 
-- 只要请求能到达网关端口并匹配路由，就会被转发到对应 upstream；默认只监听 `127.0.0.1`；
-- 如果改为监听 `0.0.0.0` 或暴露到局域网/公网，**任何能访问该端口的人都能使用这些路由**（包括你挂上去的 Gitea 或任意内部服务）；
-- 需要对网关做访问控制时，请在前置反向代理/防火墙做认证与 TLS；devdock 不实现用户级路由权限，不代替 Gitea 的登录/授权。
+- 只要请求能到达网关端口并匹配用户路由，就会被转发到对应 upstream；**v0.7.0 新配置默认监听 `0.0.0.0:80`**（服务器可直接部署，任何能访问该端口的人都能使用这些用户路由，包括你挂上去的 Gitea 或任意内部服务）；已有配置显式 `gatewayHost`/`gatewayPort` 保留。
+- **内置 `/devdock/` 工作台 API 由 `apiToken` 保护**：配置 token 后 `/devdock/api/*` 按管理 API guard 校验（`/devdock/api/v1/health` 免 token）；未配置时网关返回 403 `WORKBENCH_TOKEN_REQUIRED`（静态/health 可访问，本机 3001 直连仍可用）。工作台静态资源和根 `/` 导航门户本身无认证。
+- **根 `/` 导航门户**：无匹配根路由时显示，公开只展示工作台/启用路由的名称、prefix·host、健康摘要，**不展示 upstream URL**；动态字段转义；CSP/HEAD/无缓存；若你手动设置了根路由（host 或 `prefix: /`），根路由优先、门户让位——此时该根路由的行为由你配置。
+- **保留前缀**：`routes` 的 `prefix` 不能占用 `server.workbenchPath` 及子树（默认 `/devdock`；`/devdock`、`/devdock/`、`/devdock/x` 被拒，`ROUTE_PREFIX_RESERVED`），`/` 与 `/devdock-extra` 允许；自定义 `workbenchPath` 后保留路径随之改变。
+- 需要对网关做访问控制时，请在前置反向代理/防火墙做认证与 TLS；devdock 不实现用户级路由权限，不代替 Gitea 的登录/授权。对公网使用建议用 Caddy/Nginx 在 443 终止 TLS 并反代到网关，或用 `server.tls`（手工证书）；防火墙仅放行必需端口，**不要直接暴露控制 API 3001**。
 
 ### 4.2 SSRF 策略
 
@@ -128,7 +136,7 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 
 - `server.tls.certFile` / `keyFile` 支持**手工证书**；配置后控制 API 与网关都用 HTTPS，WebSocket 用 `wss://`；
 - 不包含 ACME / 自动申请 / 自动续期 / 自动重载；请自行签发/续期并在之后重启；
-- 默认不启用 TLS；本机回环 HTTP 对本地开发通常可接受，但在共享主机上建议启用 HTTPS 或确保系统权限隔离；
+- 默认不启用 TLS（网关默认 80 明文 HTTP）；**公网/服务器部署建议 443 HTTPS**：用 Caddy/Nginx 在 443 终止 TLS 并反代到网关，或配置 `server.tls`（默认端口按 `gatewayPort`，可设 443）；防火墙只放行 80/443（SSH 按需），不要直接暴露控制 API `127.0.0.1:3001`；本机回环 HTTP 对本地开发通常可接受；
 - TLS 只加密传输，不替代 token/CORS/网络隔离；网关到 upstream 默认是 HTTP（除 upstream 配置为 `https://`）。
 
 ## 6. 凭据与敏感文件
@@ -161,9 +169,11 @@ token 通过 `config.yaml` 设置，或仅运行时用 `DEVDOCK_API_TOKEN` 覆�
 
 ## 8. 加固清单
 
-- [ ] 保持 `server.host` / `gatewayHost` 为 `127.0.0.1`，除非确有远程访问需求；
-- [ ] 需要非本机访问时：配置 `server.apiToken`（16+ 随机字符），启用 `server.tls`，必要时再加前置认证代理与防火墙；
-- [ ] 不要把 `gatewayHost` 暴露给不可信网络（网关无认证）；自行部署的 Gitea 对外时使用前置认证/TLS；
+- [ ] **明确 `gatewayHost` 暴露范围**：v0.7.0 默认 `0.0.0.0:80` 对网络可见；只本机使用请改 `gatewayHost: 127.0.0.1` 并自选端口；服务器部署用防火墙只放行必需端口（通常 80/443），**不要直接暴露控制 API 3001**；
+- [ ] 保持 `server.host` 为 `127.0.0.1`（仅本机），除非确有远程管理需求（那需要 `apiToken`+TLS）；
+- [ ] `init` 生成的 `apiToken` 只打印一次——立即保存到密码管理器；Web 右上角「API 令牌」填入；检查 `status`/`doctor` 只显示“已配置”，不泄露值；
+- [ ] 服务器部署：优先 Caddy/Nginx 在 443 终止 TLS → 网关（或 `server.tls`）；用户路由（Gitea 等）仍无 devdock 认证，由服务自身登录/授权负责；能加前置认证就加；
+- [ ] 不要把工作台带 token 的配置/日志/备份外传；`config.yaml` 0600；共享浏览器清除 localStorage 的 `devdock.apiToken`；
 - [ ] 检查 `security.allowedUpstreamHosts`：只加入确需的公网主机/网段，避免通配或过宽 CIDR；
 - [ ] 不把真实 token/密码写进文档、Issue、截图、日志或 Git；`.env` 不提交；
 - [ ] `config.yaml` 保持 0600，备份加密；共享机器上检查数据目录/文档仓库检出副本的权限；

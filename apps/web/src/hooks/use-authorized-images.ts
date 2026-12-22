@@ -1,16 +1,47 @@
 import { useEffect, type RefObject } from 'react';
 import { fetchAuthorizedAsset } from '../lib/api';
+import { getBasePath } from '../lib/base-path';
 import { ApiError, getErrorMessage } from '../lib/errors';
 
-const ASSET_SRC_PREFIX = '/api/v1/assets/';
+/**
+ * Protected image sources may arrive either base-prefixed (`/devdock/api/v1/
+ * assets/...` via the gateway) or root-form (`/api/v1/assets/...` on a direct
+ * connection / older payloads). Both refer to the same control-API asset.
+ */
+function isProtectedAssetSrc(src: string, base: string): boolean {
+  if (!src) {
+    return false;
+  }
+  const prefixes = ['/api/v1/assets/'];
+  if (base) {
+    prefixes.push(`${base}/api/v1/assets/`);
+  }
+  if (prefixes.some((prefix) => src.startsWith(prefix))) {
+    return true;
+  }
+  try {
+    if (typeof document === 'undefined') {
+      return false;
+    }
+    const resolved = new URL(src, document.baseURI);
+    const documentUrl = new URL(document.baseURI);
+    if (resolved.origin !== documentUrl.origin) {
+      return false;
+    }
+    return prefixes.some((prefix) => resolved.pathname.startsWith(prefix));
+  } catch {
+    return false;
+  }
+}
 
 /**
- * When an API token is configured, `<img src="/api/v1/assets/...">` tags inside
- * server-sanitised document HTML cannot authenticate on their own (browsers do
- * not attach custom headers to image requests). This effect fetches those
- * same-origin assets with `x-api-token`, replaces `src` with an object URL and
- * revokes object URLs on cleanup / document change. External images and
- * non-asset paths are untouched; without a token the original src is kept.
+ * When an API token is configured, protected `<img src=".../api/v1/assets/...">`
+ * tags inside server-sanitised document HTML cannot authenticate on their own
+ * (browsers do not attach custom headers to image requests). This effect
+ * fetches those same-origin assets with `x-api-token` (resolving the runtime
+ * base when the HTML contains root-form paths), replaces `src` with an object
+ * URL and revokes object URLs on cleanup / document change. External images
+ * and non-asset paths are untouched; without a token the original src is kept.
  */
 export function useAuthorizedImages(
   containerRef: RefObject<HTMLDivElement | null>,
@@ -24,8 +55,9 @@ export function useAuthorizedImages(
     }
     const controller = new AbortController();
     const createdUrls: string[] = [];
+    const base = getBasePath();
     const images = Array.from(container.querySelectorAll<HTMLImageElement>('img[src]')).filter(
-      (image) => (image.getAttribute('src') ?? '').startsWith(ASSET_SRC_PREFIX),
+      (image) => isProtectedAssetSrc(image.getAttribute('src') ?? '', base),
     );
 
     for (const image of images) {

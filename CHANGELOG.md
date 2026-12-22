@@ -3,6 +3,96 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.7.0] - 2026-12-22
+
+### Added
+
+- **网关即服务器入口（默认 `0.0.0.0:80`）**：新配置默认 `server.gatewayHost='0.0.0.0'`、
+  `server.gatewayPort=80`；控制 API/Web 内部仍 `127.0.0.1:3001`。已有配置显式 `gatewayHost`/
+  `gatewayPort`（如 `127.0.0.1:8080`）保留；env `DEVDOCK_GATEWAY_HOST`/`DEVDOCK_GATEWAY_PORT` 覆盖。
+- **工作台内置到网关 `/devdock`**：新配置 `server.workbenchPath='/devdock'`（可改如 `/console`，
+  非根、无尾斜杠、URL 安全字符；`/` 保留给门户；env `DEVDOCK_WORKBENCH_PATH`）。
+  `/devdock` → 308 `/devdock/`；`/devdock/*` 去前缀转发到控制服务（不写 DB、不占用户路由/上游轮询）。
+  同一份 Web 构建同时支持控制端 `/` 与网关 `/devdock/`：Vite 相对 base、动态 `<base href="/devdock/">`、
+  Runtime base path、BrowserRouter basename、全部 API/静态资产/字体/链接带 base；SPA 深链正常。
+  文档详情 HTML 由服务端按网关头把 `href="/docs/`→`/devdock/docs/`、`src="/api/v1/assets/`→
+  `/devdock/api/v1/assets/`（直连保持根路径，不写回 DB）；Web 的点击路由/图片令牌 hook 兼容两种形式。
+  路由 `prefix` 不能占用 workbenchPath 或其子树（`ROUTE_PREFIX_RESERVED`；`/`、`/devdock-extra` 允许）。
+- **根路径 `/` 导航门户**：无根路由时由网关返回服务端渲染的静态风格导航页（无 JS/无外部字体图标图片/
+  无 CDN；`prefers-color-scheme` 自动 Atom One Light/Dark、Gitea 式平面卡片、响应式；严格 CSP/
+  `nosniff`/`no-store`）。展示内置工作台 `/devdock/` 与**所有启用的手动添加路由**（名称、prefix/host、
+  上游健康摘要；不暴露 upstream URL；隐藏 disabled；空态引导 `devdock routes add`/Web `/routes`）。
+  每次请求读取 registry 实时路由；动态字段全部 HTML 转义；若存在匹配 `/` 的根/host 路由则仍代理
+  （保持 host/root 路由兼容）。
+- **手动路由（无自动创建）**：除内置工作台/门户（不占路由表）外不自动创建任何用户路由；Gitea 等全部
+  手动添加（文档示例：`routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000`，
+  Gitea `ROOT_URL=http://<domain>/gitea/`）；门户/工作台添加后可见。
+- **`init` 生成 API 令牌**：交互式新增确认“为工作台生成 API 令牌？”默认是；`--yes` 按
+  `DEVDOCK_API_TOKEN` > 现有 `server.apiToken` > 自动生成（24 random bytes base64url，32 字符）并写入
+  0600 配置；新 token 仅 stdout 打印一次（提示保存并填到 Web 右上角「API 令牌」）；env/已有 token 不打印
+  完整值；选否/未配 token 给出警告。token 不写 stderr/server.log/status/doctor；CLI 自动读取。
+  配置 `apiToken` 后现有管理 API guard 对 `/api/v1/*`（`health` 豁免）要求 `x-api-token`/Bearer，本机
+  3001 直连也需；网关 `/devdock/api/*` 透传由控制端校验。**未配置 token 时**网关阻断
+  `/devdock/api/*`（仅 `/devdock/api/v1/health` 豁免）返回 403 `WORKBENCH_TOKEN_REQUIRED`；`/devdock`
+  静态壳/health 仍可加载，本机 3001 直连无 token 时仅回环可用。网关上的用户路由仍由服务自身认证。
+- **CLI/输出适配**：`init` 打印本机控制台直连、门户 `http://localhost/`、网关工作台
+  `http://localhost/devdock/`（80 省略，0.0.0.0→localhost；自定义/id 配置生效），并说明不自动创建路由
+  与 `/gitea` 手动示例；`open` 默认打开网关工作台 URL；`status --json` 新增
+  `gateway:{url,portalUrl,workbenchUrl}` 与 `apiTokenConfigured`（不输出 token）；`doctor` 新增 API 令牌
+  检查（未配置仅 warn，不改 ok/退出码）；`routes add` 预检/本地回退/API 错误映射均拒绝保留前缀；
+  `routes list` 非 JSON 显示内置工作台提示（`--json` items 仍仅用户路由）；`serve` 输出三地址。
+- **控制端 HTML/base 与文档链接响应重写**：`lib/web.ts`/SPA fallback 按 `x-devdock-workbench-path`
+  注入 `<base>`（仅接受配置值，否则 `/`）；`index.html` 资产/theme-boot 相对（Vite `base:'./'`）；
+  docs detail HTML 按网关头加前缀；静态资源、API JSON 404、CSP、主题三态/首屏防闪烁、手动刷新策略保留。
+
+### Changed
+
+- **服务端依赖外置**：为网关工作台/工具链需要，`apps/server/package.json` 显式声明 markdown-it、KaTeX、
+  highlight.js、sanitize-html、gray-matter、yaml、zod、ipaddr.js 等第三方依赖并交由 Node 解析（不再打进
+  `server.js`）；`pnpm-lock.yaml` 更新，`pnpm install --frozen-lockfile` 通过、无需用户操作；
+  server dist 由约 776 KB 降至 **317,720 B**；CLI 仍内联 workspace core（约 2.5M）；Web dist 约 1.8M。
+- 版本号升至 `0.7.0`（根包、各 workspace 包、`APP_VERSION`、Web 元数据、CLI `--version`）。
+
+### Verified
+
+- WSL（Node 26.15.1 / pnpm 12.30.1）：`pnpm install --frozen-lockfile` 通过；`pnpm -r typecheck` 38s；
+  `pnpm -r lint` 109s（0 error / 0 warning）；`pnpm -r test` **211s，61 test files / 783 tests**
+  （shared 1/10、core 17/297、server 14/134、cli 9/166、web 20/176）；`pnpm -r build` 10s；
+  `pnpm exec prettier --check .`、`node scripts/check-docs.mjs`（7 篇指南、146 本地链接、0 error/0 warning）全部通过。
+- 构建产物：`apps/server/dist/server.js` **317,720 B**（gzip 80,243 B）；`apps/cli/dist/index.js` 43,296 B +
+  48 dist 文件（CLI dist 2.5M）；`apps/web/dist` 1.8M：`index.html` 1,180 B、`theme-boot.js` 2,007 B、
+  JS `index-BeFI9HJE.js` 444,095 B（gzip 134,266 B）、CSS `index-f_USZmj5.css` 198,007 B（gzip 35,500 B）、
+  KaTeX 字体 19 woff2/20 woff/20 ttf；`--version` → `0.7.0`。
+- 新增测试：web `base-path` 9 + `base-path-integration` 2（20 files/176）；server 新增
+  gateway-workbench/portal/web-base/portal 等（14 files/134）；cli 新增 `init-wizard` 6（9 files/166）。
+- **真实 e2e**：`init --yes`（独立 HOME/data，控制 13401、网关默认 80）24.8s；配置 0600 含
+  `gatewayHost: 0.0.0.0`、`gatewayPort: 80`、`workbenchPath: /devdock`、32 字符 `apiToken`；
+  `proxy_routes=0`（无自动路由）；token 仅 stdout 1 次，stderr/server.log/status 0 次；无 token 时
+  `/devdock/api/v1/docs/stats` 401、带 token 200；`/devdock/api/v1/health` 免 token 200；
+  `routes add --prefix /devdock`/`/devdock/x` rc=1 且不写 DB；手动 `gitea` 路由后门户列出、`/gitea/hello`
+  200；`serve --stop` 后 80/13401 释放并清理。
+- **最终黑盒 smoke（网关 80，13401 + 本地 git smart-HTTP 仓库 + token）**：**All 19 smoke checks passed**；
+  新增 gateway portal & `/devdock` 检查（门户 200/含 `/devdock/`、308 重定向、`<base href="/devdock/">`、
+  theme-boot 200、health 200、无 token 401/带 token 200、门户列出手动路由）；`health=ok v0.7.0 |
+repo=handbook docs=13 | docs=13 tags=39 | toc=9 links=4 | fts=5 like=6`；仓库清理 `[]`；
+  `/api/v1/docker/status` 404。
+- **门户/工作台视觉 QA**：真实后端下 headless Chromium 截门户 light/dark（1440×1100，`prefers-color-scheme`）
+  人工查看：One Light/Dark、Gitea 式卡片、工作台 + `/gitea/` 路由卡片、健康摘要、空态/页脚正常；
+  `/devdock/` 无 token 壳页正确显示需令牌横幅/错误态（base `/devdock/`、资源/API 全走 `/devdock/*`）；
+  真实 dist + mock API 验证 `/devdock/` 首页/文档/深链无根路径泄漏/双前缀、KaTeX 字体从
+  `/devdock/assets/` 200，直连 `/` 对称；v0.6.0 的 36 张工作台配色/右树截图仍代表当前视觉。
+
+### Migration
+
+- **v0.6.x → v0.7.0**：`pnpm install --frozen-lockfile && pnpm -r build` 后重启；无 DB 迁移、无配置强制改写。
+  旧配置显式 `gatewayHost`/`gatewayPort` 保留（如 `127.0.0.1:8080`）；缺失 `workbenchPath` 时默认
+  `/devdock`；旧配置没有 `apiToken` 时经网关 `/devdock/api/*` 会被 403 `WORKBENCH_TOKEN_REQUIRED`
+  （工作台壳/health/本机直连仍可用）——运行 `devdock init` 生成 token，或手动设置 `server.apiToken`/
+  `DEVDOCK_API_TOKEN`。旧路由全部保留；不会自动新增 Gitea 等路由（全部手动）。新配置才默认
+  `0.0.0.0:80`；已有 `gatewayPort: 8080` 想迁到 80 请自行修改配置/重跑 init。80 端口需 root 或
+  `CAP_NET_BIND_SERVICE`；建议服务器使用防火墙/HTTPS 前置，工作台 API 由 apiToken 保护、用户路由
+  由各服务自身认证。
+
 ## [0.6.1] - 2026-12-22
 
 ### Changed

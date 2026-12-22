@@ -165,10 +165,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     startedAt,
   });
 
-  // Static Web + SPA fallback. When apps/web/dist is missing this is a no-op
-  // and the not-found handler answers `/` with a JSON hint instead of HTML.
+  // Static Web + SPA fallback. @fastify/static serves assets/theme-boot.js;
+  // index.html (at `/`, `/index.html` and every SPA deep link) is rendered by
+  // the not-found handler so `<base href>` can be injected per request
+  // (`/` direct vs `${workbenchPath}/` through the gateway). When apps/web/dist
+  // is missing this is a no-op and `/` answers with a JSON hint instead.
   const web = await registerWebHost(app, deps.webDistDir ?? defaultWebDistDir());
-  registerNotFoundHandler(app, { web });
+  registerNotFoundHandler(app, { web, workbenchPath: config.server.workbenchPath });
 
   await app.ready();
   return app;

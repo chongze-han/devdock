@@ -1,4 +1,5 @@
 import type { DocCategory } from '@devdock/shared';
+import { withBasePath } from './base-path';
 import { encodeDocId } from './doc-id';
 
 export const API_BASE_PATH = '/api/v1';
@@ -35,10 +36,14 @@ export function buildQueryString(query?: QueryParams): string {
   return serialized ? `?${serialized}` : '';
 }
 
-/** Build an absolute (origin-relative) API URL: `/api/v1` + path + query. */
+/**
+ * Build an API URL prefixed with the runtime base:
+ * `/api/v1` + path + query at the control root, `/devdock/api/v1` + ...
+ * behind the gateway. Queries are appended after the base is applied.
+ */
 export function buildApiUrl(path: string, query?: QueryParams): string {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE_PATH}${normalizedPath}${buildQueryString(query)}`;
+  return `${withBasePath(`${API_BASE_PATH}${normalizedPath}`)}${buildQueryString(query)}`;
 }
 
 function docQueryParams(params: DocQueryParams): QueryParams {

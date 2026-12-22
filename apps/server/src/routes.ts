@@ -79,7 +79,10 @@ export async function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps
       // `/docs/repos*` MUST be registered before the `/docs/*` wildcard so a
       // repository path is never interpreted as a document id.
       registerReposRoutes(api, { service: reposService });
-      registerDocsRoutes(api, { service: docsService });
+      registerDocsRoutes(api, {
+        service: docsService,
+        workbenchPath: deps.config.server.workbenchPath,
+      });
       registerSearchRoutes(api, { service: searchService });
       registerProxyRoutes(api, { service: proxyService });
       done();

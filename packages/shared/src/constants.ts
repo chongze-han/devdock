@@ -1,13 +1,16 @@
 export const APP_NAME = 'devdock' as const;
-export const APP_VERSION = '0.6.1' as const;
+export const APP_VERSION = '0.7.0' as const;
 export const API_PREFIX = '/api/v1' as const;
 export const CONFIG_VERSION = 1 as const;
 export const CONFIG_FILE_NAME = 'config.yaml' as const;
 
 export const DEFAULT_PORTS = {
   control: 3001,
-  gateway: 8080,
+  gateway: 80,
 } as const;
+
+/** Default URL prefix where the gateway exposes the Web workbench. */
+export const DEFAULT_WORKBENCH_PATH = '/devdock' as const;
 
 export const DEFAULT_IGNORED_DIRS = [
   '.git',

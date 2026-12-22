@@ -100,9 +100,11 @@ export async function runServe(ctx: CliRuntime, options: ServeOptions = {}): Pro
     } else {
       ctx.ui.success(`devdock 服务已在后台启动（pid ${result.pid ?? '未知'}）。`);
     }
+    const endpoints = deriveEndpoints(config);
     ctx.ui.keyValue([
-      ['控制台 / Web', result.controlUrl],
-      ['网关', result.gatewayUrl],
+      ['本机控制台直连', endpoints.controlUrl],
+      ['门户 / 导航', endpoints.portalUrl],
+      ['网关工作台', endpoints.workbenchUrl],
       ['PID', result.pid !== null ? String(result.pid) : '—（非本 CLI 启动/无法确认）'],
       ['PID 文件', result.pidFile],
       ['日志', result.logFile],
@@ -120,8 +122,9 @@ export async function runServe(ctx: CliRuntime, options: ServeOptions = {}): Pro
   const endpoints = deriveEndpoints(config);
   ctx.ui.info('正在启动 devdock 服务（前台模式；Ctrl+C 停止）…');
   ctx.ui.keyValue([
-    ['控制台 / Web', endpoints.controlUrl],
-    ['网关', endpoints.gatewayUrl],
+    ['本机控制台直连', endpoints.controlUrl],
+    ['门户 / 导航', endpoints.portalUrl],
+    ['网关工作台', endpoints.workbenchUrl],
     ['配置', configPath],
   ]);
   ctx.ui.dim(`  日志由 server 直接输出到当前终端；PID 文件 ${paths.pidFile}`);

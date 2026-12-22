@@ -1,4 +1,5 @@
 import { buildApiUrl, API_BASE_PATH } from './api-url';
+import { withBasePath } from './base-path';
 import { ApiError, parseApiErrorBody } from './errors';
 
 export const API_TOKEN_STORAGE_KEY = 'devdock.apiToken';
@@ -68,12 +69,22 @@ export function requestOpenTokenDialog(): void {
 }
 
 function resolveRequestUrl(path: string): string {
+  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(path) || path.startsWith('//')) {
+    return path;
+  }
+  const apiBase = withBasePath(API_BASE_PATH);
+  // Already final API URLs (base-prefixed healthUrl(), docsListUrl(), ...).
+  if (path === apiBase || path.startsWith(`${apiBase}/`) || path.startsWith(`${apiBase}?`)) {
+    return path;
+  }
+  // Root-relative API paths passed directly (`/api/v1/...`) also follow the
+  // runtime base so they never escape `/devdock/` behind the gateway.
   if (
     path === API_BASE_PATH ||
     path.startsWith(`${API_BASE_PATH}/`) ||
     path.startsWith(`${API_BASE_PATH}?`)
   ) {
-    return path;
+    return withBasePath(path);
   }
   return buildApiUrl(path);
 }
@@ -91,7 +102,7 @@ function networkError(): ApiError {
 }
 
 /**
- * Single fetch wrapper for `/api/v1`:
+ * Single fetch wrapper for `/api/v1` (runtime-base aware):
  * - adds `x-api-token` when a token is stored (or explicitly provided)
  * - parses `{error:{code,message,details,requestId}}` into `ApiError`
  * - maps network failures to `ApiError(status=0)` and rethrows abort errors
@@ -172,23 +183,26 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 /**
  * Fetch a same-origin document asset (image) with the stored API token.
  *
- * `<img src="/api/v1/assets/...">` cannot carry custom headers, so when
- * `server.apiToken` is enabled the document reader fetches local images via
- * this helper and swaps their `src` to an object URL. Returns the blob; callers
- * own (and must revoke) any object URL they create.
+ * `<img src="/api/v1/assets/...">` (or `/devdock/api/v1/assets/...` behind the
+ * gateway) cannot carry custom headers, so when `server.apiToken` is enabled
+ * the document reader fetches local images via this helper and swaps their
+ * `src` to an object URL. Root-form asset paths are resolved through the
+ * runtime base; already base-prefixed / absolute URLs pass through unchanged.
+ * Returns the blob; callers own (and must revoke) any object URL they create.
  */
 export async function fetchAuthorizedAsset(
   url: string,
   token: string,
   signal?: AbortSignal,
 ): Promise<Blob> {
+  const requestUrl = withBasePath(url);
   const headers: Record<string, string> = { Accept: '*/*' };
   if (token) {
     headers['x-api-token'] = token;
   }
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal });
+    response = await fetch(requestUrl, { headers, signal });
   } catch (error) {
     if (isAbortError(error)) {
       throw error;

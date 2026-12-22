@@ -98,6 +98,17 @@ describe('proxy route CRUD + hot reload', () => {
     });
   });
 
+  it('omits the default port from gateway.baseUrl (default 0.0.0.0:80 → http://localhost), keeping non-default ports explicit', async () => {
+    const t = await setup({ gatewayHost: '0.0.0.0', gatewayPort: 80 });
+    const response = await t.app.inject({ method: 'GET', url: '/api/v1/proxy/routes' });
+    expect(response.statusCode).toBe(200);
+    expect((json(response) as unknown as RoutesResponse).gateway).toEqual({
+      host: '0.0.0.0',
+      port: 80,
+      baseUrl: 'http://localhost',
+    });
+  });
+
   it('creates (201 bare view), reads, updates (200) and deletes (200) with immediate registry hot reload', async () => {
     const t = await setup();
     const created = await createRoute(
@@ -536,5 +547,102 @@ describe('proxy health views via registry.checkNow()', () => {
       await t.app.inject({ method: 'GET', url: '/api/v1/proxy/routes' }),
     ) as unknown as RoutesResponse;
     expect(list.items[0]?.health.upstreams.map((u) => u.status)).toEqual(['unhealthy', 'healthy']);
+  });
+});
+
+describe('workbench reserved prefix validation (v0.7)', () => {
+  it('rejects /devdock and paths beneath it on create with 400 ROUTE_PREFIX_RESERVED, allowing /, /gitea and /devdock-extra', async () => {
+    const t = await setup();
+    for (const prefix of ['/devdock', '/devdock/', '/devdock/admin', '/devdock/api/v1/docs']) {
+      const response = await createRoute(
+        t,
+        routeBody({ name: 'reserved', prefix, upstreams: [UPSTREAM_A] }),
+      );
+      expect(response.statusCode, prefix).toBe(400);
+      const error = errorOf(response);
+      expect(error.code, prefix).toBe('ROUTE_PREFIX_RESERVED');
+      expect(error.message, prefix).toContain('/devdock');
+      expect(error.message, prefix).toContain('保留');
+      // The shared prefix schema normalizes trailing slashes before the service check.
+      const normalized = prefix.length > 1 ? prefix.replace(/\/+$/, '') : '/';
+      expect(error.details, prefix).toEqual({ workbenchPath: '/devdock', prefix: normalized });
+    }
+    expect(t.repo.list()).toEqual([]);
+
+    for (const [index, prefix] of [
+      '/',
+      '/gitea',
+      '/devdock-extra',
+      '/devdockx',
+      '/dev',
+    ].entries()) {
+      const response = await createRoute(
+        t,
+        routeBody({ name: `allowed-${index}`, prefix, upstreams: [UPSTREAM_A] }),
+      );
+      expect(response.statusCode, prefix).toBe(201);
+    }
+    expect(
+      t.repo
+        .list()
+        .map((route) => route.prefix)
+        .sort(),
+    ).toEqual(['/', '/dev', '/devdock-extra', '/devdockx', '/gitea'].sort());
+  });
+
+  it('applies the reservation on update (keeping the stored route intact) and allows moving to a free prefix', async () => {
+    const t = await setup();
+    const created = await createRoute(
+      t,
+      routeBody({ name: 'free', prefix: '/gitea', upstreams: [UPSTREAM_A] }),
+    );
+    expect(created.statusCode).toBe(201);
+    const id = (json(created) as unknown as RouteView).id;
+
+    const reserved = await t.app.inject({
+      method: 'PUT',
+      url: `/api/v1/proxy/routes/${id}`,
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(
+        routeBody({ name: 'free', prefix: '/devdock/app', upstreams: [UPSTREAM_A] }),
+      ),
+    });
+    expect(reserved.statusCode).toBe(400);
+    const error = errorOf(reserved);
+    expect(error.code).toBe('ROUTE_PREFIX_RESERVED');
+    expect(error.details).toEqual({ workbenchPath: '/devdock', prefix: '/devdock/app' });
+    expect(t.repo.get(id)?.prefix).toBe('/gitea');
+
+    // Root `/` and other free prefixes remain allowed on update.
+    for (const prefix of ['/', '/gitea']) {
+      const ok = await t.app.inject({
+        method: 'PUT',
+        url: `/api/v1/proxy/routes/${id}`,
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify(routeBody({ name: 'free', prefix, upstreams: [UPSTREAM_A] })),
+      });
+      expect(ok.statusCode, prefix).toBe(200);
+      expect((json(ok) as unknown as RouteView).prefix, prefix).toBe(prefix);
+    }
+  });
+
+  it('uses the configured custom workbenchPath: /devdock is free again, /workbench and /workbench/* are reserved', async () => {
+    const t = await setup({ workbenchPath: '/workbench' });
+
+    const freed = await createRoute(
+      t,
+      routeBody({ name: 'devdock-now-free', prefix: '/devdock', upstreams: [UPSTREAM_A] }),
+    );
+    expect(freed.statusCode).toBe(201);
+
+    const reserved = await createRoute(
+      t,
+      routeBody({ name: 'reserved', prefix: '/workbench/admin', upstreams: [UPSTREAM_A] }),
+    );
+    expect(reserved.statusCode).toBe(400);
+    const error = errorOf(reserved);
+    expect(error.code).toBe('ROUTE_PREFIX_RESERVED');
+    expect(error.details).toEqual({ workbenchPath: '/workbench', prefix: '/workbench/admin' });
+    expect(error.message).toContain('/workbench');
   });
 });

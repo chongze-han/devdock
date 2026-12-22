@@ -396,6 +396,9 @@ export function toCliError(error: unknown): CliError {
     } else if (error.status === 401 || error.status === 403) {
       hint =
         '控制 API 鉴权失败：检查 server.apiToken 与 `--config` 是否一致（或 DEVDOCK_API_TOKEN）。';
+    } else if (error.code === 'ROUTE_PREFIX_RESERVED') {
+      hint =
+        '前缀为内置工作台保留路径（server.workbenchPath，默认 /devdock 及其子路径）：请改用 /gitea 等前缀；根路径 / 允许作为 host/root 路由。';
     } else if (error.status === 409) {
       hint = '名称冲突：请更换 --name，或先删除同名路由。';
     } else if (error.status === 404) {

@@ -10,6 +10,7 @@ import {
   normalizeCategory,
   proxyHealthCheckSchema,
   proxyRouteCreateSchema,
+  routePrefixConflictsWithWorkbench,
   searchQuerySchema,
   upstreamUrlSchema,
 } from '../src/index.js';
@@ -130,7 +131,13 @@ describe('config schema', () => {
   it('fills defaults for server/gateway/security', () => {
     const config = devdockConfigSchema.parse(minimal);
     expect(config.version).toBe(1);
-    expect(config.server).toMatchObject({ host: '127.0.0.1', port: 3001, gatewayPort: 8080 });
+    expect(config.server).toMatchObject({
+      host: '127.0.0.1',
+      port: 3001,
+      gatewayHost: '0.0.0.0',
+      gatewayPort: 80,
+      workbenchPath: '/devdock',
+    });
     expect(config.gateway.maxBodyBytes).toBe(10 * 1024 * 1024);
     expect(config.security).toEqual({ allowedUpstreamHosts: [] });
     expect('gitea' in config).toBe(false);
@@ -175,5 +182,23 @@ describe('config schema', () => {
         docs: { roots: [{ name: 'notes', path: '/tmp/docs' }] },
       }).success,
     ).toBe(false);
+  });
+
+  it('validates the workbench path and reserved route overlap helper', () => {
+    for (const workbenchPath of ['/devdock', '/console', '/a/b', '/workbench_1']) {
+      expect(devdockConfigSchema.safeParse({ ...minimal, server: { workbenchPath } }).success).toBe(
+        true,
+      );
+    }
+    for (const workbenchPath of ['/', '', 'devdock', '/devdock/', '/a//b', '/a/../b', '/a?x=1']) {
+      expect(devdockConfigSchema.safeParse({ ...minimal, server: { workbenchPath } }).success).toBe(
+        false,
+      );
+    }
+    expect(routePrefixConflictsWithWorkbench('/devdock', '/devdock')).toBe(true);
+    expect(routePrefixConflictsWithWorkbench('/devdock/docs', '/devdock')).toBe(true);
+    expect(routePrefixConflictsWithWorkbench('/gitea', '/devdock')).toBe(false);
+    expect(routePrefixConflictsWithWorkbench('/devdock-extra', '/devdock')).toBe(false);
+    expect(routePrefixConflictsWithWorkbench('/', '/devdock')).toBe(false);
   });
 });

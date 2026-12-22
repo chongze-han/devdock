@@ -53,7 +53,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .name('devdock')
     .description(
-      'devdock — 本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索与通用热更新反向代理',
+      'devdock — 本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索、网关工作台与通用热更新反向代理',
     )
     .usage('<command> [options]')
     .version(CLI_VERSION, '-V, --version', '显示版本号')
@@ -77,7 +77,10 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('init')
     .description('交互式初始化：写配置 → 初始化数据库 → 可选构建 Web 并启动控制台/网关')
-    .option('--yes', '非交互模式：使用默认答案（端口冲突自动选择空闲端口；不需要 Docker）')
+    .option(
+      '--yes',
+      '非交互模式：使用默认答案（端口冲突自动选择空闲端口；无令牌时自动生成 API 令牌；不需要 Docker）',
+    )
     .addHelpText(
       'after',
       [
@@ -85,10 +88,13 @@ export function buildProgram(runtime: CliRuntime): Command {
         '说明：',
         '  - 非 TTY 环境（CI / 管道）必须加 --yes，否则以退出码 2 报错。',
         '  - 仅检查 Node.js（>= 20）；git 可用性只做提示（服务端 `docs add/sync` 需要 git），不会阻止初始化。',
-        '  - 交互向导：数据目录 → 控制台与网关端口（冲突时建议空闲端口，已运行的本项目服务则沿用）→ 是否启动服务（默认是）；**不再询问/创建本地文档目录**，文档来源仅支持 GitHub/Gitea 仓库。',
-        '  - 不写任何 Docker / Gitea / runner / 管理员 / token 配置，也不写 docs.roots / docs.watch；v0.2 的 gitea/runner 与 v0.3 的 docs.roots/docs.watch 会被忽略并在保存后消失（其余配置与数据保留）。',
+        '  - 默认监听：控制 API 127.0.0.1:3001（仅本机，不对外）；网关 0.0.0.0:80（服务器可直接部署，本机访问用 localhost）。工作台路径默认 /devdock（根路径 / 为网关导航门户）；已有配置中的 gatewayPort / gatewayHost / workbenchPath 会保留（不会被强制改）。',
+        '  - 交互向导：数据目录 → 控制台与网关端口（冲突时建议空闲端口，已运行的本项目服务则沿用）→ 是否为工作台生成 API 令牌（confirm 默认是）→ 是否启动服务（默认是）；**不再询问/创建本地文档目录**，文档来源仅支持 GitHub/Gitea 仓库。',
+        '  - 不会自动创建任何路由：Gitea 等服务请手动 `devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web /routes 添加；不会自动生成 Gitea 路由。',
+        '  - API 令牌：交互式默认生成（选否会警告：经网关工作台 API 会被拒绝，仅静态资源/health 可用，本机 3001 直连在未配置令牌时可用）；`--yes` 在无 DEVDOCK_API_TOKEN 且无现有 token 时自动生成并**仅打印一次**“请保存”，用于 Web 右上角「API 令牌」（本机直连与网关 Web 均需填入，CLI 自动读取配置）；DEVDOCK_API_TOKEN 或现有配置 token 优先并保留（不打印完整旧值）；配置 0600。',
+        '  - 不写任何 Docker / Gitea / runner / 管理员配置，也不写 docs.roots / docs.watch；v0.2 的 gitea/runner 与 v0.3 的 docs.roots/docs.watch 会被忽略并在保存后消失（其余配置与数据保留）。',
         '  - 启动时若 apps/web/dist 缺失会自动尝试 `pnpm --filter @devdock/web build`（DEVDOCK_SKIP_WEB_BUILD=1 可跳过）；daemon 默认最多等待健康检查 120 秒（DEVDOCK_SERVE_TIMEOUT_MS 可调）。',
-        '  - 可用 DEVDOCK_DATA_DIR 预设数据目录；DEVDOCK_PORT / DEVDOCK_GATEWAY_PORT / DEVDOCK_HOST / DEVDOCK_GATEWAY_HOST 预设监听；DEVDOCK_CONFIG 指定配置路径。',
+        '  - 可用 DEVDOCK_DATA_DIR 预设数据目录；DEVDOCK_PORT / DEVDOCK_GATEWAY_PORT / DEVDOCK_HOST / DEVDOCK_GATEWAY_HOST 预设监听；DEVDOCK_WORKBENCH_PATH 预设工作台路径（如 /devdock，必须非根、无尾斜杠）；DEVDOCK_API_TOKEN 预设令牌；DEVDOCK_CONFIG 指定配置路径。',
         '示例：',
         '  $ devdock init',
         '  $ devdock init --yes',
@@ -136,7 +142,7 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('status')
     .description(
-      '显示控制 API 在线状态、文档索引统计、代理路由与配置/数据目录（服务离线时中文提示并非 0）',
+      '显示控制 API 在线状态、文档仓库统计、网关门户/工作台 URL、API 令牌是否已配置、代理路由与配置/数据目录（离线时中文提示并返回非 0）',
     )
     .option('--json', '以 JSON 输出（stdout 仅 JSON）')
     .addHelpText(
@@ -145,8 +151,10 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - 查询 `GET /api/v1/health`、`/api/v1/docs/stats`、`/api/v1/proxy/routes`（控制 API 带配置的 apiToken / DEVDOCK_API_TOKEN）。',
+        '  - 展示控制 API 在线状态、文档仓库统计、代理路由、网关门户（根路径 /）与工作台 URL（默认 /devdock/），以及 API 令牌是否已配置（**不输出令牌值**）。',
         '  - 控制服务未运行时给出清晰中文提示并返回 1；可用 `devdock serve --daemon` 启动。',
-        '  - `--json` 输出 { configPath, dataDir, dbPath, serverLogFile, control:{online,url}, gateway:{url}, docs, routes:{count,items}, errors }。',
+        '  - `--json` 输出 { configPath, dataDir, dbPath, serverLogFile, control:{online,url}, gateway:{url,portalUrl,workbenchUrl}, apiTokenConfigured, docs, routes:{count,items}, errors }；`gateway.url` 保持为网关根地址（兼容），`portalUrl` 为 / 门户，`workbenchUrl` 为工作台。',
+        '  - 路由不会自动创建（Gitea 等请手动 `devdock routes add`）；内置工作台不在 routes.items 中。',
         '示例：',
         '  $ devdock status',
         '  $ devdock status --json',
@@ -172,9 +180,12 @@ export function buildProgram(runtime: CliRuntime): Command {
         '说明：',
         '  - 控制 API 可达时全部通过 API 操作，写操作立即热更新生效；API 不可达时直接读写 <dataDir>/devdock.db，并在启动服务后生效。',
         '  - 本地回退同样执行 shared schema 校验与 SSRF（assertUpstreamAllowed）校验。',
+        '  - 网关根路径 / 为导航门户；内置工作台位于 server.workbenchPath（默认 /devdock），不在路由表中。**不会自动创建任何路由**：Gitea 等服务请手动添加。',
         '  - host 路由按 Host 主机名匹配（如 `app.localhost`）；prefix 按路径段边界匹配；多条 upstream 轮询并支持健康检查剔除。',
+        '  - --prefix 不能占用工作台保留路径：server.workbenchPath（默认 /devdock）及其子路径（/devdock/x）会被拒绝（中文错误、exit 1、不写 DB、不发 API）；根路径 / 与 /devdock-extra 等允许。',
         '示例：',
         '  $ devdock routes list',
+        '  $ devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
         '  $ devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
         '  $ devdock routes add --name api --host api.localhost --upstream http://127.0.0.1:5000 --strip-prefix',
         '  $ devdock routes remove app',
@@ -201,7 +212,7 @@ export function buildProgram(runtime: CliRuntime): Command {
     .option('--name <name>', '路由名称（必填；字母、数字、点、下划线、连字符，最长 60）')
     .option(
       '--prefix <prefix>',
-      '路径前缀（默认 /；以 / 开头，不含 ..、?、#、反斜杠或连续斜杠）',
+      '路径前缀（默认 /；以 / 开头，不含 ..、?、#、反斜杠或连续斜杠；不能是 server.workbenchPath 保留路径，默认 /devdock 及其子路径）',
       '/',
     )
     .option('--host <host>', '可选：按 Host 主机名匹配（不含端口/协议；留空表示任意 host）')
@@ -227,11 +238,14 @@ export function buildProgram(runtime: CliRuntime): Command {
       [
         '',
         '示例：',
+        '  $ devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
         '  $ devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
         '  $ devdock routes add --name web --host web.localhost --upstream http://127.0.0.1:5173 --upstream http://127.0.0.1:5174 --header "X-Demo: 1"',
         '',
         '说明：可重复的 --upstream / --header 每次出现对应一个值；--no-health-check 关闭健康检查；--no-remove-unhealthy 保留不健康的 upstream。',
         '      upstream 若为公网地址会被 SSRF 防护拒绝（可用配置 security.allowedUpstreamHosts 加白名单）。',
+        '      工作台保留前缀（默认 /devdock 及其子路径）不能作为 --prefix：会在任何 API 请求/DB 写入前以中文错误拒绝（exit 1）；根 / 与 /devdock-extra 允许。',
+        '      根路径 / 是网关导航门户（列出工作台与已添加路由）；Gitea 等所有服务需手动添加，不会自动创建路由。',
       ].join('\n'),
     )
     .action(async (options: RoutesAddOptions, command: Command) => {
@@ -457,15 +471,18 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('open [target]')
     .description(
-      '用默认浏览器打开控制台（target 仅支持 web，默认）；DEVDOCK_NO_OPEN=1 时只打印 URL',
+      '用默认浏览器打开网关工作台 URL（target 仅支持 web，默认）；DEVDOCK_NO_OPEN=1 时只打印 URL',
     )
     .addHelpText(
       'after',
       [
         '',
         '说明：',
+        '  - 默认打开网关工作台：http://<publicHost(gatewayHost)>[:gatewayPort]<workbenchPath>/（默认 http://localhost/devdock/；gatewayHost=0.0.0.0 用 localhost，80 端口省略；已有配置/环境变量/自定义 workbenchPath 会生效）。',
+        '  - 本机控制台直连地址 http://127.0.0.1:<server.port>/ 不再默认打开（可能未配置/未对外）；可在 `devdock status` 查看，DEVDOCK_NO_OPEN=1 时 stdout 仅输出工作台 URL。',
         '  - 跨平台：Linux 使用 xdg-open，macOS 使用 open，Windows 使用 cmd /c start；服务未运行也可打印/尝试打开地址。',
-        '  - v0.3.0 起仅支持 web（控制台）；Gitea/runner 部署已移除，其他目标会报用法错误（退出码 2）。',
+        '  - 仅支持 web（默认即网关工作台）；其他目标（如 gitea）会报用法错误（退出码 2）。Gitea 等服务请手动 `devdock routes add` 后直接访问对应前缀/域名。',
+        '  - 若配置了 API 令牌，打开 Web 后在右上角「API 令牌」填入 server.apiToken（或 DEVDOCK_API_TOKEN）；CLI 自动读取配置。',
         '  - DEVDOCK_NO_OPEN=1：只把 URL 输出到 stdout（不启动浏览器，适合脚本/远程环境）。',
         '  - 打开失败（如缺少 xdg-open）会给出可操作提示并返回非 0。',
         '示例：',
@@ -487,12 +504,12 @@ export function buildProgram(runtime: CliRuntime): Command {
   program
     .command('doctor')
     .description(
-      '环境自检：Node / 配置 / 数据目录 / SQLite / git / Web 静态资源 / 服务端入口 / 控制 API',
+      '环境自检：Node / 配置 / 数据目录 / SQLite / git / Web 静态资源 / 服务端入口 / 控制 API / API 令牌',
     )
     .option('--json', '以 JSON 输出自检报告（stdout 仅 JSON）')
     .addHelpText(
       'after',
-      '\n说明：只读检查，不修改任何配置或数据；发现阻塞项返回非 0，警告项不影响退出码（git 未安装仅为警告，仅影响 docs add/sync）。\n示例：\n  $ devdock doctor\n  $ devdock doctor --json\n',
+      '\n说明：只读检查，不修改任何配置或数据；发现阻塞项返回非 0，警告项不影响退出码（git 未安装仅为警告，仅影响 docs add/sync）。\n      API 令牌检查仅为鉴权提醒：未配置时警告“经网关 /devdock 的工作台 API 会被拒绝；本机控制台直连仍可用”，不输出令牌值、不改变 ok 判定。\n示例：\n  $ devdock doctor\n  $ devdock doctor --json\n',
     )
     .action(async (options: DoctorOptions, command: Command) => {
       await invoke(command, async (ctx) => {

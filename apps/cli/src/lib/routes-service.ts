@@ -4,6 +4,7 @@ import {
   proxyDeleteResponseSchema,
   proxyRouteViewSchema,
   proxyRoutesResponseSchema,
+  routePrefixConflictsWithWorkbench,
   type DevdockConfig,
   type ProxyRoute,
   type ProxyRouteCreate,
@@ -17,7 +18,7 @@ import {
   type ControlApiClient,
 } from './api-client.js';
 import { CliError } from './errors.js';
-import { deriveEndpoints, publicHost } from '../prompts/wizard.js';
+import { deriveEndpoints, normalizeWorkbenchPath, publicHost } from '../prompts/wizard.js';
 import { getDevdockPaths } from './runtime.js';
 
 /**
@@ -72,6 +73,36 @@ function clientFor(config: DevdockConfig, deps: RouteServiceDeps): ControlApiCli
     ...(deps.fetch !== undefined ? { fetch: deps.fetch } : {}),
     timeoutMs: deps.timeoutMs ?? 6000,
   });
+}
+
+function normalizedRoutePrefix(prefix: string): string {
+  return prefix.length > 1 ? prefix.replace(/\/+$/u, '') : '/';
+}
+
+function reservedWorkbenchPrefixError(prefix: string): CliError {
+  return new CliError(
+    `前缀 ${prefix} 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀`,
+    {
+      hint: '内置工作台占用 server.workbenchPath 及其子路径（默认 /devdock）；根路径 / 允许作为 host/root 路由，/devdock-extra 等不同前缀也允许。示例：devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+    },
+  );
+}
+
+/**
+ * Reject prefixes that would shadow the built-in workbench. Runs before any
+ * API call / SQLite write (both API-first and local fallback paths), so the
+ * error is always the same Chinese message and nothing is persisted.
+ */
+export function assertRoutePrefixNotReserved(config: DevdockConfig, prefix: string): void {
+  const normalized = normalizedRoutePrefix(prefix);
+  if (
+    routePrefixConflictsWithWorkbench(
+      normalized,
+      normalizeWorkbenchPath(config.server.workbenchPath),
+    )
+  ) {
+    throw reservedWorkbenchPrefixError(normalized);
+  }
 }
 
 export function localGatewayInfo(config: DevdockConfig): GatewayInfo {
@@ -199,6 +230,9 @@ export async function addRoute(
   input: ProxyRouteCreate,
   deps: RouteServiceDeps = {},
 ): Promise<RouteAddResult> {
+  // Reserved workbench prefix check must happen before probing/API/DB so no
+  // request is sent and no route is written on conflict.
+  assertRoutePrefixNotReserved(config, input.prefix);
   if (!(await controlReachable(config, deps))) {
     await assertUpstreamsAllowed(config, input);
     try {
@@ -216,6 +250,12 @@ export async function addRoute(
     });
     return { source: 'api', route };
   } catch (error) {
+    if (
+      error instanceof ApiRequestError &&
+      (error.code === 'ROUTE_PREFIX_RESERVED' || /保留路径|reserved/i.test(error.message))
+    ) {
+      throw reservedWorkbenchPrefixError(normalizedRoutePrefix(input.prefix));
+    }
     if (!unreachable(error)) {
       throw toCliError(error);
     }

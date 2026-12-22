@@ -105,7 +105,7 @@ export function buildRouteInputFromOptions(options: RoutesAddOptions): ProxyRout
   const parsed = proxyRouteCreateSchema.safeParse(raw);
   if (!parsed.success) {
     throw new UsageError(`路由参数无效：${formatZodError(parsed.error)}`, {
-      hint: '检查 --name/--host/--prefix/--upstream/--header/--health-path；运行 `devdock routes add --help` 查看说明。',
+      hint: '检查 --name/--host/--prefix/--upstream/--header/--health-path；--prefix 不能是工作台保留路径（默认 /devdock 及其子路径，根 / 允许）；运行 `devdock routes add --help` 查看说明。',
     });
   }
   return parsed.data;
@@ -147,7 +147,7 @@ export async function runRoutesList(
   if (snapshot.items.length === 0) {
     ctx.ui.info('暂无代理路由。');
     ctx.ui.dim(
-      '  示例：devdock routes add --name docs --prefix /docs --upstream http://127.0.0.1:4000',
+      '  示例：devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
     );
   } else {
     ctx.ui.table({
@@ -157,6 +157,9 @@ export async function runRoutesList(
     });
   }
   ctx.ui.blank();
+  ctx.ui.dim(
+    `  内置工作台：${config.server.workbenchPath}/（不在路由表中）；根路径 / 为网关导航门户；Gitea 等服务请手动 routes add（或 Web /routes），不会自动创建。`,
+  );
   ctx.ui.keyValue([
     ['网关地址', snapshot.gateway.baseUrl],
     [
@@ -202,7 +205,9 @@ export async function runRoutesAdd(ctx: CliRuntime, options: RoutesAddOptions): 
     ['数据来源', result.source === 'api' ? '控制 API（已热更新）' : '本地数据库（待服务启动）'],
   ]);
   if (result.source === 'api') {
-    ctx.ui.dim('  通过网关访问：路径路由直接拼在网关地址后；host 路由需带对应 Host 头。');
+    ctx.ui.dim(
+      `  通过网关访问：路径路由直接拼在网关地址后（根路径 / 是导航门户，内置工作台 ${config.server.workbenchPath}/ 不在路由表中）；host 路由需带对应 Host 头。`,
+    );
   }
   return 0;
 }

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { saveConfig } from '@devdock/core/config';
 import {
   createWorkspace,
+  errorOf,
   makeConfig,
   rawHttpRequest,
   seedWorkspaceRepo,
@@ -109,9 +110,27 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
     const started = stdoutLines.find((line) => line.msg === 'devdock server started');
     expect(started?.service).toBe('devdock-server');
     expect(String(started?.controlUrl)).toBe(control);
+    expect(String(started?.portalUrl)).toBe(`${gateway}/`);
+    expect(String(started?.workbenchUrl)).toBe(`${gateway}/devdock/`);
     expect(
       stdoutLines.some((line) => line.msg === 'initial reindex completed' && line.indexed === 1),
     ).toBe(true);
+
+    // v0.7 gateway built-ins in the bundled entry: portal at /, workbench proxy
+    // at /devdock (with injected base), health exempt, other APIs blocked (no apiToken).
+    const portal = await rawHttpRequest(gateway, { path: '/' });
+    expect(portal.status).toBe(200);
+    expect(portal.headers['content-type']).toContain('text/html');
+    expect(portal.text).toContain('服务导航');
+    expect(portal.text).toContain('href="/devdock/"');
+    const wbShell = await rawHttpRequest(gateway, { path: '/devdock/' });
+    expect(wbShell.status).toBe(200);
+    expect(wbShell.text).toContain('<base href="/devdock/">');
+    const wbHealth = await rawHttpRequest(gateway, { path: '/devdock/api/v1/health' });
+    expect(wbHealth.status).toBe(200);
+    const wbBlocked = await rawHttpRequest(gateway, { path: '/devdock/api/v1/docs' });
+    expect(wbBlocked.status).toBe(403);
+    expect(errorOf(wbBlocked).code).toBe('WORKBENCH_TOKEN_REQUIRED');
 
     // Bundled core works: docs list, detail, search.
     const list = (await (await fetch(`${control}/api/v1/docs`)).json()) as {

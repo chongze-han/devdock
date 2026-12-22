@@ -26,7 +26,11 @@ import {
   buildConfigFromAnswers,
   createDefaultAnswers,
   deriveEndpoints,
+  generateApiToken,
+  normalizeWorkbenchPath,
   serverEnvOverrides,
+  validateApiToken,
+  type ApiTokenSource,
   type ServerEnvOverrides,
   type WizardAnswers,
 } from '../prompts/wizard.js';
@@ -48,8 +52,81 @@ function withEnvServerOverrides(
       ...(overrides.port !== undefined ? { port: overrides.port } : {}),
       ...(overrides.gatewayHost !== undefined ? { gatewayHost: overrides.gatewayHost } : {}),
       ...(overrides.gatewayPort !== undefined ? { gatewayPort: overrides.gatewayPort } : {}),
+      ...(overrides.workbenchPath !== undefined ? { workbenchPath: overrides.workbenchPath } : {}),
     },
   };
+}
+
+function tokenSourceFor(
+  token: string | undefined,
+  envToken: string | undefined,
+  existingToken: string | undefined,
+): ApiTokenSource {
+  if (token === undefined || token.trim().length === 0) {
+    return 'none';
+  }
+  if (envToken !== undefined && envToken.length > 0 && token === envToken) {
+    return 'env';
+  }
+  if (existingToken !== undefined && token === existingToken) {
+    return 'existing';
+  }
+  return 'generated';
+}
+
+function tokenSummaryText(source: ApiTokenSource): string {
+  switch (source) {
+    case 'generated':
+      return '已生成（见上方；仅显示一次，已写入 0600 配置）';
+    case 'env':
+      return '使用 DEVDOCK_API_TOKEN 环境变量（不打印；已写入 0600 配置）';
+    case 'existing':
+      return '已保留现有令牌（不显示；存于配置 server.apiToken；如需更换请删除该值或编辑配置后重新 init）';
+    case 'none':
+      return '未配置（经网关工作台 API 会被拒绝；本机直连在未配置令牌时可用；可稍后设置 server.apiToken / DEVDOCK_API_TOKEN）';
+  }
+}
+
+/**
+ * Print the token notice exactly once (CLI stdout only). A newly generated
+ * token is shown once and never written to logs; env/existing tokens are never
+ * printed in full. Reference copy for "Web 右上角「API 令牌」" is included.
+ */
+function printApiTokenNotice(
+  ctx: CliRuntime,
+  config: DevdockConfig,
+  savedPath: string,
+  source: ApiTokenSource,
+): void {
+  const workbenchPath = normalizeWorkbenchPath(config.server.workbenchPath);
+  if (source === 'generated' && config.server.apiToken !== undefined) {
+    ctx.ui.section('API 令牌');
+    ctx.ui.info('已生成新的 API 令牌（仅显示这一次，请立即保存）：');
+    ctx.ui.info(`  ${config.server.apiToken}`);
+    ctx.ui.dim(
+      '  用途：打开 Web 工作台后，在右上角「API 令牌」填入该令牌（本机直连与网关工作台均需；CLI 会自动读取配置）。',
+    );
+    ctx.ui.dim(
+      '  已写入 0600 配置的 server.apiToken；脚本/CI 可设置 DEVDOCK_API_TOKEN。如怀疑泄漏，请更换该值后重新 init。',
+    );
+  } else if (source === 'env') {
+    ctx.ui.info(
+      'API 令牌：使用 DEVDOCK_API_TOKEN 环境变量（不打印；已写入 0600 配置）。Web 右上角「API 令牌」请填入该值。',
+    );
+  } else if (source === 'existing') {
+    ctx.ui.info(
+      'API 令牌：已保留现有配置中的 server.apiToken（不打印；避免浏览器/CLI 令牌失效）。如需更换请删除该值后重新 init，或编辑配置。Web 右上角「API 令牌」请填入该值。',
+    );
+  } else {
+    ctx.ui.warn(
+      `API 令牌：未配置。经网关访问 ${workbenchPath}/ 的工作台 API 会被拒绝（仅静态资源/health 可用）；本机控制台直连 http://127.0.0.1:${config.server.port}/ 在未配置令牌时仍可用。之后可设置 DEVDOCK_API_TOKEN 或编辑 ${savedPath} 的 server.apiToken 后重新 init。`,
+    );
+  }
+  if (source !== 'none') {
+    ctx.ui.dim(
+      `  已配置 API 令牌：本机 Web（http://127.0.0.1:${config.server.port}/）与网关 Web（${workbenchPath}/）都需在右上角「API 令牌」填入该令牌（或设置 DEVDOCK_API_TOKEN）；CLI 命令会自动读取配置。`,
+    );
+  }
 }
 
 function cleanupHint(savedPath: string, config: DevdockConfig, situation: string): string {
@@ -62,11 +139,13 @@ function cleanupHint(savedPath: string, config: DevdockConfig, situation: string
 }
 
 /**
- * `devdock init [--yes]` (v0.3.0, no Docker):
- * check Node/git → collect answers (clack wizard or defaults) → write 0600
- * config → init DB → optionally build Web + start server daemon → summary.
- * Legacy `gitea`/`runner` sections from v0.2.x are stripped by the core config
- * loader and disappear from the saved config.
+ * `devdock init [--yes]` (v0.7.0, no Docker):
+ * check Node/git → collect answers (clack wizard or defaults: dataDir, ports,
+ * workbench path, API token) → write 0600 config → init DB → optionally build
+ * Web + start server daemon → summary with portal/workbench/direct URLs.
+ * Gateway defaults to 0.0.0.0:80 with the workbench at /devdock; no proxy
+ * routes are ever created automatically. Legacy `gitea`/`runner` and
+ * `docs.roots`/`docs.watch` keys are stripped by the core config loader.
  */
 export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promise<number> {
   const yes = options.yes === true;
@@ -100,6 +179,17 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     : '未检测到 git（仅 `devdock docs add/sync` 需要；不影响初始化与文档服务）';
   const environmentLines = [`Node.js ${process.version}`, gitLine];
 
+  // Validate the env API token early (used for the workbench API; 16-256 chars).
+  const envTokenRaw = ctx.env.DEVDOCK_API_TOKEN?.trim();
+  if (envTokenRaw !== undefined && envTokenRaw.length > 0) {
+    const tokenError = validateApiToken(envTokenRaw);
+    if (tokenError !== undefined) {
+      throw new CliError(`环境变量 DEVDOCK_API_TOKEN 无效：${tokenError}。`, {
+        hint: 'API 令牌长度须为 16-256 个字符；修正该环境变量或取消它后重新运行 `devdock init`。未写入任何文件。',
+      });
+    }
+  }
+
   if (!yes) {
     // Interactive: the wizard shows these lines in its environment note.
   } else {
@@ -121,7 +211,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     defaults = createDefaultAnswers({ cwd: ctx.cwd, homeDir: ctx.homeDir, env: ctx.env, existing });
   } catch (error) {
     throw new CliError(error instanceof Error ? error.message : '生成默认配置失败', {
-      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT 环境变量后重试。',
+      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_WORKBENCH_PATH 环境变量后重试。',
       cause: error,
     });
   }
@@ -130,6 +220,11 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
   let answers: WizardAnswers;
   if (yes) {
     answers = defaults;
+    // Non-interactive init: always end up with an API token unless one was
+    // supplied by DEVDOCK_API_TOKEN or already exists in the config.
+    if (answers.apiToken === undefined || answers.apiToken.trim().length === 0) {
+      answers.apiToken = generateApiToken();
+    }
     const plan = await resolvePortPlan({ answers, existing, fetch: ctx.fetch });
     const envOverrides = serverEnvOverrides(ctx.env);
     for (const conflict of plan.conflicts) {
@@ -195,7 +290,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     throw new CliError(
       `生成的配置无效：${error instanceof ZodError ? formatZodError(error) : error instanceof Error ? error.message : String(error)}`,
       {
-        hint: '请检查输入（如端口、DEVDOCK_HOST/DEVDOCK_API_TOKEN 等环境变量）；未写入任何文件。',
+        hint: '请检查输入（如端口、DEVDOCK_HOST/DEVDOCK_WORKBENCH_PATH/DEVDOCK_API_TOKEN 等环境变量）；未写入任何文件。',
         cause: error,
       },
     );
@@ -208,7 +303,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
       throw error;
     }
     throw new CliError(error instanceof Error ? error.message : '环境变量覆盖后的配置无效', {
-      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_API_TOKEN。未写入任何文件。',
+      hint: '检查 DEVDOCK_HOST / DEVDOCK_PORT / DEVDOCK_GATEWAY_HOST / DEVDOCK_GATEWAY_PORT / DEVDOCK_WORKBENCH_PATH / DEVDOCK_API_TOKEN。未写入任何文件。',
       cause: error,
     });
   }
@@ -244,6 +339,14 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     );
   }
   ctx.ui.success(`数据库已初始化：${paths.dbPath}`);
+
+  /* ----------------------------- API 令牌提示（仅 stdout，一次） ----------------------------- */
+  const tokenSource = tokenSourceFor(
+    config.server.apiToken,
+    envTokenRaw,
+    existing?.server.apiToken,
+  );
+  printApiTokenNotice(ctx, config, savedPath, tokenSource);
 
   /* ----------------------------- 启动（可选） ----------------------------- */
   let daemonResult: BackgroundServerResult | null = null;
@@ -296,15 +399,34 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
 
   /* ----------------------------- 访问摘要 ----------------------------- */
   const endpoints = deriveEndpoints(runtimeConfig);
+  const workbenchPath = normalizeWorkbenchPath(runtimeConfig.server.workbenchPath);
   ctx.ui.section('访问地址');
   printEndpoints(ctx.ui, endpoints);
-  ctx.ui.dim('  网关用于通用反向代理（`devdock routes add` 添加路由）；文档库与搜索由控制台提供。');
+  const gatewayIsDefault =
+    runtimeConfig.server.gatewayHost === '0.0.0.0' && runtimeConfig.server.gatewayPort === 80;
+  ctx.ui.dim(
+    `  网关监听 ${runtimeConfig.server.gatewayHost}:${runtimeConfig.server.gatewayPort}${
+      gatewayIsDefault ? '（默认' : '（新配置默认 0.0.0.0:80，当前来自已有配置/环境变量'
+    }；服务器可直接部署；本机访问用 localhost；正式部署请把 localhost 换成服务器域名）。`,
+  );
+  ctx.ui.dim(
+    `  根路径 / 为网关导航门户（列出工作台与已添加的路由）；工作台位于 ${workbenchPath}/；本机控制台仅监听 ${runtimeConfig.server.host}:${runtimeConfig.server.port}（不对外暴露）。`,
+  );
+  ctx.ui.dim('  不会自动创建任何路由：Gitea 等服务请手动添加，例如：');
+  ctx.ui.dim(
+    '    devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000   （或 Web /routes）',
+  );
 
   ctx.ui.section('配置与数据');
   const infoRows: Array<[string, string]> = [
     ['配置文件', `${savedPath}（0600）`],
     ['数据目录', config.dataDir],
     ['数据库', paths.dbPath],
+    [
+      '网关监听',
+      `${runtimeConfig.server.gatewayHost}:${runtimeConfig.server.gatewayPort}（门户 /，工作台 ${workbenchPath}/）`,
+    ],
+    ['API 令牌', tokenSummaryText(tokenSource)],
     ['文档来源', 'GitHub / Gitea 仓库（启动后用 `devdock docs add <url>` 或 Web「添加仓库」添加）'],
     ['仓库检出目录', `${config.dataDir}/repos`],
   ];
@@ -318,10 +440,12 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
   ctx.ui.section('后续命令');
   const nextCommands: string[] = [];
   if (answers.start) {
-    nextCommands.push('`devdock status` 查看服务、文档索引与代理路由概况');
-    nextCommands.push('`devdock open` 打开控制台（DEVDOCK_NO_OPEN=1 只打印 URL）');
+    nextCommands.push('`devdock status` 查看服务、文档索引、网关工作台与代理路由概况');
     nextCommands.push(
-      '`devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000` 添加反向代理路由',
+      `\`devdock open\` 打开网关工作台 ${endpoints.workbenchUrl}（DEVDOCK_NO_OPEN=1 只打印 URL；本机控制台直连 ${endpoints.controlUrl}）`,
+    );
+    nextCommands.push(
+      '`devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 手动添加反向代理路由（Gitea 等全部手动添加；不会自动创建路由）',
     );
     nextCommands.push(
       '`devdock docs discover <url>` 查看候选文件夹；`devdock docs add <url> [--path <folder>]` 添加 GitHub / Gitea 文档仓库（需要服务端有 git）',
@@ -336,9 +460,11 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     nextCommands.push('`devdock serve --stop` 停止后台控制台/网关（不会删除数据与配置）');
   } else {
     nextCommands.push('`devdock serve --daemon` 启动控制台 / 网关（后台）');
-    nextCommands.push('`devdock status` 查看状态；`devdock open` 打开控制台');
     nextCommands.push(
-      '`devdock routes add ...` 添加反向代理路由；`devdock docs add <url>` 添加文档仓库',
+      `\`devdock status\` 查看状态；\`devdock open\` 打开网关工作台 ${endpoints.workbenchUrl}`,
+    );
+    nextCommands.push(
+      '`devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 手动添加路由（不会自动创建）；`devdock docs add <url>` 添加文档仓库',
     );
   }
   for (const command of nextCommands) {

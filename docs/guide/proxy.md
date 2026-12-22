@@ -1,6 +1,6 @@
 # 反向代理与路由
 
-> 适用于 devdock 0.6.x。网关默认监听 `http://127.0.0.1:8080`，与控制 API/Web 的 `3001` 端口相互独立。
+> 适用于 devdock 0.7.x。**新配置默认网关 `0.0.0.0:80`**（本机 `http://localhost/`；服务器 `http://<域名>/`），控制 API/Web 直连仍是 `127.0.0.1:3001`（内部/仅本机）；根 `/` 为导航门户、`/devdock/` 为内置工作台。已有配置显式值保留（旧 `127.0.0.1:8080` 不会强制改）。
 
 devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Host` + 路径前缀匹配到一条路由，再从该路由的 upstream 列表中轮询选择健康目标并转发。它支持 HTTP、SSE、WebSocket，内置健康检查与 SSRF 策略。
 
@@ -8,9 +8,9 @@ devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Hos
 
 ```text
 浏览器 / curl / WebSocket 客户端
-        │  Host: app.localhost:8080   path: /hello
+        │  Host: app.localhost   path: /hello
         ▼
-网关 127.0.0.1:8080
+网关 0.0.0.0:80（本机 localhost；/ 门户；/devdock/ 工作台）
         │  registry.resolve({ host, path, search })
         │   ① 只看启用的路由 ② host 精确匹配优先 ③ 路径段边界 + 最长 prefix
         │   ④ 轮询健康 upstream ⑤ 每次连接前做 SSRF 校验
@@ -20,8 +20,8 @@ devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Hos
 
 几条容易踩坑的规则，先说在前面：
 
-1. **`host` 是主机名，不含端口**：`Host: app.localhost:8080` 匹配路由里写的 `app.localhost`。
-2. **用 `localhost` 而不是 `127.0.0.1` 访问基于 host 的路由**：`app.localhost` 只有在 Host 头是它时才会命中；直接访问 `http://127.0.0.1:8080` 的 Host 是 `127.0.0.1`。
+1. **`host` 是主机名，不含端口**：`Host: app.localhost` 匹配路由里写的 `app.localhost`。
+2. **用 `localhost` 而不是 `127.0.0.1` 访问基于 host 的路由**：`app.localhost` 只有在 Host 头是它时才会命中；直接访问 `http://127.0.0.1` 的 Host 是 `127.0.0.1`。
 3. **`prefix` 按路径段边界匹配**：`/api` 能匹配 `/api` 与 `/api/users`，但**不匹配** `/apix`。
 4. **路由通过控制 API 修改后立即生效**（写入 DB 后 `registry.refresh()`）；直接改数据库不会触发热更新，需要重启服务或通过 API/CLI 写入。
 
@@ -123,31 +123,25 @@ healthCheck:
 
 > 健康检查路径是相对于 **upstream** 的路径，不包含路由的 `prefix`。例如 upstream `http://127.0.0.1:9000` + 路由 `prefix=/app` 时，`healthCheck.path` 应写 `/healthz`（转发到 `http://127.0.0.1:9000/healthz`），不是 `/app/healthz`。
 
-## 5. Gitea 自动路由已移除（v0.3.0）
+## 5. 网关工作台、导航门户与保留前缀（v0.7.0）
 
-v0.3.0 起 devdock 不再部署 Gitea，也不再由 `init` 自动创建/维护 `gitea` 路由；Gitea 等只是**外部 upstream**，按通用路由接入即可。下面给出常见接入方式的**手动示例**（具体以你的 Gitea 版本、`ROOT_URL` 与网络为准）：
+**默认入口**：新配置网关监听 **`0.0.0.0:80`**（本机访问 `http://localhost/`，80 省略端口；服务器用 `http://<域名>/`）；控制 API/Web 直连仍是 `http://127.0.0.1:3001/`（仅本机，不是对外入口）。**已有配置显式值保留**（旧 `gatewayHost: 127.0.0.1`/`gatewayPort: 8080` 不会强制改；`open`/`status` 按实际配置生成 URL）。
 
-| 访问方式                                                                                       | 路由建议                                                                                                            |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 子域名（如 `http://gitea.localhost:8080/`，Gitea 的 `ROOT_URL` 也用该地址）                    | `host=gitea.localhost`、`prefix=/`、`stripPrefix=false`、upstream `http://127.0.0.1:3000`                           |
-| 路径前缀（如 `ROOT_URL=http://localhost:8080/gitea/`；实测 Gitea 1.26 的 HTTP 路由仍在根路径） | 无 host、`prefix=/gitea`、**`stripPrefix=true`**、upstream `http://127.0.0.1:3000`、`healthCheck.path=/api/healthz` |
-| 直连 Gitea 端口                                                                                | 不建路由                                                                                                            |
+- **根路径 `/` 导航门户**：当**没有匹配根路径的用户路由**时，网关返回服务端静态导航门户（无 JS/外链；`prefers-color-scheme` 自动 One Light/Dark；列出工作台 `/devdock/` 与所有启用用户路由的名称/prefix·host/健康摘要/链接；**不展示 upstream URL**；动态字段转义、CSP/HEAD/无缓存）。如果你手动加了 host 限定或 `prefix: /` 的根路由，**根路由优先**（门户让位）。门户/工作台不在 `proxy_routes` 中。
+- **内置工作台 `/devdock/`**：`/devdock` → **308** `/devdock/`；`/devdock/` 是同一个 Web 构建（server 注入 `<base href="/devdock/">`；`/devdock/theme-boot.js`、`/devdock/assets/...` 等同源静态资源）；`/devdock/api/*` 去前缀代理到控制端 `127.0.0.1:3001`，不经过用户路由/不占 upstream 轮询。SPA 深链（`/devdock/repos/...`）可用；文档详情 HTML 中 `/docs/`→`/devdock/docs/`、`/api/v1/assets/`→`/devdock/api/v1/assets/`（server 按网关头加前缀；直连 `3001` 保持原路径，不写回 DB；无双重前缀）。
+- **工作台鉴权**：`/devdock/api/v1/health` 免 token；其余 `/devdock/api/v1/*` 与直连 3001 一样受 `apiToken` 保护（配置后缺失 401、错误 403）。**未配置 `apiToken` 时**，网关对 `/devdock/api/*`（health 豁免）返回 **403 `WORKBENCH_TOKEN_REQUIRED`**，提示配置 `server.apiToken`/重新 `init`；`/devdock/` 静态页面仍可加载但数据 API 被拒，本机直连 3001 在未配置时仍可用。需在 Web 右上角「API 令牌」填入（本机直连与工作台一致）。
+- **保留前缀**：`routes` 的 `prefix` **不能占用 `server.workbenchPath` 及其子树**（默认 `/devdock`、`/devdock/`、`/devdock/x` → 中文错误 rc=1，不写 DB/不发 API；API 返回 400 `ROUTE_PREFIX_RESERVED` 同样映射）；`/gitea`、`/devdock-extra`、`/`（根/host 路由）允许；自定义 `workbenchPath`（如 `/console`）后保留路径随之改变，`/devdock` 可作普通路由。`routes list` 的非 JSON 输出会提示内置工作台/门户不在路由表，`--json` items 仅用户路由。
+- **自定义工作台路径**：`server.workbenchPath` 或 `DEVDOCK_WORKBENCH_PATH`（如 `/console`）；必须非根 `/`、以 `/` 开头、无尾斜杠、不含 `..`/`?`/`#`；非法值中文报错 rc=1。
+- **手动接入 Gitea（不会自动创建用户路由；内置工作台/门户不在路由表）**：
 
 ```bash
-# 把自建/托管的 Gitea（这里假设本机 127.0.0.1:3000）挂到网关
-pnpm devdock routes add --name my-gitea --host gitea.localhost --prefix / \
+# Gitea 由你自行部署（常见 127.0.0.1:3000）；ROOT_URL 指向外部访问地址，如 http://<域名>/gitea/ 或 https://<域名>/gitea/
+pnpm devdock routes add --name gitea --prefix /gitea --strip-prefix \
   --upstream http://127.0.0.1:3000 --health-path /api/healthz
-
-# 或路径前缀方式（Gitea ROOT_URL=http://localhost:8080/gitea/，自身路由在根路径时）
-pnpm devdock routes add --name my-gitea --prefix /gitea --strip-prefix \
-  --upstream http://127.0.0.1:3000 --health-path /api/healthz
+# 添加后门户会出现 gitea；/gitea/... 转给 Gitea；Gitea 自身路由在根路径时（v0.1 实测 1.26）需 --strip-prefix
 ```
 
-- **`stripPrefix` 的取舍**：Gitea 1.26 在 `ROOT_URL` 带 `/gitea/` 时 HTTP 路由仍在根路径（直连 `/gitea/api/healthz` 404、`/api/healthz` 200）；网关需先去掉前缀再转发，而 `ROOT_URL` 负责让 Gitea 生成带前缀的浏览器链接。若你的版本/反向代理行为不同，以实际直连测试为准；
-- 子域方式依赖 `*.localhost` 解析（否则在 hosts 加 `127.0.0.1 gitea.localhost`）；网关默认仅监听回环；
-- Gitea 可以部署在别的主机/网络：upstream 用其可达地址；公网地址需先加入 `security.allowedUpstreamHosts`；健康检查路径是 upstream 自身路径（如 `/api/healthz`），不是带路由前缀的路径；
-- 若 Gitea 自身使用 HTTPS，upstream 用 `https://...`，证书需被网关所在系统信任；devdock 不管理 Gitea 的配置/证书/数据库（SQLite/Postgres 等由你自行部署）；
-- 浏览器访问地址需与 `ROOT_URL`/域名一致，否则登录跳转、Cookie 与静态资源可能异常。
+- Gitea 等外部服务的**用户路由仍无 devdock 认证**（由服务自身登录/授权负责）；默认 `0.0.0.0:80` 对网络可见，请使用防火墙/TLS/前置认证；SSH/克隆地址由 Gitea 配置（Web 克隆 URL 会带 `/gitea` 前缀，SSH 端口在 Gitea 自己配置并在防火墙放行）；devdock 只代理 HTTP/WS，不代理 git SSH。
 
 ## 6. 用 CLI 管理路由
 
@@ -177,6 +171,7 @@ pnpm devdock routes remove internal-api
 
 - **控制 API 可达**：优先走 `GET/POST/PUT/DELETE /api/v1/proxy/routes`，立即热更新；
 - **API 不可达**：直接写 `<dataDir>/devdock.db` 的 `proxy_routes` 表，并提示「服务未运行，路由已保存，启动后生效」；本地回退同样会做 SSRF 校验；
+- **保留前缀校验**：`routes add --prefix /devdock`、`/devdock/`、`/devdock/x`（或自定义 `workbenchPath` 及其子路径）在本地预校验即拒绝（中文错误 rc=1，不写 DB/不发 API）；API 400 `ROUTE_PREFIX_RESERVED` 也映射同一错误、不回退本地。`/` 与 `/devdock-extra` 等不保留。
 - 更推荐在 Web `/routes` 页面维护：它可以编辑全部字段（多 upstream、stripPrefix、自定义头、健康检查阈值），并在保存后显示错误（如 SSRF 拒绝、重名冲突）。
 
 ## 7. 请求与响应头
@@ -248,10 +243,10 @@ SSE 是一个例外：收到上游响应头后，网关会取消后续空闲超�
 
 - 网关用 Node `http1` 传输并按块转发上游响应，收到响应头后取消空闲超时；
 - 不缓冲、不压缩、不解析事件流，`text/event-stream` 的每个 chunk 随到随发；
-- 测试时用 `curl -N http://localhost:8080/<route>/events` 观察增量输出；浏览器端用 `EventSource`；若前面还有 Nginx/CDN 等中间层，请确认它们没有开启响应缓冲。
+- 测试时用 `curl -N http://localhost/<route>/events` 观察增量输出；浏览器端用 `EventSource`；若前面还有 Nginx/CDN 等中间层，请确认它们没有开启响应缓冲。
 
 ```bash
-curl -N -H 'Accept: text/event-stream' http://localhost:8080/sse/events
+curl -N -H 'Accept: text/event-stream' http://localhost/sse/events
 ```
 
 ### 9.2 WebSocket
@@ -268,7 +263,7 @@ curl -N -H 'Accept: text/event-stream' http://localhost:8080/sse/events
 
 ```bash
 # 用 websocat / wscat 等客户端连接（假设有路由 prefix=/ws → ws://127.0.0.1:9000）
-npx wscat -c ws://localhost:8080/ws
+npx wscat -c ws://localhost/ws
 ```
 
 > 说明：WebSocket 失败时返回的是 HTTP JSON（不是 WS 帧），多数 WS 客户端只会显示握手失败（如 502），可用 `curl -i` 带升级头或查看网关日志确认具体错误码。

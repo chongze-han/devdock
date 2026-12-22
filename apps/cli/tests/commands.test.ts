@@ -150,12 +150,22 @@ describe('help, version and removed commands', () => {
       'gitea/runner',
       'docs.roots / docs.watch',
       'GitHub/Gitea 仓库',
+      '0.0.0.0:80',
+      '/devdock',
+      'DEVDOCK_WORKBENCH_PATH',
+      'DEVDOCK_API_TOKEN',
+      'API 令牌',
+      '仅打印一次',
+      '请保存',
+      '不会自动创建任何路由',
+      '--prefix /gitea',
     ]) {
       expect(initHelp.text).toContain(word);
     }
     expect(initHelp.text).not.toContain('Docker 环境不可用');
     expect(initHelp.text).not.toContain('文档目录/根名');
     expect(initHelp.text).not.toContain('选择文档目录');
+    expect(initHelp.text).not.toContain('8080');
 
     const serveHelp = await help(['serve', '--help']);
     expect(serveHelp.code).toBe(0);
@@ -166,13 +176,34 @@ describe('help, version and removed commands', () => {
 
     const statusHelp = await help(['status', '--help']);
     expect(statusHelp.code).toBe(0);
-    for (const word of ['/api/v1/docs/stats', '/api/v1/proxy/routes', '--json', '离']) {
+    for (const word of [
+      '/api/v1/docs/stats',
+      '/api/v1/proxy/routes',
+      '--json',
+      '离',
+      'apiTokenConfigured',
+      'portalUrl',
+      'workbenchUrl',
+      '网关门户',
+      'API 令牌',
+      '不输出令牌值',
+    ]) {
       expect(statusHelp.text).toContain(word);
     }
+    expect(statusHelp.text).not.toContain('8080');
 
     const routesHelp = await help(['routes', '--help']);
     expect(routesHelp.code).toBe(0);
-    for (const word of ['list', 'add', 'remove', 'app.localhost']) {
+    for (const word of [
+      'list',
+      'add',
+      'remove',
+      'app.localhost',
+      'gitea',
+      '/devdock',
+      '工作台保留路径',
+      '不会自动创建任何路由',
+    ]) {
       expect(routesHelp.text).toContain(word);
     }
     expect(routesHelp.text).not.toContain('自动 Gitea 路由');
@@ -190,6 +221,9 @@ describe('help, version and removed commands', () => {
       '--health-path',
       '--header',
       '--json',
+      '/gitea',
+      '/devdock',
+      'server.workbenchPath',
     ]) {
       expect(addHelp.text).toContain(word);
     }
@@ -208,6 +242,9 @@ describe('help, version and removed commands', () => {
     expect(openHelp.text).toContain('仅支持 web');
     expect(openHelp.text).not.toContain('devdock open gitea');
     expect(openHelp.text).not.toContain('open gitea');
+    for (const word of ['网关工作台', '/devdock/', 'workbenchPath', '本机控制台直连', 'API 令牌']) {
+      expect(openHelp.text).toContain(word);
+    }
 
     const doctorHelp = await help(['doctor', '--help']);
     expect(doctorHelp.code).toBe(0);
@@ -218,6 +255,7 @@ describe('help, version and removed commands', () => {
       'Web 静态资源',
       '服务端入口',
       '控制 API',
+      'API 令牌',
       '--json',
     ]) {
       expect(doctorHelp.text).toContain(word);
@@ -342,7 +380,7 @@ describe('help, version and removed commands', () => {
 });
 
 describe('open command (web only)', () => {
-  it('DEVDOCK_NO_OPEN=1 prints only the console URL for `open` and `open web`', async () => {
+  it('DEVDOCK_NO_OPEN=1 prints only the gateway workbench URL for `open` and `open web`', async () => {
     const dir = newDir();
     const config = makeTestConfig({ dir, server: { port: 45063, gatewayPort: 45064 } });
     const configPath = writeTestConfig(dir, config);
@@ -353,12 +391,12 @@ describe('open command (web only)', () => {
         env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
       });
       expect(code, args.join(' ')).toBe(0);
-      expect(io.outText).toBe('http://127.0.0.1:45063/\n');
+      expect(io.outText).toBe('http://localhost:45064/devdock/\n');
       expect(io.errText).toBe('');
     }
   });
 
-  it('calls the injected opener with the console URL; failures give a manual hint and exit 1', async () => {
+  it('calls the injected opener with the gateway workbench URL; failures give a manual hint and exit 1', async () => {
     const dir = newDir();
     const config = makeTestConfig({ dir, server: { port: 45065, gatewayPort: 45066 } });
     const configPath = writeTestConfig(dir, config);
@@ -372,8 +410,11 @@ describe('open command (web only)', () => {
       },
     });
     expect(code).toBe(0);
-    expect(opened).toEqual([{ url: 'http://127.0.0.1:45065/', platform: 'linux' }]);
-    expect(io.outText).toContain('正在打开控制台');
+    expect(opened).toEqual([{ url: 'http://localhost:45066/devdock/', platform: 'linux' }]);
+    expect(io.outText).toContain('正在打开网关工作台');
+    expect(io.outText).toContain('http://localhost:45066/devdock/');
+    expect(io.outText).toContain('本机控制台直连');
+    expect(io.outText).toContain('http://127.0.0.1:45065/');
 
     const failIo = createMemoryIO({ color: false });
     const failCode = await runCli(argv('open', '--config', configPath), {
@@ -381,13 +422,44 @@ describe('open command (web only)', () => {
       platform: 'linux',
       open: async () => {
         throw new (await import('../src/lib/errors.js')).CliError('未找到系统打开命令 xdg-open', {
-          hint: '手动打开: http://127.0.0.1:45065/',
+          hint: '手动打开: http://localhost:45066/devdock/',
         });
       },
     });
     expect(failCode).toBe(1);
     expect(failIo.errText).toContain('xdg-open');
-    expect(failIo.errText).toContain('http://127.0.0.1:45065/');
+    expect(failIo.errText).toContain('http://localhost:45066/devdock/');
+  });
+
+  it('omits :80, maps 0.0.0.0 → localhost and honours custom workbenchPath/gatewayHost', async () => {
+    const dir = newDir();
+    const defaults = makeTestConfig({ dir });
+    const defaultsPath = writeTestConfig(dir, defaults, 'defaults.yaml');
+    const io = createMemoryIO({ color: false });
+    const code = await runCli(argv('open', '--config', defaultsPath), {
+      ...depsFor(dir, { io }),
+      env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
+    });
+    expect(code, io.errText).toBe(0);
+    expect(io.outText).toBe('http://localhost/devdock/\n');
+
+    const custom = makeTestConfig({
+      dir: newDir(),
+      server: {
+        port: 45067,
+        gatewayPort: 8080,
+        gatewayHost: '127.0.0.1',
+        workbenchPath: '/console',
+      },
+    });
+    const customPath = writeTestConfig(dir, custom, 'custom.yaml');
+    const customIO = createMemoryIO({ color: false });
+    const customCode = await runCli(argv('open', '--config', customPath), {
+      ...depsFor(dir, { io: customIO }),
+      env: { HOME: join(dir, 'home'), DEVDOCK_NO_OPEN: '1' },
+    });
+    expect(customCode, customIO.errText).toBe(0);
+    expect(customIO.outText).toBe('http://127.0.0.1:8080/console/\n');
   });
 });
 
@@ -407,7 +479,8 @@ describe('status command (no Docker)', () => {
       dataDir: string;
       dbPath: string;
       control: { online: boolean; url: string };
-      gateway: { url: string };
+      gateway: { url: string; portalUrl: string; workbenchUrl: string };
+      apiTokenConfigured: boolean;
       docs: unknown;
       routes: unknown;
       errors: string[];
@@ -416,7 +489,12 @@ describe('status command (no Docker)', () => {
     expect(payload.dataDir).toBe(config.dataDir);
     expect(payload.dbPath).toBe(join(config.dataDir, 'devdock.db'));
     expect(payload.control).toEqual({ online: false, url: 'http://127.0.0.1:45071/' });
-    expect(payload.gateway.url).toBe('http://127.0.0.1:45072/');
+    expect(payload.gateway).toEqual({
+      url: 'http://localhost:45072/',
+      portalUrl: 'http://localhost:45072/',
+      workbenchUrl: 'http://localhost:45072/devdock/',
+    });
+    expect(payload.apiTokenConfigured).toBe(false);
     expect(payload.docs).toBeNull();
     expect(payload.routes).toBeNull();
     expect(payload.errors.join('\n')).toContain('控制服务未运行');
@@ -430,6 +508,12 @@ describe('status command (no Docker)', () => {
     expect(textIO.outText).toContain('devdock 状态');
     expect(textIO.outText).toContain('未运行');
     expect(textIO.outText).toContain('控制 API');
+    expect(textIO.outText).toContain('门户 / 导航');
+    expect(textIO.outText).toContain('http://localhost:45072/');
+    expect(textIO.outText).toContain('网关工作台');
+    expect(textIO.outText).toContain('http://localhost:45072/devdock/');
+    expect(textIO.outText).toContain('API 令牌');
+    expect(textIO.outText).toContain('未配置');
     expect(textIO.outText).toContain('文档数据库');
     expect(textIO.errText).toContain('控制服务未运行');
     expect(textIO.outText + textIO.errText).not.toContain('Docker');
@@ -454,7 +538,8 @@ describe('status command (no Docker)', () => {
     expect(jsonCode, jsonIO.errText).toBe(0);
     const payload = JSON.parse(jsonIO.outText) as {
       control: { online: boolean; url: string };
-      gateway: { url: string };
+      gateway: { url: string; portalUrl: string; workbenchUrl: string };
+      apiTokenConfigured: boolean;
       docs: {
         totalDocs: number;
         totalTags: number;
@@ -470,7 +555,14 @@ describe('status command (no Docker)', () => {
       errors: string[];
     };
     expect(payload.control).toEqual({ online: true, url: 'http://127.0.0.1:45073/' });
-    expect(payload.gateway.url).toBe('http://127.0.0.1:45074/');
+    expect(payload.gateway).toEqual({
+      url: 'http://localhost:45074/',
+      portalUrl: 'http://localhost:45074/',
+      workbenchUrl: 'http://localhost:45074/devdock/',
+    });
+    expect(payload.apiTokenConfigured).toBe(true);
+    // The configured token is never exposed by status (JSON or text).
+    expect(jsonIO.outText).not.toContain(token);
     expect(payload.docs.totalDocs).toBe(3);
     expect(payload.docs.totalTags).toBe(2);
     expect(payload.docs.repos).toHaveLength(2);
@@ -490,6 +582,11 @@ describe('status command (no Docker)', () => {
     expect(textCode, textIO.errText).toBe(0);
     for (const word of [
       '文档索引',
+      '门户 / 导航',
+      '网关工作台',
+      'http://localhost:45074/devdock/',
+      'API 令牌',
+      '已配置',
       '文档数',
       '3',
       '标签数',
@@ -506,7 +603,9 @@ describe('status command (no Docker)', () => {
       expect(textIO.outText).toContain(word);
     }
     expect(textIO.errText).toBe('');
+    expect(textIO.outText).not.toContain(token);
     expect(textIO.outText).not.toContain('Docker');
+    expect(textIO.outText).toContain('内置工作台：/devdock/');
 
     // empty route list still succeeds and shows the add hint
     const emptyTextIO = createMemoryIO({ color: false, columns: 160 });
@@ -518,6 +617,59 @@ describe('status command (no Docker)', () => {
     });
     expect(emptyCode).toBe(0);
     expect(emptyTextIO.outText).toContain('暂无代理路由');
+    expect(emptyTextIO.outText).toContain('gitea --prefix /gitea --strip-prefix');
+    expect(emptyTextIO.outText).toContain('内置工作台：/devdock/');
+  });
+
+  it('new defaults: gateway :80/0.0.0.0 → http://localhost/, workbench http://localhost/devdock/; preserves explicit 8080/custom path', async () => {
+    const dir = newDir();
+    const defaults = makeTestConfig({ dir });
+    const defaultsPath = writeTestConfig(dir, defaults, 'defaults.yaml');
+    const jsonIO = createMemoryIO({ color: false });
+    const jsonCode = await runCli(argv('status', '--json', '--config', defaultsPath), {
+      ...depsFor(dir, { io: jsonIO, fetch: unreachableFetch }),
+    });
+    expect(jsonCode).toBe(1);
+    const payload = JSON.parse(jsonIO.outText) as {
+      gateway: { url: string; portalUrl: string; workbenchUrl: string };
+      apiTokenConfigured: boolean;
+      errors: string[];
+    };
+    expect(payload.gateway).toEqual({
+      url: 'http://localhost/',
+      portalUrl: 'http://localhost/',
+      workbenchUrl: 'http://localhost/devdock/',
+    });
+    expect(payload.apiTokenConfigured).toBe(false);
+    expect(jsonIO.outText).not.toContain('8080');
+
+    const custom = makeTestConfig({
+      dir: newDir(),
+      server: {
+        port: 45077,
+        gatewayPort: 8080,
+        gatewayHost: '127.0.0.1',
+        workbenchPath: '/console',
+      },
+      apiToken: 'status-token-0123456789abcdef',
+    });
+    const customPath = writeTestConfig(dir, custom, 'custom.yaml');
+    const customIO = createMemoryIO({ color: false });
+    const customCode = await runCli(argv('status', '--json', '--config', customPath), {
+      ...depsFor(dir, { io: customIO, fetch: unreachableFetch }),
+    });
+    expect(customCode).toBe(1);
+    const customPayload = JSON.parse(customIO.outText) as {
+      gateway: { url: string; portalUrl: string; workbenchUrl: string };
+      apiTokenConfigured: boolean;
+    };
+    expect(customPayload.gateway).toEqual({
+      url: 'http://127.0.0.1:8080/',
+      portalUrl: 'http://127.0.0.1:8080/',
+      workbenchUrl: 'http://127.0.0.1:8080/console/',
+    });
+    expect(customPayload.apiTokenConfigured).toBe(true);
+    expect(customIO.outText).not.toContain('status-token-0123456789abcdef');
   });
 
   it('API online but stats/routes query fails: reports errors and exits 1 (auth failure case)', async () => {
@@ -627,6 +779,7 @@ describe('doctor command (no Docker)', () => {
       'Web 静态资源',
       '服务端入口',
       '控制 API',
+      'API 令牌',
     ]) {
       expect(byName.has(name), name).toBe(true);
     }
@@ -639,6 +792,12 @@ describe('doctor command (no Docker)', () => {
     expect(byName.get('服务端入口')?.status).toBe('ok');
     expect(byName.get('控制 API')?.status).toBe('ok');
     expect(byName.get('控制 API')?.detail).toContain('在线');
+    // v0.7: a missing API token is a warning only (gateway workbench API blocked, direct console still fine).
+    expect(byName.get('API 令牌')?.status).toBe('warn');
+    expect(byName.get('API 令牌')?.detail).toContain('未配置');
+    expect(byName.get('API 令牌')?.detail).toContain('/devdock/');
+    expect(byName.get('API 令牌')?.detail).toContain('仍可用');
+    expect(report.ok).toBe(true);
 
     const textIO = createMemoryIO({ color: false, columns: 160 });
     const textCode = await runCli(argv('doctor', '--config', configPath), {
@@ -680,5 +839,96 @@ describe('doctor command (no Docker)', () => {
     expect(git?.status).toBe('warn');
     expect(git?.detail).toContain('未检测到 git');
     expect(report.checks.find((check) => check.name === '控制 API')?.status).toBe('warn');
+  });
+
+  it('API 令牌 check: warns when unset without failing, is ok for config/env tokens, and never prints the token', async () => {
+    const repoRoot = locateRepoRoot({ cwd: process.cwd() });
+    const dir = newDir();
+    const config = makeTestConfig({ dir, server: { port: 45085, gatewayPort: 45086 } });
+    mkdirSync(config.dataDir, { recursive: true });
+    const handle = openDatabase({ path: join(config.dataDir, 'devdock.db') });
+    handle.close();
+    const noTokenPath = writeTestConfig(dir, config, 'no-token.yaml');
+
+    const warnIO = createMemoryIO({ color: false });
+    const warnCode = await runCli(argv('doctor', '--json', '--config', noTokenPath), {
+      env: { HOME: join(dir, 'home') },
+      cwd: repoRoot ?? dir,
+      io: warnIO,
+      git: fakeGit(),
+      fetch: unreachableFetch,
+    });
+    expect(warnCode, warnIO.outText + warnIO.errText).toBe(0);
+    const warnReport = JSON.parse(warnIO.outText) as {
+      ok: boolean;
+      checks: Array<{ name: string; status: string; detail: string; hint?: string }>;
+    };
+    expect(warnReport.ok).toBe(true);
+    const warnCheck = warnReport.checks.find((check) => check.name === 'API 令牌');
+    expect(warnCheck?.status).toBe('warn');
+    expect(warnCheck?.detail).toContain('未配置');
+    expect(warnCheck?.detail).toContain('经网关 /devdock/');
+    expect(warnCheck?.detail).toContain('本机控制台直连');
+    expect(warnCheck?.detail).toContain('仍可用');
+    expect(warnCheck?.hint).toContain('devdock init --yes');
+
+    // Text output includes the warning but still succeeds.
+    const warnTextIO = createMemoryIO({ color: false, columns: 160 });
+    const warnTextCode = await runCli(argv('doctor', '--config', noTokenPath), {
+      env: { HOME: join(dir, 'home') },
+      cwd: repoRoot ?? dir,
+      io: warnTextIO,
+      git: fakeGit(),
+      fetch: unreachableFetch,
+    });
+    expect(warnTextCode, warnTextIO.errText).toBe(0);
+    expect(warnTextIO.outText).toContain('API 令牌');
+    expect(warnTextIO.outText).toContain('自检通过');
+
+    const token = 'doctor-token-0123456789abcdef';
+    const withToken = makeTestConfig({
+      dir,
+      server: { port: 45087, gatewayPort: 45088 },
+      apiToken: token,
+    });
+    const withTokenPath = writeTestConfig(dir, withToken, 'with-token.yaml');
+    const okIO = createMemoryIO({ color: false });
+    const okCode = await runCli(argv('doctor', '--json', '--config', withTokenPath), {
+      env: { HOME: join(dir, 'home') },
+      cwd: repoRoot ?? dir,
+      io: okIO,
+      git: fakeGit(),
+      fetch: unreachableFetch,
+    });
+    expect(okCode, okIO.outText + okIO.errText).toBe(0);
+    const okReport = JSON.parse(okIO.outText) as {
+      ok: boolean;
+      checks: Array<{ name: string; status: string; detail: string }>;
+    };
+    expect(okReport.ok).toBe(true);
+    const okCheck = okReport.checks.find((check) => check.name === 'API 令牌');
+    expect(okCheck?.status).toBe('ok');
+    expect(okCheck?.detail).toContain('已配置 server.apiToken（不显示）');
+    expect(okCheck?.detail).toContain('右上角「API 令牌」');
+    expect(okIO.outText).not.toContain(token);
+    expect(okIO.errText).not.toContain(token);
+
+    const envToken = 'doctor-env-token-0123456789abcdef';
+    const envIO = createMemoryIO({ color: false });
+    const envCode = await runCli(argv('doctor', '--json', '--config', noTokenPath), {
+      env: { HOME: join(dir, 'home'), DEVDOCK_API_TOKEN: envToken },
+      cwd: repoRoot ?? dir,
+      io: envIO,
+      git: fakeGit(),
+      fetch: unreachableFetch,
+    });
+    expect(envCode, envIO.outText + envIO.errText).toBe(0);
+    const envReport = JSON.parse(envIO.outText) as {
+      checks: Array<{ name: string; status: string; detail: string }>;
+    };
+    const envCheck = envReport.checks.find((check) => check.name === 'API 令牌');
+    expect(envCheck?.status).toBe('ok');
+    expect(envCheck?.detail).toContain('DEVDOCK_API_TOKEN');
+    expect(envIO.outText).not.toContain(envToken);
   });
 });

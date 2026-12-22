@@ -16,7 +16,7 @@ import {
   summarizeRouteHealth,
 } from '../lib/format.js';
 import { getDevdockPaths } from '../lib/runtime.js';
-import { deriveEndpoints } from '../prompts/wizard.js';
+import { deriveEndpoints, normalizeWorkbenchPath } from '../prompts/wizard.js';
 
 export interface StatusOptions {
   json?: boolean;
@@ -30,6 +30,9 @@ export interface RoutesSummary {
 /**
  * Machine-readable status payload (`devdock status --json`). `docs` and
  * `routes` are null when the control API is offline or the query failed.
+ * `gateway.url` remains the gateway root (compatible); `portalUrl` is the `/`
+ * navigation portal and `workbenchUrl` is the `/devdock/` workbench by default.
+ * `apiTokenConfigured` is a boolean only — the token is never included.
  */
 export interface StatusReport {
   configPath: string;
@@ -37,7 +40,8 @@ export interface StatusReport {
   dbPath: string;
   serverLogFile: string;
   control: { online: boolean; url: string };
-  gateway: { url: string };
+  gateway: { url: string; portalUrl: string; workbenchUrl: string };
+  apiTokenConfigured: boolean;
   docs: DocStats | null;
   routes: RoutesSummary | null;
   errors: string[];
@@ -56,6 +60,9 @@ function runtimeStateLabelForView(view: ProxyRouteView): string {
 export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): Promise<number> {
   const { config, configPath } = loadCliConfig(ctx);
   const endpoints = deriveEndpoints(config);
+  const workbenchPath = normalizeWorkbenchPath(config.server.workbenchPath);
+  const apiTokenConfigured =
+    config.server.apiToken !== undefined && config.server.apiToken.trim().length > 0;
   const paths = getDevdockPaths(config);
   const client = createControlApiClient(config, { fetch: ctx.fetch, timeoutMs: 1500 });
 
@@ -93,7 +100,12 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     dbPath: paths.dbPath,
     serverLogFile: paths.serverLogFile,
     control: { online, url: endpoints.controlUrl },
-    gateway: { url: endpoints.gatewayUrl },
+    gateway: {
+      url: endpoints.portalUrl,
+      portalUrl: endpoints.portalUrl,
+      workbenchUrl: endpoints.workbenchUrl,
+    },
+    apiTokenConfigured,
     docs,
     routes,
     errors,
@@ -109,8 +121,15 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
   ctx.ui.keyValue([
     ['配置', configPath],
     ['数据目录', config.dataDir],
-    ['控制 API', `${endpoints.controlUrl}（${online ? '在线' : '未运行'}）`],
-    ['网关', endpoints.gatewayUrl],
+    ['控制 API（本机直连）', `${endpoints.controlUrl}（${online ? '在线' : '未运行'}）`],
+    ['门户 / 导航', `${endpoints.portalUrl}（网关根路径 /，列出工作台与已添加路由）`],
+    ['网关工作台', endpoints.workbenchUrl],
+    [
+      'API 令牌',
+      apiTokenConfigured
+        ? '已配置（不显示；Web 右上角「API 令牌」填入，或 DEVDOCK_API_TOKEN）'
+        : '未配置（经网关工作台 API 会被拒绝；本机控制台直连在未配置令牌时可用）',
+    ],
     ['文档数据库', paths.dbPath],
   ]);
 
@@ -189,7 +208,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     if (routes.items.length === 0) {
       ctx.ui.info('暂无代理路由。');
       ctx.ui.dim(
-        '  示例：devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
+        '  示例：devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
       );
     } else {
       ctx.ui.table({
@@ -204,6 +223,9 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
         maxColumnWidth: 56,
       });
     }
+    ctx.ui.dim(
+      `  内置工作台：${workbenchPath}/（不在路由表中）；根路径 / 为网关导航门户；Gitea 等服务请手动 routes add（或 Web /routes），不会自动创建。`,
+    );
   } else {
     ctx.ui.warn('无法获取代理路由列表（服务在线但 /api/v1/proxy/routes 查询失败）。');
     for (const error of errors) {

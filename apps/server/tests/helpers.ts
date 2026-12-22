@@ -88,6 +88,8 @@ export interface ConfigOptions {
   port?: number;
   gatewayHost?: string;
   gatewayPort?: number;
+  /** Gateway built-in workbench path (defaults to the shared default `/devdock`). */
+  workbenchPath?: string;
   corsOrigins?: string[];
   maxBodyBytes?: number;
   upstreamTimeoutMs?: number;
@@ -109,6 +111,7 @@ export function makeConfig(ws: TestWorkspace, options: ConfigOptions = {}): Devd
       port: options.port ?? 39001,
       gatewayHost: options.gatewayHost ?? '127.0.0.1',
       gatewayPort: options.gatewayPort ?? 39002,
+      workbenchPath: options.workbenchPath ?? base.server.workbenchPath,
       corsOrigins: options.corsOrigins ?? [...base.server.corsOrigins],
       ...(options.apiToken === undefined ? {} : { apiToken: options.apiToken }),
     },

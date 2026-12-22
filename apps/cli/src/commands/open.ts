@@ -13,29 +13,39 @@ export function parseOpenTarget(value: string | undefined): OpenTarget {
   if (raw.length === 0 || raw === 'web') {
     return 'web';
   }
-  throw new UsageError(`无效的打开目标：${value ?? ''}（v0.3.0 起仅支持 web）`, {
-    hint: '`devdock open` 或 `devdock open web` 打开控制台；Gitea 部署已移除，请用浏览器直接访问你的反向代理路由。',
+  throw new UsageError(`无效的打开目标：${value ?? ''}（仅支持 web）`, {
+    hint: '`devdock open` 或 `devdock open web` 打开网关工作台（默认 http://<host>:<gatewayPort>/devdock/）；Gitea 等服务请手动 `devdock routes add` 后直接访问对应前缀/域名。',
   });
 }
 
-/** Resolve the console URL from config alone (works without a running server). */
+/**
+ * Resolve the URL `devdock open` should open: the gateway workbench
+ * (`http://<publicHost(gatewayHost)>[:gatewayPort]<workbenchPath>/`, port 80
+ * omitted, 0.0.0.0 → localhost). The local direct console is no longer the
+ * default target; it is only shown as a hint.
+ */
 export function resolveOpenUrl(config: DevdockConfig): string {
-  return deriveEndpoints(config).controlUrl;
+  return deriveEndpoints(config).workbenchUrl;
 }
 
 /**
- * `devdock open [web]`: open the console in the default browser. With
- * DEVDOCK_NO_OPEN=1 the URL is printed to stdout instead (no browser).
+ * `devdock open [web]`: open the gateway workbench in the default browser.
+ * With DEVDOCK_NO_OPEN=1 the URL is printed to stdout instead (no browser, no
+ * extra stdout lines).
  */
 export async function runOpen(ctx: CliRuntime, targetArg?: string): Promise<number> {
   parseOpenTarget(targetArg);
   const { config } = loadCliConfig(ctx);
-  const url = resolveOpenUrl(config);
+  const endpoints = deriveEndpoints(config);
+  const url = endpoints.workbenchUrl;
   if (isOpenDisabled(ctx.env)) {
     ctx.io.writeOut(`${url}\n`);
     return 0;
   }
-  ctx.ui.info(`正在打开控制台：${url}`);
+  ctx.ui.info(`正在打开网关工作台：${url}`);
+  ctx.ui.dim(
+    `  本机控制台直连：${endpoints.controlUrl}；根路径 / 为网关导航门户（${endpoints.portalUrl}）。如 Web 要求令牌，请在右上角「API 令牌」填入配置的 server.apiToken（或 DEVDOCK_API_TOKEN）。`,
+  );
   try {
     if (ctx.deps.open !== undefined) {
       await ctx.deps.open(url, ctx.platform);
@@ -49,11 +59,11 @@ export async function runOpen(ctx: CliRuntime, targetArg?: string): Promise<numb
     throw new CliError(
       `无法打开浏览器：${error instanceof Error ? error.message : String(error)}`,
       {
-        hint: `请手动在浏览器中打开：${url}`,
+        hint: `请手动在浏览器中打开网关工作台：${url}\n本机控制台直连：${endpoints.controlUrl}`,
         cause: error,
       },
     );
   }
-  ctx.ui.success(`已请求浏览器打开 ${url}（若未弹出，请手动访问该地址）。`);
+  ctx.ui.success(`已请求浏览器打开网关工作台 ${url}（若未弹出，请手动访问该地址）。`);
   return 0;
 }

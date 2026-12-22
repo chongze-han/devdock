@@ -82,6 +82,9 @@ afterEach(() => {
     if (meta) {
       meta.setAttribute('content', '#fafafa');
     }
+    // Runtime base path is read from <base>; never let one test's base leak
+    // into the next (tests default to the root entry).
+    document.head.querySelectorAll('base').forEach((element) => element.remove());
   }
   vi.useRealTimers();
   vi.unstubAllGlobals();

@@ -7,7 +7,7 @@ import { tryLoadExistingConfig } from '../lib/config.js';
 import { formatBytes } from '../lib/format.js';
 import { probeGitAvailability, type GitProbeResult } from '../lib/git-probe.js';
 import { locateRepoRoot, resolveServerLaunch, serverModePreference } from '../lib/runtime.js';
-import { deriveEndpoints } from '../prompts/wizard.js';
+import { deriveEndpoints, normalizeWorkbenchPath } from '../prompts/wizard.js';
 
 export type DoctorCheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -188,6 +188,28 @@ export async function collectDoctorReport(ctx: CliRuntime): Promise<DoctorReport
         status: 'warn',
         detail: `未运行：${endpoints.controlUrl}`,
         hint: '运行 `devdock serve --daemon` 启动控制台/网关；若尚未初始化可运行 `devdock init --yes`。',
+      });
+    }
+
+    // Auth reminder (warning only; never changes `ok` and never prints the token).
+    const envToken = ctx.env.DEVDOCK_API_TOKEN?.trim();
+    const hasEnvToken = envToken !== undefined && envToken.length > 0;
+    const hasConfigToken =
+      config.server.apiToken !== undefined && config.server.apiToken.trim().length > 0;
+    if (hasEnvToken || hasConfigToken) {
+      checks.push({
+        name: 'API 令牌',
+        status: 'ok',
+        detail: hasEnvToken
+          ? '已通过 DEVDOCK_API_TOKEN 配置（不显示）；网关工作台与直连 API 均需在 Web 右上角「API 令牌」填入该令牌，CLI 会自动携带。'
+          : '已配置 server.apiToken（不显示）；网关工作台与直连 API 均需在 Web 右上角「API 令牌」填入该令牌，CLI 会自动携带。',
+      });
+    } else {
+      checks.push({
+        name: 'API 令牌',
+        status: 'warn',
+        detail: `未配置：经网关 ${normalizeWorkbenchPath(config.server.workbenchPath)}/ 的工作台 API 会被拒绝（仅静态资源/health 可用）；本机控制台直连 http://127.0.0.1:${config.server.port}/ 仍可用。`,
+        hint: '运行 `devdock init --yes` 自动生成并保存，或在配置中设置 server.apiToken / 环境变量 DEVDOCK_API_TOKEN 后重启服务。',
       });
     }
   }

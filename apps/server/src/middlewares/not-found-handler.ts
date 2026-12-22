@@ -3,16 +3,26 @@ import type { MappedError } from '../lib/http-errors.js';
 import { sendMappedError } from '../lib/http-errors.js';
 import { recordRequestFailure } from '../lib/request-meta.js';
 import { splitRawUrl } from '../lib/raw-url.js';
-import type { WebHost } from '../lib/web.js';
+import { WORKBENCH_PATH_HEADER, indexBaseHref } from '../lib/workbench.js';
+import { renderWebIndex, type WebHost } from '../lib/web.js';
 
 export interface NotFoundHandlerOptions {
   web: WebHost;
+  /** Configured `server.workbenchPath`; only this exact header value selects the workbench base. */
+  workbenchPath: string;
 }
 
 /**
  * `/api/*` never returns HTML: unknown API routes get the unified JSON 404.
- * GET/HEAD requests outside `/api` fall back to the Web SPA's index.html when
- * apps/web/dist exists; otherwise a JSON 404 explains how to build the UI.
+ *
+ * GET/HEAD requests outside `/api` (including `/` and `/index.html`) receive the
+ * Web SPA's index.html with a dynamically injected `<base href>`:
+ *   - header `x-devdock-workbench-path` equals the configured workbenchPath →
+ *     `<base href="${workbenchPath}/">` (loaded through the gateway);
+ *   - otherwise (direct control port) → `<base href="/">`.
+ * The base is never taken from an arbitrary header value. Any non-API path
+ * falls back to index.html (client-side routing), while `/api/*` stays JSON.
+ * When apps/web/dist is missing a JSON 404 explains how to build the UI.
  */
 export function registerNotFoundHandler(
   app: FastifyInstance,
@@ -34,9 +44,23 @@ export function registerNotFoundHandler(
       return;
     }
 
-    if (isGetLike && options.web.available && typeof reply.sendFile === 'function') {
-      void reply.header('cache-control', 'no-cache').sendFile('index.html');
-      return;
+    if (isGetLike && options.web.available) {
+      try {
+        const baseHref = indexBaseHref(
+          request.headers[WORKBENCH_PATH_HEADER],
+          options.workbenchPath,
+        );
+        const html = renderWebIndex(options.web, baseHref);
+        reply
+          .code(200)
+          .header('content-type', 'text/html; charset=utf-8')
+          .header('content-length', String(Buffer.byteLength(html)))
+          .header('cache-control', 'no-cache')
+          .send(html);
+        return;
+      } catch {
+        // index.html disappeared after startup: fall through to the JSON hint.
+      }
     }
 
     const message = isGetLike

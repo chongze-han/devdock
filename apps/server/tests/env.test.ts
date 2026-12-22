@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createDefaultConfig } from '@devdock/core/config';
 import { ConfigError } from '@devdock/core/errors';
 import {
   applyEnvOverrides,
@@ -20,6 +21,7 @@ describe('environment validation (src/config/env.ts)', () => {
       DEVDOCK_PORT: '4100',
       DEVDOCK_GATEWAY_HOST: '0.0.0.0',
       DEVDOCK_GATEWAY_PORT: '4101',
+      DEVDOCK_WORKBENCH_PATH: '/console',
       DEVDOCK_LOG_LEVEL: 'debug',
       DEVDOCK_API_TOKEN: TOKEN,
       DEVDOCK_WEB_DIST_DIR: '/tmp/web/dist',
@@ -35,6 +37,7 @@ describe('environment validation (src/config/env.ts)', () => {
       DEVDOCK_PORT: 4100,
       DEVDOCK_GATEWAY_HOST: '0.0.0.0',
       DEVDOCK_GATEWAY_PORT: 4101,
+      DEVDOCK_WORKBENCH_PATH: '/console',
       DEVDOCK_LOG_LEVEL: 'debug',
       DEVDOCK_API_TOKEN: TOKEN,
       DEVDOCK_WEB_DIST_DIR: '/tmp/web/dist',
@@ -76,18 +79,27 @@ describe('environment validation (src/config/env.ts)', () => {
 });
 
 describe('env overrides on top of config.yaml', () => {
-  it('makes server defaults loopback-only (never 0.0.0.0)', () => {
+  it('uses the v0.7 shared defaults: control 127.0.0.1:3001, gateway 0.0.0.0:80, workbench /devdock', () => {
     const ws = createWorkspace();
     try {
-      const config = makeConfig(ws);
-      expect(config.server.host).toBe('127.0.0.1');
-      expect(config.server.gatewayHost).toBe('127.0.0.1');
+      const config = createDefaultConfig({ cwd: ws.dir, homeDir: ws.homeDir });
+      expect(config.server).toMatchObject({
+        host: '127.0.0.1',
+        port: 3001,
+        gatewayHost: '0.0.0.0',
+        gatewayPort: 80,
+        workbenchPath: '/devdock',
+      });
+      // The workspace helper pins test-friendly hosts/ports but keeps the
+      // shared workbench default.
+      const testConfig = makeConfig(ws);
+      expect(testConfig.server.workbenchPath).toBe('/devdock');
     } finally {
       ws.cleanup();
     }
   });
 
-  it('overrides host, ports, log level and token, then re-validates the shared schema', () => {
+  it('overrides host, ports, workbench path, log level and token, then re-validates the shared schema', () => {
     const ws = createWorkspace();
     try {
       const base = makeConfig(ws);
@@ -96,6 +108,7 @@ describe('env overrides on top of config.yaml', () => {
         DEVDOCK_PORT: 4301,
         DEVDOCK_GATEWAY_HOST: '127.0.0.3',
         DEVDOCK_GATEWAY_PORT: 4302,
+        DEVDOCK_WORKBENCH_PATH: '/console',
         DEVDOCK_LOG_LEVEL: 'trace',
         DEVDOCK_API_TOKEN: TOKEN,
       });
@@ -103,6 +116,7 @@ describe('env overrides on top of config.yaml', () => {
       expect(overridden.server.port).toBe(4301);
       expect(overridden.server.gatewayHost).toBe('127.0.0.3');
       expect(overridden.server.gatewayPort).toBe(4302);
+      expect(overridden.server.workbenchPath).toBe('/console');
       expect(overridden.server.logLevel).toBe('trace');
       expect(overridden.server.apiToken).toBe(TOKEN);
       // Deep config is preserved untouched.
@@ -110,6 +124,42 @@ describe('env overrides on top of config.yaml', () => {
       expect(overridden.dataDir).toBe(base.dataDir);
       // Does not mutate the input config.
       expect(base.server.port).not.toBe(4301);
+      expect(base.server.workbenchPath).toBe('/devdock');
+    } finally {
+      ws.cleanup();
+    }
+  });
+
+  it('rejects invalid DEVDOCK_WORKBENCH_PATH overrides (root, trailing slash, dot segments, spaces, query)', () => {
+    const ws = createWorkspace();
+    try {
+      const base = makeConfig(ws);
+      for (const bad of [
+        '/',
+        '/devdock/',
+        '/a/../b',
+        '/a/./b',
+        '/bad path',
+        'devdock',
+        '/devdock?x=1',
+        '/devdock#x',
+      ]) {
+        expect(() => applyEnvOverrides(base, { DEVDOCK_WORKBENCH_PATH: bad }), bad).toThrow(
+          ConfigError,
+        );
+      }
+      for (const good of ['/devdock', '/console', '/workbench/admin', '/a-b_c.d~e']) {
+        const overridden = applyEnvOverrides(base, { DEVDOCK_WORKBENCH_PATH: good });
+        expect(overridden.server.workbenchPath, good).toBe(good);
+      }
+      // The shared config schema still applies when the env value collides with
+      // the control port, etc.
+      expect(() =>
+        applyEnvOverrides(base, {
+          DEVDOCK_WORKBENCH_PATH: '/console',
+          DEVDOCK_GATEWAY_PORT: base.server.port,
+        }),
+      ).toThrow(ConfigError);
     } finally {
       ws.cleanup();
     }

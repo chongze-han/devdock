@@ -1,12 +1,13 @@
-import { NotFoundError } from '@devdock/core/errors';
+import { BadRequestError, NotFoundError } from '@devdock/core/errors';
 import { assertUpstreamAllowed, DEFAULT_ALLOWED_HOSTS_DESCRIPTION } from '@devdock/core/proxy';
-import type {
-  DevdockConfig,
-  ProxyRoute,
-  ProxyRouteCreate,
-  ProxyRouteView,
-  ProxyRoutesResponse,
-  ProxyWhitelist,
+import {
+  routePrefixConflictsWithWorkbench,
+  type DevdockConfig,
+  type ProxyRoute,
+  type ProxyRouteCreate,
+  type ProxyRouteView,
+  type ProxyRoutesResponse,
+  type ProxyWhitelist,
 } from '@devdock/shared';
 import type { ProxyRegistryLike, ProxyRepositoryLike } from '../../types/app.js';
 import type { ProxyDeleteResponse } from './proxy.schema.js';
@@ -66,6 +67,26 @@ export class ProxyService {
     }
   }
 
+  /**
+   * The built-in workbench (config.server.workbenchPath, default `/devdock`) is
+   * always handled by the gateway before user routes, so a route prefix equal
+   * to or below it would be unreachable. Root `/` (and host-limited routes) stays
+   * allowed. Enforced on both create and update.
+   */
+  private assertPrefixAllowed(prefix: string): void {
+    const workbenchPath = this.config.server.workbenchPath;
+    if (!routePrefixConflictsWithWorkbench(prefix, workbenchPath)) {
+      return;
+    }
+    throw new BadRequestError(
+      `路由前缀 ${prefix} 是工作台保留路径（${workbenchPath}），请改用其它前缀（如 /gitea）`,
+      {
+        code: 'ROUTE_PREFIX_RESERVED',
+        details: { workbenchPath, prefix },
+      },
+    );
+  }
+
   private view(route: ProxyRoute): ProxyRouteView {
     const live = this.registry.getView(route.id);
     if (live) {
@@ -83,10 +104,15 @@ export class ProxyService {
     const hostForUrl =
       publicHost.includes(':') && !publicHost.startsWith('[') ? `[${publicHost}]` : publicHost;
     const scheme = this.config.server.tls ? 'https' : 'http';
+    // Omit the default port for the scheme so the default gateway
+    // (0.0.0.0:80 → localhost) reports `http://localhost`, matching the CLI's
+    // portal/workbench URLs; non-default ports are always shown explicitly.
+    const defaultPort = scheme === 'https' ? 443 : 80;
+    const authority = port === defaultPort ? hostForUrl : `${hostForUrl}:${port}`;
     return {
       host: configuredHost,
       port,
-      baseUrl: `${scheme}://${hostForUrl}:${port}`,
+      baseUrl: `${scheme}://${authority}`,
     };
   }
 
@@ -110,6 +136,7 @@ export class ProxyService {
   }
 
   async create(input: ProxyRouteCreate): Promise<ProxyRouteView> {
+    this.assertPrefixAllowed(input.prefix);
     await this.assertUpstreams(input);
     const route = this.repository.create(input);
     this.registry.refresh();
@@ -117,6 +144,7 @@ export class ProxyService {
   }
 
   async update(id: string, input: ProxyRouteCreate): Promise<ProxyRouteView> {
+    this.assertPrefixAllowed(input.prefix);
     await this.assertUpstreams(input);
     let route: ProxyRoute;
     try {

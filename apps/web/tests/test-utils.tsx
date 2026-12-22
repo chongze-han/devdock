@@ -13,6 +13,7 @@ import type {
 } from '@devdock/shared';
 import { createQueryClient } from '../src/api/query-client';
 import { App } from '../src/app';
+import { getBasePath } from '../src/lib/base-path';
 
 export interface CapturedRequest {
   url: string;
@@ -65,11 +66,54 @@ export function installApi(responder: (request: CapturedRequest) => MockResult):
   return requests;
 }
 
-export function renderApp(initialPath: string) {
+/** Install (or clear, with `null`) a `<base href>` for the current test. */
+export function setDocumentBase(baseHref: string | null): void {
+  document.head.querySelectorAll('base').forEach((element) => element.remove());
+  if (baseHref === null) {
+    return;
+  }
+  const element = document.createElement('base');
+  element.setAttribute('href', baseHref);
+  document.head.prepend(element);
+}
+
+export function clearDocumentBase(): void {
+  setDocumentBase(null);
+}
+
+export interface RenderAppOptions {
+  /**
+   * Runtime base to install before rendering, e.g. `/devdock` or a full base
+   * URL `https://example.com/devdock/`. Omit to keep the current DOM base
+   * (normally none → root). Pass `''` or `'/'` to explicitly clear it.
+   */
+  base?: string;
+}
+
+export function renderApp(initialPath: string, options: RenderAppOptions = {}) {
+  if (options.base !== undefined) {
+    const trimmed = options.base.replace(/\/+$/, '');
+    setDocumentBase(trimmed ? `${trimmed}/` : null);
+  }
+  const basename = getBasePath() || '/';
+  let entry = initialPath;
+  // MemoryRouter feeds `initialEntries` through the same `stripBasename` as
+  // BrowserRouter, so entries must be full browser paths (`/devdock/repos/foo`).
+  // Accept app-relative entries too and add the base for them.
+  if (basename !== '/') {
+    const alreadyPrefixed =
+      entry === basename ||
+      entry.startsWith(`${basename}/`) ||
+      entry.startsWith(`${basename}?`) ||
+      entry.startsWith(`${basename}#`);
+    if (!alreadyPrefixed) {
+      entry = `${basename}${entry.startsWith('/') ? entry : `/${entry}`}`;
+    }
+  }
   const queryClient = createQueryClient();
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialPath]}>
+      <MemoryRouter basename={basename} initialEntries={[entry]}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -100,7 +144,7 @@ export const T0 = new Date(2026, 11, 22, 9, 0, 0).getTime();
 export const healthFixture: HealthResponse = {
   status: 'ok',
   name: 'devdock',
-  version: '0.6.1',
+  version: '0.7.0',
   uptimeSeconds: 125,
   timestamp: T0,
 };

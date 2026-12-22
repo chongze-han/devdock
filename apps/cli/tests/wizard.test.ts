@@ -11,21 +11,25 @@ import {
   activePortKeys,
   applyPorts,
   buildConfigFromAnswers,
+  buildHttpUrl,
   createDefaultAnswers,
   deriveEndpoints,
   formatHostForUrl,
-  buildHttpUrl,
   connectHost,
+  generateApiToken,
+  normalizeWorkbenchPath,
   publicHost,
+  resolveInitApiToken,
   resolveUserPath,
   serverEnvOverrides,
   suggestPorts,
+  validateApiToken,
   validatePortNumber,
   type PortMap,
   type WizardAnswers,
 } from '../src/prompts/wizard.js';
 import { resolvePortPlan } from '../src/lib/ports.js';
-import { detectLegacyConfigKeys } from '../src/lib/config.js';
+import { applyRuntimeOverrides, detectLegacyConfigKeys } from '../src/lib/config.js';
 import { cleanupDir, makeTempDir, makeTestConfig } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -45,17 +49,19 @@ function defaultAnswers(dir: string): WizardAnswers {
   return createDefaultAnswers({ cwd: dir, homeDir: join(dir, 'home'), env: {} });
 }
 
-describe('default answers (v0.4.0: no docs roots/watch, no Docker)', () => {
-  it('uses ~/.devdock, two ports, start=true and only the minimal answer keys', () => {
+describe('default answers (v0.7.0: gateway 0.0.0.0:80, workbench /devdock, no docs roots/watch)', () => {
+  it('uses ~/.devdock, 127.0.0.1:3001 control, 0.0.0.0:80 gateway, workbench /devdock, start=true', () => {
     const dir = newDir();
     const answers = createDefaultAnswers({ cwd: dir, homeDir: join(dir, 'home'), env: {} });
     expect(answers.dataDir).toBe(join(dir, 'home', '.devdock'));
     expect(answers.server).toEqual({
       host: '127.0.0.1',
       port: 3001,
-      gatewayHost: '127.0.0.1',
-      gatewayPort: 8080,
+      gatewayHost: '0.0.0.0',
+      gatewayPort: 80,
+      workbenchPath: '/devdock',
     });
+    expect(answers.apiToken).toBeUndefined();
     expect(answers.start).toBe(true);
     expect(answers.existingConfig).toBe(false);
     expect(Object.keys(answers).sort()).toEqual(
@@ -67,35 +73,63 @@ describe('default answers (v0.4.0: no docs roots/watch, no Docker)', () => {
     expect('runner' in answers).toBe(false);
   });
 
-  it('applies data-dir and server env overrides; ignores removed Gitea env vars', () => {
+  it('applies data-dir, gateway/workbench and token env overrides; ignores removed Gitea env vars', () => {
     const dir = newDir();
     const env = {
       DEVDOCK_DATA_DIR: join(dir, 'custom-data'),
       DEVDOCK_HOST: '127.0.0.1',
       DEVDOCK_PORT: '13001',
       DEVDOCK_GATEWAY_PORT: '18080',
+      DEVDOCK_GATEWAY_HOST: '127.0.0.1',
+      DEVDOCK_WORKBENCH_PATH: '/console',
+      DEVDOCK_API_TOKEN: 'env-token-0123456789abcdef',
       DEVDOCK_GITEA_WEB_PORT: '13000',
       DEVDOCK_GITEA_SSH_PORT: '12222',
       DEVDOCK_COMPOSE_PROJECT: 'devdock-e2e',
     };
     const answers = createDefaultAnswers({ cwd: dir, homeDir: join(dir, 'home'), env });
     expect(answers.dataDir).toBe(join(dir, 'custom-data'));
-    expect(answers.server).toMatchObject({ host: '127.0.0.1', port: 13001, gatewayPort: 18080 });
+    expect(answers.server).toMatchObject({
+      host: '127.0.0.1',
+      port: 13001,
+      gatewayHost: '127.0.0.1',
+      gatewayPort: 18080,
+      workbenchPath: '/console',
+    });
+    expect(answers.apiToken).toBe('env-token-0123456789abcdef');
     expect(serverEnvOverrides({})).toEqual({});
     expect(serverEnvOverrides({ DEVDOCK_PORT: '1234' })).toEqual({ port: 1234 });
+    expect(serverEnvOverrides({ DEVDOCK_WORKBENCH_PATH: '/console/panel' })).toEqual({
+      workbenchPath: '/console/panel',
+    });
+    expect(serverEnvOverrides({ DEVDOCK_WORKBENCH_PATH: '   ' })).toEqual({});
     expect(serverEnvOverrides({ DEVDOCK_GITEA_WEB_PORT: '13000' })).toEqual({});
     expect(() => serverEnvOverrides({ DEVDOCK_PORT: 'abc' })).toThrow(/DEVDOCK_PORT/);
     expect(() => serverEnvOverrides({ DEVDOCK_GATEWAY_PORT: '70000' })).toThrow(
       /DEVDOCK_GATEWAY_PORT/,
     );
+    for (const invalid of ['/', '/devdock/', 'devdock', '/a/../b', '/dev dock', '/devdock?x']) {
+      expect(() => serverEnvOverrides({ DEVDOCK_WORKBENCH_PATH: invalid }), invalid).toThrow(
+        /DEVDOCK_WORKBENCH_PATH/,
+      );
+      expect(() => serverEnvOverrides({ DEVDOCK_WORKBENCH_PATH: invalid }), invalid).toThrow(
+        /工作台路径/,
+      );
+    }
   });
 
-  it('reuses existing config values (dataDir, ports)', () => {
+  it('reuses existing config values (dataDir, ports, gateway host, workbench path, token)', () => {
     const dir = newDir();
     const existing = makeTestConfig({
       dir,
       dataDir: join(dir, 'existing-data'),
-      server: { port: 43001, gatewayPort: 48080 },
+      server: {
+        port: 43001,
+        gatewayPort: 48080,
+        gatewayHost: '127.0.0.1',
+        workbenchPath: '/console',
+      },
+      apiToken: 'existing-token-0123456789abcdef',
     });
     const answers = createDefaultAnswers({
       cwd: dir,
@@ -106,7 +140,64 @@ describe('default answers (v0.4.0: no docs roots/watch, no Docker)', () => {
     expect(answers.dataDir).toBe(join(dir, 'existing-data'));
     expect(answers.server.port).toBe(43001);
     expect(answers.server.gatewayPort).toBe(48080);
+    expect(answers.server.gatewayHost).toBe('127.0.0.1');
+    expect(answers.server.workbenchPath).toBe('/console');
+    expect(answers.apiToken).toBe('existing-token-0123456789abcdef');
     expect(answers.existingConfig).toBe(true);
+    const rebuilt = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home'), base: existing });
+    expect(rebuilt.server.workbenchPath).toBe('/console');
+    expect(rebuilt.server.apiToken).toBe('existing-token-0123456789abcdef');
+    expect(rebuilt.server.gatewayHost).toBe('127.0.0.1');
+    expect(rebuilt.server.gatewayPort).toBe(48080);
+  });
+
+  it('preserves an existing explicit legacy-looking gatewayPort 8080 instead of forcing the new default 80', () => {
+    const dir = newDir();
+    const existing = makeTestConfig({
+      dir,
+      server: { port: 43011, gatewayPort: 8080, gatewayHost: '127.0.0.1' },
+    });
+    const answers = createDefaultAnswers({
+      cwd: dir,
+      homeDir: join(dir, 'home'),
+      env: {},
+      existing,
+    });
+    expect(answers.server.gatewayPort).toBe(8080);
+    expect(answers.server.gatewayHost).toBe('127.0.0.1');
+    expect(answers.server.workbenchPath).toBe('/devdock');
+    const config = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home'), base: existing });
+    expect(config.server.gatewayPort).toBe(8080);
+    expect(config.server.gatewayHost).toBe('127.0.0.1');
+    expect(config.server.workbenchPath).toBe('/devdock');
+  });
+
+  it('DEVDOCK_API_TOKEN wins over an existing config token; existing token wins over generation', () => {
+    const dir = newDir();
+    const existing = makeTestConfig({ dir, apiToken: 'existing-token-0123456789abcdef' });
+    const envToken = 'env-token-0123456789abcdef';
+    const fromEnv = createDefaultAnswers({
+      cwd: dir,
+      homeDir: join(dir, 'home'),
+      env: { DEVDOCK_API_TOKEN: envToken },
+      existing,
+    });
+    expect(fromEnv.apiToken).toBe(envToken);
+    const fromExisting = createDefaultAnswers({
+      cwd: dir,
+      homeDir: join(dir, 'home'),
+      env: {},
+      existing,
+    });
+    expect(fromExisting.apiToken).toBe('existing-token-0123456789abcdef');
+    expect(
+      resolveInitApiToken({
+        envToken,
+        existingToken: 'existing-token-0123456789abcdef',
+        generate: true,
+        makeToken: () => 'generated-token-0123456789abcdef',
+      }),
+    ).toEqual({ token: envToken, source: 'env' });
   });
 });
 
@@ -124,8 +215,8 @@ describe('ports and paths', () => {
   });
 });
 
-describe('answers -> config (v0.4.0 docs: ignore/maxFileBytes only)', () => {
-  it('builds a valid config with default docs settings and no roots/watch/gitea/runner', () => {
+describe('answers -> config (v0.7.0 defaults: gateway 0.0.0.0:80, workbench /devdock, apiToken)', () => {
+  it('builds a valid config with default docs/gateway/workbench settings and no roots/watch/gitea/runner', () => {
     const dir = newDir();
     const answers = defaultAnswers(dir);
     const config = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home') });
@@ -147,12 +238,49 @@ describe('answers -> config (v0.4.0 docs: ignore/maxFileBytes only)', () => {
     expect(config.server).toMatchObject({
       host: '127.0.0.1',
       port: 3001,
-      gatewayHost: '127.0.0.1',
-      gatewayPort: 8080,
+      gatewayHost: '0.0.0.0',
+      gatewayPort: 80,
+      workbenchPath: '/devdock',
     });
+    expect(Object.keys(config.server).sort()).toEqual(
+      [
+        'corsOrigins',
+        'gatewayHost',
+        'gatewayPort',
+        'host',
+        'logLevel',
+        'port',
+        'workbenchPath',
+      ].sort(),
+    );
     expect(config.server.apiToken).toBeUndefined();
     expect(config.gateway).toEqual({ upstreamTimeoutMs: 30000, maxBodyBytes: 10 * 1024 * 1024 });
     expect(config.security).toEqual({ allowedUpstreamHosts: [] });
+  });
+
+  it('writes an API token supplied via answers (generated 32-char base64url), and falls back to the base token when answers omit it', () => {
+    const dir = newDir();
+    const answers = defaultAnswers(dir);
+    const token = generateApiToken();
+    answers.apiToken = token;
+    const config = buildConfigFromAnswers(answers, { homeDir: join(dir, 'home') });
+    expect(config.server.apiToken).toBe(token);
+    expect(config.server.apiToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+
+    const base = makeTestConfig({ dir, apiToken: 'base-token-0123456789abcdef' });
+    const noTokenAnswers = defaultAnswers(dir);
+    delete noTokenAnswers.apiToken;
+    const preserved = buildConfigFromAnswers(noTokenAnswers, {
+      homeDir: join(dir, 'home'),
+      base,
+    });
+    expect(preserved.server.apiToken).toBe('base-token-0123456789abcdef');
+
+    const overridden = buildConfigFromAnswers(
+      { ...noTokenAnswers, apiToken: 'answer-token-0123456789abcdef' },
+      { homeDir: join(dir, 'home'), base },
+    );
+    expect(overridden.server.apiToken).toBe('answer-token-0123456789abcdef');
   });
 
   it('preserves advanced fields from the base config (docs ignore/maxFileBytes, apiToken, tls, gateway, security, cors)', () => {
@@ -190,6 +318,7 @@ describe('answers -> config (v0.4.0 docs: ignore/maxFileBytes only)', () => {
     expect(config.server.logLevel).toBe('debug');
     expect(config.server.port).toBe(45001);
     expect(config.server.gatewayPort).toBe(44808);
+    expect(config.server.workbenchPath).toBe(base.server.workbenchPath);
   });
 
   it('rejects non-loopback bindings without an apiToken and resolves ~ dataDir', () => {
@@ -215,17 +344,60 @@ describe('answers -> config (v0.4.0 docs: ignore/maxFileBytes only)', () => {
   });
 });
 
-describe('derived endpoints', () => {
-  it('derives control and gateway URLs only', () => {
+describe('derived endpoints (control, portal, workbench)', () => {
+  it('derives control, gateway/portal and workbench URLs; gateway 0.0.0.0 → localhost', () => {
     const dir = newDir();
     const config = makeTestConfig({ dir, server: { port: 45001, gatewayPort: 45002 } });
     const endpoints = deriveEndpoints(config);
     expect(endpoints).toEqual({
       controlUrl: 'http://127.0.0.1:45001/',
-      gatewayUrl: 'http://127.0.0.1:45002/',
+      gatewayUrl: 'http://localhost:45002/',
+      portalUrl: 'http://localhost:45002/',
+      workbenchUrl: 'http://localhost:45002/devdock/',
     });
-    expect(Object.keys(endpoints).sort()).toEqual(['controlUrl', 'gatewayUrl']);
+    expect(Object.keys(endpoints).sort()).toEqual([
+      'controlUrl',
+      'gatewayUrl',
+      'portalUrl',
+      'workbenchUrl',
+    ]);
     expect(JSON.stringify(endpoints)).not.toMatch(/gitea|runner/i);
+  });
+
+  it('new defaults omit :80: portal http://localhost/, workbench http://localhost/devdock/', () => {
+    const dir = newDir();
+    const config = makeTestConfig({ dir });
+    expect(config.server.gatewayHost).toBe('0.0.0.0');
+    expect(config.server.gatewayPort).toBe(80);
+    expect(config.server.workbenchPath).toBe('/devdock');
+    expect(deriveEndpoints(config)).toEqual({
+      controlUrl: 'http://127.0.0.1:3001/',
+      gatewayUrl: 'http://localhost/',
+      portalUrl: 'http://localhost/',
+      workbenchUrl: 'http://localhost/devdock/',
+    });
+  });
+
+  it('honours custom workbenchPath, gatewayHost and non-80 ports', () => {
+    const dir = newDir();
+    const config = makeTestConfig({
+      dir,
+      server: { gatewayHost: '192.168.1.50', gatewayPort: 8080, workbenchPath: '/console/panel' },
+    });
+    const endpoints = deriveEndpoints(config);
+    expect(endpoints.gatewayUrl).toBe('http://192.168.1.50:8080/');
+    expect(endpoints.portalUrl).toBe('http://192.168.1.50:8080/');
+    expect(endpoints.workbenchUrl).toBe('http://192.168.1.50:8080/console/panel/');
+    expect(endpoints.controlUrl).toBe('http://127.0.0.1:3001/');
+
+    const loopback = makeTestConfig({
+      dir: newDir(),
+      server: { gatewayHost: '127.0.0.1', gatewayPort: 80, workbenchPath: '/console' },
+    });
+    expect(deriveEndpoints(loopback).workbenchUrl).toBe('http://127.0.0.1/console/');
+    expect(normalizeWorkbenchPath('/console/')).toBe('/console');
+    expect(normalizeWorkbenchPath('console')).toBe('/console');
+    expect(normalizeWorkbenchPath('/')).toBe('/');
   });
 
   it('maps wildcard hosts for display and URL formatting', () => {
@@ -239,6 +411,86 @@ describe('derived endpoints', () => {
     expect(formatHostForUrl('127.0.0.1')).toBe('127.0.0.1');
     expect(buildHttpUrl('0.0.0.0', 3001)).toBe('http://localhost:3001/');
     expect(buildHttpUrl('::1', 3001, '/x')).toBe('http://[::1]:3001/x');
+    expect(buildHttpUrl('0.0.0.0', 80)).toBe('http://localhost/');
+    expect(buildHttpUrl('0.0.0.0', 80, '/devdock/')).toBe('http://localhost/devdock/');
+    expect(buildHttpUrl('example.com', 80, '/x')).toBe('http://example.com/x');
+    expect(buildHttpUrl('::1', 80)).toBe('http://[::1]/');
+    expect(buildHttpUrl('127.0.0.1', 8080)).toBe('http://127.0.0.1:8080/');
+    expect(buildHttpUrl('0.0.0.0', 8080, '/devdock/')).toBe('http://localhost:8080/devdock/');
+  });
+});
+
+describe('API token helpers', () => {
+  it('generates 24 random bytes as a 32-char base64url token (192 bits, schema-compatible)', () => {
+    const token = generateApiToken();
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(token).toHaveLength(32);
+    expect(Buffer.from(token, 'base64url')).toHaveLength(24);
+    expect(generateApiToken()).not.toBe(token);
+    expect(generateApiToken((size) => new Uint8Array(size).fill(0xff))).toBe('_'.repeat(32));
+    expect(validateApiToken(token)).toBeUndefined();
+    expect(validateApiToken('x'.repeat(16))).toBeUndefined();
+    expect(validateApiToken('x'.repeat(256))).toBeUndefined();
+    expect(validateApiToken('x'.repeat(15))).toMatch(/16-256/);
+    expect(validateApiToken('x'.repeat(257))).toMatch(/16-256/);
+  });
+
+  it('resolveInitApiToken priority: env > existing > generated > none (never generates unless asked)', () => {
+    const envToken = 'env-token-0123456789abcdef';
+    const existingToken = 'existing-token-0123456789abcdef';
+    const generated = 'generated-token-0123456789abcdef';
+    const makeToken = (): string => generated;
+
+    expect(resolveInitApiToken({ envToken, existingToken, generate: true, makeToken })).toEqual({
+      token: envToken,
+      source: 'env',
+    });
+    expect(
+      resolveInitApiToken({ envToken: '  ', existingToken, generate: true, makeToken }),
+    ).toEqual({ token: existingToken, source: 'existing' });
+    expect(resolveInitApiToken({ existingToken: '', generate: true, makeToken })).toEqual({
+      token: generated,
+      source: 'generated',
+    });
+    expect(resolveInitApiToken({ generate: false, makeToken })).toEqual({
+      token: null,
+      source: 'none',
+    });
+    expect(resolveInitApiToken({})).toEqual({ token: null, source: 'none' });
+  });
+});
+
+describe('runtime env overrides (DEVDOCK_WORKBENCH_PATH / gateway)', () => {
+  it('applyRuntimeOverrides applies workbench path + gateway host/port and rejects invalid workbench paths', () => {
+    const dir = newDir();
+    const config = makeTestConfig({ dir });
+    const effective = applyRuntimeOverrides(config, {
+      DEVDOCK_WORKBENCH_PATH: '/console',
+      DEVDOCK_GATEWAY_HOST: '127.0.0.1',
+      DEVDOCK_GATEWAY_PORT: '8080',
+    });
+    expect(effective.server.workbenchPath).toBe('/console');
+    expect(effective.server.gatewayHost).toBe('127.0.0.1');
+    expect(effective.server.gatewayPort).toBe(8080);
+    expect(effective.server.host).toBe('127.0.0.1');
+    expect(effective.server.port).toBe(3001);
+    expect(deriveEndpoints(effective)).toEqual({
+      controlUrl: 'http://127.0.0.1:3001/',
+      gatewayUrl: 'http://127.0.0.1:8080/',
+      portalUrl: 'http://127.0.0.1:8080/',
+      workbenchUrl: 'http://127.0.0.1:8080/console/',
+    });
+    // Original config is untouched.
+    expect(config.server.workbenchPath).toBe('/devdock');
+    expect(config.server.gatewayHost).toBe('0.0.0.0');
+    expect(config.server.gatewayPort).toBe(80);
+
+    expect(() => applyRuntimeOverrides(config, { DEVDOCK_WORKBENCH_PATH: '/devdock/' })).toThrow(
+      /DEVDOCK_WORKBENCH_PATH/,
+    );
+    expect(() => applyRuntimeOverrides(config, { DEVDOCK_WORKBENCH_PATH: '/' })).toThrow(
+      /工作台路径/,
+    );
   });
 });
 

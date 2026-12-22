@@ -28,6 +28,8 @@ export const envSchema = z.preprocess(
     DEVDOCK_PORT: z.coerce.number().int().min(1).max(65535).optional(),
     DEVDOCK_GATEWAY_HOST: z.string().trim().min(1).max(255).optional(),
     DEVDOCK_GATEWAY_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+    /** Built-in workbench path on the gateway (default /devdock); fully validated by the shared config schema on override. */
+    DEVDOCK_WORKBENCH_PATH: z.string().trim().min(1).max(120).optional(),
     DEVDOCK_LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
     DEVDOCK_API_TOKEN: z.string().trim().min(16).max(256).optional(),
     DEVDOCK_WEB_DIST_DIR: z.string().trim().min(1).max(4096).optional(),
@@ -72,6 +74,9 @@ export function applyEnvOverrides(base: DevdockConfig, env: ServerEnv): DevdockC
     ...(env.DEVDOCK_PORT === undefined ? {} : { port: env.DEVDOCK_PORT }),
     ...(env.DEVDOCK_GATEWAY_HOST === undefined ? {} : { gatewayHost: env.DEVDOCK_GATEWAY_HOST }),
     ...(env.DEVDOCK_GATEWAY_PORT === undefined ? {} : { gatewayPort: env.DEVDOCK_GATEWAY_PORT }),
+    ...(env.DEVDOCK_WORKBENCH_PATH === undefined
+      ? {}
+      : { workbenchPath: env.DEVDOCK_WORKBENCH_PATH }),
     ...(env.DEVDOCK_LOG_LEVEL === undefined ? {} : { logLevel: env.DEVDOCK_LOG_LEVEL }),
     ...(env.DEVDOCK_API_TOKEN === undefined ? {} : { apiToken: env.DEVDOCK_API_TOKEN }),
   };
@@ -79,9 +84,12 @@ export function applyEnvOverrides(base: DevdockConfig, env: ServerEnv): DevdockC
   const merged: DevdockConfig = { ...base, server };
   const result = devdockConfigSchema.safeParse(merged);
   if (!result.success) {
-    throw new ConfigError('环境变量覆盖后配置无效，请检查 DEVDOCK_HOST/PORT/GATEWAY_*/API_TOKEN', {
-      details: { issues: envIssues(result.error) },
-    });
+    throw new ConfigError(
+      '环境变量覆盖后配置无效，请检查 DEVDOCK_HOST/PORT/GATEWAY_*/WORKBENCH_PATH/API_TOKEN',
+      {
+        details: { issues: envIssues(result.error) },
+      },
+    );
   }
   return result.data;
 }

@@ -4,9 +4,24 @@ import {
   DEFAULT_CORS_ORIGINS,
   DEFAULT_IGNORED_DIRS,
   DEFAULT_PORTS,
+  DEFAULT_WORKBENCH_PATH,
 } from './constants.js';
 
 const portSchema = z.number().int().min(1).max(65535);
+const WORKBENCH_PATH_PATTERN = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*)$/u;
+
+/**
+ * The workbench is a non-root gateway path; `/` is reserved for the gateway
+ * landing page. Values must already be normalized (leading slash, no trailing
+ * slash, no `.`/`..` segments, no query/hash).
+ */
+export function isValidWorkbenchPath(value: string): boolean {
+  return (
+    WORKBENCH_PATH_PATTERN.test(value) &&
+    value !== '/' &&
+    !value.split('/').some((segment) => segment === '.' || segment === '..')
+  );
+}
 
 export const configTlsSchema = z
   .object({
@@ -34,8 +49,18 @@ export const configServerSchema = z
   .object({
     host: z.string().trim().min(1).max(255).default('127.0.0.1'),
     port: portSchema.default(DEFAULT_PORTS.control),
-    gatewayHost: z.string().trim().min(1).max(255).default('127.0.0.1'),
+    gatewayHost: z.string().trim().min(1).max(255).default('0.0.0.0'),
     gatewayPort: portSchema.default(DEFAULT_PORTS.gateway),
+    workbenchPath: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .default(DEFAULT_WORKBENCH_PATH)
+      .refine(
+        (value) => isValidWorkbenchPath(value),
+        '工作台路径必须是非根路径（如 /devdock），以 / 开头且不以 / 结尾，仅含 URL 安全字符',
+      ),
     corsOrigins: z
       .array(z.string().url())
       .max(50)
@@ -98,8 +123,9 @@ export const devdockConfigSchema = z
     server: configServerSchema.default({
       host: '127.0.0.1',
       port: DEFAULT_PORTS.control,
-      gatewayHost: '127.0.0.1',
+      gatewayHost: '0.0.0.0',
       gatewayPort: DEFAULT_PORTS.gateway,
+      workbenchPath: DEFAULT_WORKBENCH_PATH,
       corsOrigins: [...DEFAULT_CORS_ORIGINS],
       logLevel: 'info',
     }),

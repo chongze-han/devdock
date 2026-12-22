@@ -6,10 +6,15 @@ import { docListQueryJsonSchema, reindexBodyJsonSchema } from './docs.schema.js'
 
 export interface DocsRoutesOptions {
   service: DocsService;
+  /** Configured `server.workbenchPath` for response-only in-doc link prefixing. */
+  workbenchPath: string;
 }
 
 export function registerDocsRoutes(app: FastifyInstance, options: DocsRoutesOptions): void {
-  const controller = new DocsController({ service: options.service });
+  const controller = new DocsController({
+    service: options.service,
+    workbenchPath: options.workbenchPath,
+  });
   const tags = ['docs'];
 
   app.get(

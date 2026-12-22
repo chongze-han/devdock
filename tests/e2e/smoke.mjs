@@ -22,6 +22,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 const controlUrl = (process.env.E2E_CONTROL_URL ?? 'http://127.0.0.1:3001').replace(/\/$/, '');
 const gatewayUrl = (process.env.E2E_GATEWAY_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
 const apiToken = process.env.E2E_API_TOKEN ?? '';
+const workbenchPath = (process.env.E2E_WORKBENCH_PATH ?? '/devdock').replace(/\/+$/, '');
 const repoUrl = process.env.E2E_REPO_URL;
 const repoFolder = process.env.E2E_REPO_FOLDER;
 const repoRef = process.env.E2E_REPO_REF;
@@ -246,6 +247,49 @@ try {
     );
   });
 
+  await step('gateway portal and /devdock workbench entry', async () => {
+    assert.equal(workbenchPath, '/devdock', 'smoke expects the default workbench path');
+    const portal = await fetch(`${gatewayUrl}/`);
+    assert.equal(portal.status, 200);
+    assert.match(portal.headers.get('content-type') ?? '', /text\/html/);
+    const portalHtml = await portal.text();
+    assert.match(portalHtml, /服务导航|devdock/);
+    assert.ok(portalHtml.includes(`${workbenchPath}/`), 'portal links to the workbench');
+    const redirect = await fetch(`${gatewayUrl}${workbenchPath}`, { redirect: 'manual' });
+    assert.ok([301, 302, 307, 308].includes(redirect.status), 'bare workbench path redirects');
+    assert.equal(redirect.headers.get('location'), `${workbenchPath}/`);
+
+    const workbench = await fetch(`${gatewayUrl}${workbenchPath}/`);
+    assert.equal(workbench.status, 200);
+    const workbenchHtml = await workbench.text();
+    assert.ok(
+      workbenchHtml.includes(`<base href="${workbenchPath}/">`),
+      'gateway workbench HTML carries the /devdock base href',
+    );
+    assert.match(workbenchHtml, /theme-boot\.js/);
+    const boot = await fetch(`${gatewayUrl}${workbenchPath}/theme-boot.js`);
+    assert.equal(boot.status, 200);
+
+    const health = await fetch(`${gatewayUrl}${workbenchPath}/api/v1/health`);
+    assert.equal(health.status, 200);
+    const denied = await fetch(`${gatewayUrl}${workbenchPath}/api/v1/docs/stats`);
+    assert.equal(
+      denied.status,
+      apiToken ? 401 : 403,
+      'workbench API requires a configured token (401 when configured, gateway 403 when unset)',
+    );
+    if (apiToken) {
+      const allowed = await fetch(`${gatewayUrl}${workbenchPath}/api/v1/docs/stats`, {
+        headers: apiHeaders(),
+      });
+      assert.equal(allowed.status, 200, 'gateway workbench API accepts the API token');
+      const detail = await fetch(`${gatewayUrl}${workbenchPath}/api/v1/docs`, {
+        headers: apiHeaders(),
+      });
+      assert.equal(detail.status, 200);
+    }
+  });
+
   let repoCard;
   await step('repository discovery finds the docs folders', async () => {
     const { response, json, text } = await api('/docs/repos/discover', {
@@ -406,6 +450,7 @@ try {
     const docRoot = docRootName;
     const asset = await fetch(
       `${controlUrl}/api/v1/assets/${encodeURIComponent(docRoot)}/assets/research-loop.svg`,
+      { headers: apiHeaders() },
     );
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get('content-type') ?? '', /image\/svg\+xml/);
@@ -416,7 +461,7 @@ try {
       `/api/v1/assets/${encodeURIComponent(docRoot)}/%2e%2e/%2e%2e/etc/passwd`,
       `/api/v1/docs/${encodeURIComponent(docRoot)}/..%2F..%2Fpackage.json`,
     ]) {
-      const response = await fetch(`${controlUrl}${attack}`);
+      const response = await fetch(`${controlUrl}${attack}`, { headers: apiHeaders() });
       assert.ok([400, 404].includes(response.status), `${attack} -> ${response.status}`);
     }
   });
@@ -490,6 +535,11 @@ try {
       },
     });
     assert.equal(updated.response.status, 200, updated.text);
+    const portal = await fetch(`${gatewayUrl}/`);
+    assert.equal(portal.status, 200);
+    const portalHtml = await portal.text();
+    assert.ok(portalHtml.includes('e2e-echo'), 'portal lists the manually added route');
+    assert.ok(portalHtml.includes('/__e2e/'), 'portal links the route prefix');
   });
 
   await step('HTTP proxy: headers, request-id, query, body streaming and 2MB upload', async () => {

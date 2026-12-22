@@ -9,6 +9,11 @@ import {
 } from '@devdock/shared';
 import { extractRawTail } from '../../lib/raw-url.js';
 import { parseInput } from '../../lib/validation.js';
+import {
+  WORKBENCH_PATH_HEADER,
+  resolveWorkbenchBase,
+  rewriteDocHtmlForBase,
+} from '../../lib/workbench.js';
 import type { DocsService } from './docs.service.js';
 
 const DOCS_PREFIX = '/api/v1/docs/';
@@ -30,13 +35,17 @@ function normalizeExtension(ext: string): string {
 
 export interface DocsControllerOptions {
   service: DocsService;
+  /** Configured `server.workbenchPath`; only this exact header value prefixes in-doc links. */
+  workbenchPath: string;
 }
 
 export class DocsController {
   private readonly service: DocsService;
+  private readonly workbenchPath: string;
 
   constructor(options: DocsControllerOptions) {
     this.service = options.service;
+    this.workbenchPath = options.workbenchPath;
   }
 
   list = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
@@ -61,7 +70,15 @@ export class DocsController {
       return;
     }
     const id = decodeWildcard(rawTail, 'INVALID_DOC_ID');
-    reply.code(200).send(await this.service.get(id));
+    const doc = await this.service.get(id);
+    // When requested through the gateway's built-in workbench, prefix site
+    // links so `/devdock/docs/...` and `/devdock/api/v1/assets/...` resolve on
+    // the gateway origin. The transformation is response-only (never written
+    // back to the DB); direct control-port requests (no matching header) keep
+    // the canonical `/docs/...` and `/api/v1/assets/...` links.
+    const base = resolveWorkbenchBase(request.headers[WORKBENCH_PATH_HEADER], this.workbenchPath);
+    const payload = base === null ? doc : { ...doc, html: rewriteDocHtmlForBase(doc.html, base) };
+    reply.code(200).send(payload);
   };
 
   asset = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {

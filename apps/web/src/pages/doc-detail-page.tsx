@@ -9,6 +9,7 @@ import { useAuthorizedImages } from '../hooks/use-authorized-images';
 import { useDocumentTitle } from '../hooks/use-document-title';
 import { useStoredApiToken } from '../hooks/use-stored-api-token';
 import { CATEGORY_LABELS } from '../lib/categories';
+import { stripBasePath } from '../lib/base-path';
 import { cx } from '../lib/class-names';
 import { docIdFromPathname } from '../lib/doc-id';
 import { ApiError } from '../lib/errors';
@@ -178,9 +179,15 @@ export function DocDetailPage() {
   }
 
   /**
-   * Intercept internal `/docs/...` links inside server-rendered Markdown so
-   * React Router handles them without a full page reload. Hash-only links use
-   * native scrolling; external links keep `target="_blank"` + `rel`.
+   * Intercept internal document/app links inside server-rendered Markdown so
+   * React Router handles them without a full page reload.
+   *
+   * Behind the gateway the server prefixes both `/docs/...` links and asset
+   * URLs with the workbench path (`/devdock/docs/...`); direct connections keep
+   * the root form. Both are normalized with `stripBasePath` before navigating
+   * so React Router's basename adds the prefix exactly once. Hash-only links,
+   * external links, new-window/download links and modifier/middle clicks keep
+   * their native browser behavior.
    */
   function handleContentClick(event: MouseEvent<HTMLDivElement>): void {
     if (
@@ -202,18 +209,45 @@ export function DocDetailPage() {
       return;
     }
     const href = anchor.getAttribute('href');
-    if (!href || href.startsWith('#')) {
+    if (!href || href.startsWith('#') || href.startsWith('//')) {
       return;
     }
+    if (
+      (anchor.target && anchor.target.toLowerCase() !== '_self') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+    // Keep pre-existing behavior: only root-relative/app-absolute links are
+    // intercepted; relative Markdown links are left to the browser.
+    if (!href.startsWith('/') && !/^https?:/i.test(href)) {
+      return;
+    }
+    let url: URL;
+    let documentUrl: URL;
+    try {
+      documentUrl = new URL(document.baseURI);
+      url = new URL(href, document.baseURI);
+    } catch {
+      return;
+    }
+    if (
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.origin !== documentUrl.origin
+    ) {
+      return;
+    }
+    const pathname = stripBasePath(url.pathname);
+    const isNonPageAsset =
+      pathname.startsWith('/api/') ||
+      pathname.startsWith('/assets/') ||
+      pathname === '/theme-boot.js';
     const internal =
-      href.startsWith('/docs/') ||
-      (href.startsWith('/') &&
-        !href.startsWith('//') &&
-        !href.startsWith('/api/') &&
-        !href.startsWith('/assets/'));
+      pathname.startsWith('/docs/') ||
+      (pathname.startsWith('/') && !pathname.startsWith('//') && !isNonPageAsset);
     if (internal) {
       event.preventDefault();
-      void navigate(href);
+      void navigate(`${pathname}${url.search}${url.hash}`);
     }
   }
 

@@ -137,8 +137,9 @@ describe('createDefaultConfig', () => {
     expect(config.server).toEqual({
       host: '127.0.0.1',
       port: 3001,
-      gatewayHost: '127.0.0.1',
-      gatewayPort: 8080,
+      gatewayHost: '0.0.0.0',
+      gatewayPort: 80,
+      workbenchPath: '/devdock',
       corsOrigins: ['http://localhost:5173', 'http://127.0.0.1:5173'],
       logLevel: 'info',
     });

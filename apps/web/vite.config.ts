@@ -21,6 +21,9 @@ export default ({ mode }: { mode: string }): DevdockWebConfig => {
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:3001';
 
   return {
+    // Relative asset URLs so the same build works at `/` and under a runtime
+    // base such as `/devdock/` (injected as `<base href="...">` by the server).
+    base: './',
     plugins: [react()],
     server: {
       port: 5173,

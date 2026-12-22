@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { saveConfig } from '@devdock/core/config';
 import {
   createWorkspace,
+  errorOf,
   makeConfig,
   rawHttpRequest,
   seedWorkspaceRepo,
@@ -104,7 +105,7 @@ describe('server entry point (tsx source mode)', () => {
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
     expect(health.name).toBe('devdock');
-    expect(health.version).toBe('0.6.1');
+    expect(health.version).toBe('0.7.0');
     expect(typeof health.uptimeSeconds).toBe('number');
 
     // The log file (pino JSON, parent dirs auto-created) records startup, the
@@ -120,6 +121,10 @@ describe('server entry point (tsx source mode)', () => {
     expect(startedLine).toBeDefined();
     expect(String(startedLine?.controlUrl)).toBe(control);
     expect(String(startedLine?.gatewayUrl)).toBe(gateway);
+    // v0.7: startup log exposes the root portal + built-in workbench URLs.
+    expect(String(startedLine?.portalUrl)).toBe(`${gateway}/`);
+    expect(String(startedLine?.workbenchUrl)).toBe(`${gateway}/devdock/`);
+    expect(startedLine?.workbenchPath).toBe('/devdock');
     expect(
       logLines.some((line) => line.msg === 'initial reindex completed' && line.indexed === 1),
     ).toBe(true);
@@ -130,6 +135,32 @@ describe('server entry point (tsx source mode)', () => {
     expect(healthLine?.requestId).toEqual(expect.any(String));
     expect(healthLine?.method).toBe('GET');
     expect(typeof healthLine?.durationMs).toBe('number');
+
+    // v0.7 gateway built-ins (real control + real web dist):
+    //  - `/` renders the server-side service portal (no route configured yet);
+    //  - `/devdock/` proxies the Web workbench shell with an injected base;
+    //  - `/devdock/api/v1/health` works without a token, other APIs are blocked
+    //    by the gateway because this config has no apiToken.
+    const portalResponse = await rawHttpRequest(gateway, { path: '/' });
+    expect(portalResponse.status).toBe(200);
+    expect(portalResponse.headers['content-type']).toContain('text/html');
+    expect(portalResponse.text).toContain('服务导航');
+    expect(portalResponse.text).toContain('href="/devdock/"');
+    expect(portalResponse.text).toContain('还没有手动添加的代理服务');
+    expect(portalResponse.headers['cache-control']).toBe('no-store');
+
+    const workbenchShell = await rawHttpRequest(gateway, { path: '/devdock/' });
+    expect(workbenchShell.status).toBe(200);
+    expect(workbenchShell.headers['content-type']).toContain('text/html');
+    expect(workbenchShell.text).toContain('<base href="/devdock/">');
+    expect(workbenchShell.text).toContain('id="root"');
+
+    const workbenchHealth = await rawHttpRequest(gateway, { path: '/devdock/api/v1/health' });
+    expect(workbenchHealth.status).toBe(200);
+    expect(JSON.parse(workbenchHealth.text)).toMatchObject({ status: 'ok', name: 'devdock' });
+    const workbenchBlocked = await rawHttpRequest(gateway, { path: '/devdock/api/v1/docs' });
+    expect(workbenchBlocked.status).toBe(403);
+    expect(errorOf(workbenchBlocked).code).toBe('WORKBENCH_TOKEN_REQUIRED');
 
     // Real indexer + docs API.
     const listResponse = await fetch(`${control}/api/v1/docs`);

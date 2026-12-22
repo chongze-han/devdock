@@ -1,8 +1,11 @@
+import { randomBytes as nodeRandomBytes } from 'node:crypto';
 import { isAbsolute, join, resolve } from 'node:path';
 import {
   CONFIG_VERSION,
   DEFAULT_PORTS,
+  DEFAULT_WORKBENCH_PATH,
   devdockConfigSchema,
+  isValidWorkbenchPath,
   type DevdockConfig,
   type DevdockConfigInput,
 } from '@devdock/shared';
@@ -11,11 +14,11 @@ import { homeDirFromEnv } from '../lib/home.js';
 export { homeDirFromEnv };
 
 /**
- * Pure init-wizard logic (v0.4.0 docs-repository model):
- * answers -> config, port suggestions and default answers. There is no local
- * docs-root / watch configuration anymore: document sources are GitHub/Gitea
- * repositories registered through the control API. No prompt library or I/O is
- * imported here so every function is unit-testable.
+ * Pure init-wizard logic (v0.7.0: gateway workbench / portal / API token):
+ * answers -> config, port suggestions, endpoint URLs and API-token helpers.
+ * There is no local docs-root / watch configuration: document sources are
+ * GitHub/Gitea repositories registered through the control API. No prompt
+ * library or I/O is imported here so every function is unit-testable.
  */
 
 export const PORT_KEYS = ['control', 'gateway'] as const;
@@ -32,11 +35,14 @@ export interface ServerAnswers {
   port: number;
   gatewayHost: string;
   gatewayPort: number;
+  /** Gateway prefix exposing the Web workbench (default `/devdock`; `/` is the portal). */
+  workbenchPath: string;
 }
 
 /**
- * Answers collected by the init wizard (v0.4.0): only the data dir, the two
- * listen ports and whether to start the server after writing the config.
+ * Answers collected by the init wizard (v0.7.0): data dir, the two listen
+ * addresses, the gateway workbench path, whether to start the server and the
+ * optional API token chosen for the workbench.
  */
 export interface WizardAnswers {
   cwd: string;
@@ -45,6 +51,77 @@ export interface WizardAnswers {
   server: ServerAnswers;
   start: boolean;
   existingConfig: boolean;
+  /**
+   * `server.apiToken` selected during init (env > existing > generated).
+   * Absent/empty means "no token" (only possible when the user declines the
+   * interactive prompt); `buildConfigFromAnswers` falls back to the base
+   * config's token when this field is absent.
+   */
+  apiToken?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* API token helpers (pure, testable)                                  */
+/* ------------------------------------------------------------------ */
+
+export const API_TOKEN_BYTES = 24;
+export const API_TOKEN_MIN_LENGTH = 16;
+export const API_TOKEN_MAX_LENGTH = 256;
+
+export type ApiTokenSource = 'env' | 'existing' | 'generated' | 'none';
+
+export interface ApiTokenPlan {
+  token: string | null;
+  source: ApiTokenSource;
+}
+
+/** Validate a user-provided API token (config schema: 16-256 chars). */
+export function validateApiToken(value: string): string | undefined {
+  const length = value.trim().length;
+  if (length < API_TOKEN_MIN_LENGTH || length > API_TOKEN_MAX_LENGTH) {
+    return `API 令牌长度必须为 ${API_TOKEN_MIN_LENGTH}-${API_TOKEN_MAX_LENGTH} 个字符`;
+  }
+  return undefined;
+}
+
+/**
+ * Generate a URL-safe API token: 24 random bytes → 32 base64url characters
+ * (192 bits of entropy, matches server.apiToken 16-256 chars). The random
+ * source is injectable for deterministic tests.
+ */
+export function generateApiToken(
+  randomBytes: (size: number) => Uint8Array = nodeRandomBytes,
+): string {
+  return Buffer.from(randomBytes(API_TOKEN_BYTES)).toString('base64url');
+}
+
+/**
+ * Decide which API token init should use:
+ * 1. `DEVDOCK_API_TOKEN` env (highest priority, never regenerated);
+ * 2. token already present in the existing config (kept so Web/CLI sessions
+ *    do not break on every init);
+ * 3. a freshly generated token when `generate` is true (`--yes` / interactive
+ *    confirm default yes);
+ * 4. none (interactive user declined → gateway workbench API calls are denied).
+ */
+export function resolveInitApiToken(options: {
+  envToken?: string;
+  existingToken?: string;
+  generate?: boolean;
+  makeToken?: () => string;
+}): ApiTokenPlan {
+  const env = options.envToken?.trim();
+  if (env !== undefined && env.length > 0) {
+    return { token: env, source: 'env' };
+  }
+  const existing = options.existingToken?.trim();
+  if (existing !== undefined && existing.length > 0) {
+    return { token: existing, source: 'existing' };
+  }
+  if (options.generate === true) {
+    return { token: (options.makeToken ?? generateApiToken)(), source: 'generated' };
+  }
+  return { token: null, source: 'none' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -88,6 +165,7 @@ export interface ServerEnvOverrides {
   port?: number;
   gatewayHost?: string;
   gatewayPort?: number;
+  workbenchPath?: string;
 }
 
 /** Parse the server-related environment overrides (invalid values throw). */
@@ -100,6 +178,15 @@ export function serverEnvOverrides(env: NodeJS.ProcessEnv = process.env): Server
   const gatewayHost = env.DEVDOCK_GATEWAY_HOST?.trim();
   if (gatewayHost !== undefined && gatewayHost.length > 0) {
     overrides.gatewayHost = gatewayHost;
+  }
+  const workbenchPath = env.DEVDOCK_WORKBENCH_PATH?.trim();
+  if (workbenchPath !== undefined && workbenchPath.length > 0) {
+    if (!isValidWorkbenchPath(workbenchPath)) {
+      throw new Error(
+        '环境变量 DEVDOCK_WORKBENCH_PATH 无效：工作台路径必须是非根路径（如 /devdock），以 / 开头且不以 / 结尾，仅含 URL 安全字符（不能包含 .、..、?、#）',
+      );
+    }
+    overrides.workbenchPath = workbenchPath;
   }
   for (const [name, key] of [
     ['DEVDOCK_PORT', 'port'],
@@ -137,6 +224,11 @@ export function createDefaultAnswers(options: CreateDefaultAnswersOptions): Wiza
   const envServer = serverEnvOverrides(env);
 
   const envDataDir = env.DEVDOCK_DATA_DIR?.trim();
+  const tokenPlan = resolveInitApiToken({
+    envToken: env.DEVDOCK_API_TOKEN,
+    existingToken: existing?.server.apiToken,
+    generate: false,
+  });
   const dataDir =
     envDataDir !== undefined && envDataDir.length > 0
       ? envDataDir
@@ -151,11 +243,14 @@ export function createDefaultAnswers(options: CreateDefaultAnswersOptions): Wiza
     server: {
       host: envServer.host ?? existing?.server.host ?? '127.0.0.1',
       port: envServer.port ?? existing?.server.port ?? DEFAULT_PORTS.control,
-      gatewayHost: envServer.gatewayHost ?? existing?.server.gatewayHost ?? '127.0.0.1',
+      gatewayHost: envServer.gatewayHost ?? existing?.server.gatewayHost ?? '0.0.0.0',
       gatewayPort: envServer.gatewayPort ?? existing?.server.gatewayPort ?? DEFAULT_PORTS.gateway,
+      workbenchPath:
+        envServer.workbenchPath ?? existing?.server.workbenchPath ?? DEFAULT_WORKBENCH_PATH,
     },
     start: true,
     existingConfig: existing !== null,
+    ...(tokenPlan.token !== null ? { apiToken: tokenPlan.token } : {}),
   };
 }
 
@@ -171,8 +266,9 @@ export interface BuildConfigOptions {
 
 /**
  * Build a validated DevdockConfig from wizard answers. `docs` only carries
- * `ignore` / `maxFileBytes` (preserved from the base config, defaults
- * otherwise); `docs.roots` / `docs.watch` are never written.
+ * `ignore` / `maxFileBytes`; `docs.roots` / `docs.watch` are never written.
+ * `server.workbenchPath` is always written; `server.apiToken` comes from the
+ * answers, falling back to the base config's token when absent.
  */
 export function buildConfigFromAnswers(
   answers: WizardAnswers,
@@ -181,6 +277,7 @@ export function buildConfigFromAnswers(
   const homeDir = options.homeDir ?? answers.homeDir;
   const base = options.base ?? null;
   const dataDir = resolveUserPath(answers.dataDir, answers.cwd, homeDir);
+  const apiToken = answers.apiToken?.trim();
 
   const input: DevdockConfigInput = {
     version: CONFIG_VERSION,
@@ -193,14 +290,19 @@ export function buildConfigFromAnswers(
       port: answers.server.port,
       gatewayHost: answers.server.gatewayHost.trim(),
       gatewayPort: answers.server.gatewayPort,
+      workbenchPath: answers.server.workbenchPath.trim(),
       ...(base !== null
         ? {
             corsOrigins: base.server.corsOrigins,
             logLevel: base.server.logLevel,
-            ...(base.server.apiToken !== undefined ? { apiToken: base.server.apiToken } : {}),
             ...(base.server.tls !== undefined ? { tls: base.server.tls } : {}),
           }
         : {}),
+      ...(apiToken !== undefined && apiToken.length > 0
+        ? { apiToken }
+        : base?.server.apiToken !== undefined
+          ? { apiToken: base.server.apiToken }
+          : {}),
     },
     ...(base !== null ? { gateway: base.gateway, security: base.security } : {}),
   };
@@ -238,19 +340,45 @@ export function formatHostForUrl(host: string): string {
 
 export function buildHttpUrl(host: string, port: number, pathname = '/'): string {
   const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
-  return `http://${formatHostForUrl(publicHost(host))}:${port}${normalizedPath}`;
+  // Standard HTTP port 80 is omitted from user-facing URLs (http://host/…).
+  const portPart = port === 80 ? '' : `:${port}`;
+  return `http://${formatHostForUrl(publicHost(host))}${portPart}${normalizedPath}`;
+}
+
+/** Normalize a workbench path for URL display (leading slash, no trailing slash except root). */
+export function normalizeWorkbenchPath(value: string): string {
+  const trimmed = value.trim();
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  if (withLeading === '/') {
+    return '/';
+  }
+  return withLeading.replace(/\/+$/, '');
 }
 
 export interface DerivedEndpoints {
   controlUrl: string;
+  /** Gateway root URL (also exposed as `portalUrl`; kept for compatibility). */
   gatewayUrl: string;
+  /** Gateway navigation portal at `/` (lists the workbench and manual routes). */
+  portalUrl: string;
+  /** Web workbench exposed under `server.workbenchPath` on the gateway (trailing slash). */
+  workbenchUrl: string;
 }
 
-/** Derive the two user-facing addresses (control console / gateway). */
+/** Derive user-facing addresses: local control console, gateway portal, gateway workbench. */
 export function deriveEndpoints(config: DevdockConfig): DerivedEndpoints {
+  const portalUrl = buildHttpUrl(config.server.gatewayHost, config.server.gatewayPort, '/');
+  const workbenchPath = normalizeWorkbenchPath(config.server.workbenchPath);
+  const workbenchUrl = buildHttpUrl(
+    config.server.gatewayHost,
+    config.server.gatewayPort,
+    `${workbenchPath}/`,
+  );
   return {
     controlUrl: buildHttpUrl(config.server.host, config.server.port, '/'),
-    gatewayUrl: buildHttpUrl(config.server.gatewayHost, config.server.gatewayPort, '/'),
+    gatewayUrl: portalUrl,
+    portalUrl,
+    workbenchUrl,
   };
 }
 

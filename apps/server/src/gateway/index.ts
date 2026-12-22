@@ -1,3 +1,6 @@
+import http from 'node:http';
+import https from 'node:https';
+import type { Duplex } from 'node:stream';
 import Fastify, {
   LogController,
   type FastifyInstance,
@@ -13,9 +16,20 @@ import { createLogger } from '../lib/logger.js';
 import { resolveRequestId } from '../lib/request-id.js';
 import { logRequestOutcome, recordRequestFailure, startRequestTimer } from '../lib/request-meta.js';
 import { splitRawUrl } from '../lib/raw-url.js';
+import {
+  WORKBENCH_TOKEN_REQUIRED_MESSAGE,
+  buildWorkbenchTargetUrl,
+  hostPortSuffix,
+  isWorkbenchApiBlocked,
+} from '../lib/workbench.js';
 import { createBodyLimitStream } from './body-limit.js';
 import { mapGatewayError, mapReplyFromError, sendGatewayError } from './errors.js';
-import { applyForwardedRequestHeaders, applyForwardedResponseHeaders } from './headers.js';
+import {
+  applyForwardedRequestHeaders,
+  applyForwardedResponseHeaders,
+  applyWorkbenchRequestHeaders,
+} from './headers.js';
+import { PORTAL_CSP, renderPortalHtml } from './portal.js';
 import { attachWebSocketProxy } from './websocket.js';
 
 export const GATEWAY_HTTP_METHODS = [
@@ -27,6 +41,34 @@ export const GATEWAY_HTTP_METHODS = [
   'DELETE',
   'OPTIONS',
 ] as const;
+
+/**
+ * HTTPS agent used for every gateway forward. TLS verification stays strict for
+ * all regular upstreams; only when the control service itself runs with TLS
+ * (`server.tls`) do we allow a self-signed certificate on the loopback control
+ * target (which is the only place the built-in workbench proxy connects to).
+ */
+class GatewayHttpsAgent extends https.Agent {
+  private readonly relaxLoopback: boolean;
+
+  constructor(relaxLoopback: boolean, options: https.AgentOptions) {
+    super(options);
+    this.relaxLoopback = relaxLoopback;
+  }
+
+  override createConnection(
+    options: https.RequestOptions,
+    callback?: (err: Error | null, stream: Duplex) => void,
+  ): Duplex | null | undefined {
+    if (this.relaxLoopback) {
+      const host = String(options.hostname ?? options.host ?? '').toLowerCase();
+      if (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]') {
+        return super.createConnection({ ...options, rejectUnauthorized: false }, callback);
+      }
+    }
+    return super.createConnection(options, callback);
+  }
+}
 
 /**
  * For requests whose length is not declared (chunked transfer encoding), pipe
@@ -55,6 +97,112 @@ function prepareChunkedBody(request: FastifyRequest, maxBodyBytes: number): void
   request.body = limiter;
 }
 
+/**
+ * Enforce the declared Content-Length limit before anything is resolved or
+ * forwarded. Fastify's bodyLimit does not apply to our raw-stream parser, so
+ * this check is ours. Returns the Content-Length header value (or undefined
+ * when the body is chunked / absent).
+ */
+function enforceDeclaredBodyLimit(
+  request: FastifyRequest,
+  maxBodyBytes: number,
+): string | undefined {
+  const contentLengthHeader = request.headers['content-length'];
+  if (contentLengthHeader === undefined) {
+    return undefined;
+  }
+  const declared = Number(contentLengthHeader);
+  if (!Number.isFinite(declared) || declared < 0) {
+    throw new BadRequestError('Content-Length 请求头非法');
+  }
+  if (declared > maxBodyBytes) {
+    throw new PayloadTooLargeError('请求体超过大小限制');
+  }
+  return contentLengthHeader;
+}
+
+/**
+ * Built-in workbench proxy: `/devdock/...` → control service `...` on the
+ * control port. Never touches the proxy registry (no DB route, no health
+ * polling, no round-robin cursor). `server.apiToken` is passed through
+ * untouched; when no token is configured the gateway itself blocks
+ * `/devdock/api/*` (except the health probe) so a remote client cannot reach
+ * the loopback-only control API through the gateway.
+ */
+function proxyWorkbenchRequest(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  config: DevdockConfig,
+  pathname: string,
+  search: string,
+): void {
+  const workbenchPath = config.server.workbenchPath;
+  const strippedPath = pathname.slice(workbenchPath.length) || '/';
+
+  if (config.server.apiToken === undefined && isWorkbenchApiBlocked(strippedPath)) {
+    throw new AppError(403, 'WORKBENCH_TOKEN_REQUIRED', WORKBENCH_TOKEN_REQUIRED_MESSAGE);
+  }
+
+  const maxBodyBytes = config.gateway.maxBodyBytes;
+  const contentLengthHeader = enforceDeclaredBodyLimit(request, maxBodyBytes);
+  const targetUrl = buildWorkbenchTargetUrl(config, strippedPath, search);
+  if (contentLengthHeader === undefined) {
+    prepareChunkedBody(request, maxBodyBytes);
+  }
+
+  reply.from(targetUrl, {
+    timeout: config.gateway.upstreamTimeoutMs,
+    rewriteRequestHeaders: (original, headers) =>
+      applyWorkbenchRequestHeaders({
+        request: original,
+        headers,
+        workbenchPath,
+        targetUrl,
+      }),
+    rewriteHeaders: (headers, original) =>
+      applyForwardedResponseHeaders(headers, original ?? request),
+    onError: (failedReply, { error }) => {
+      const info = mapReplyFromError(error);
+      const failedRequest = failedReply.request;
+      recordRequestFailure(failedRequest, { code: info.code, error });
+      failedRequest.log.warn(
+        {
+          code: info.code,
+          status: info.status,
+          upstream: 'workbench',
+          err: error instanceof Error ? error : undefined,
+        },
+        'gateway upstream error',
+      );
+      sendGatewayError(failedReply, String(failedRequest.id), info);
+    },
+  });
+}
+
+/** Render the root navigation portal directly from the live registry snapshot. */
+function sendPortal(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  config: DevdockConfig,
+  registry: ProxyRegistryLike,
+): void {
+  const html = renderPortalHtml({
+    workbenchPath: config.server.workbenchPath,
+    routes: registry.listViews(),
+    portSuffix: hostPortSuffix(request.headers.host),
+  });
+  reply
+    .code(200)
+    .header('content-type', 'text/html; charset=utf-8')
+    .header('content-length', String(Buffer.byteLength(html)))
+    .header('cache-control', 'no-store')
+    .header('content-security-policy', PORTAL_CSP)
+    .header('x-content-type-options', 'nosniff')
+    .header('referrer-policy', 'no-referrer')
+    .header('x-frame-options', 'DENY')
+    .send(html);
+}
+
 async function proxyRequest(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -62,21 +210,41 @@ async function proxyRequest(
   config: DevdockConfig,
 ): Promise<void> {
   const { pathname, search } = splitRawUrl(request.raw.url ?? request.url);
-  const maxBodyBytes = config.gateway.maxBodyBytes;
-  const timeoutMs = config.gateway.upstreamTimeoutMs;
+  const workbenchPath = config.server.workbenchPath;
 
-  // Enforce the body limit before anything is resolved or forwarded. Fastify's
-  // bodyLimit does not apply to our raw-stream parser, so this check is ours.
-  const contentLengthHeader = request.headers['content-length'];
-  if (contentLengthHeader !== undefined) {
-    const declared = Number(contentLengthHeader);
-    if (!Number.isFinite(declared) || declared < 0) {
-      throw new BadRequestError('Content-Length 请求头非法');
-    }
-    if (declared > maxBodyBytes) {
-      throw new PayloadTooLargeError('请求体超过大小限制');
+  // 1) Built-in workbench always wins over user routes (including root `/`
+  //    routes): exact path redirects to the trailing-slash directory form,
+  //    preserving the raw query string.
+  if (pathname === workbenchPath) {
+    reply
+      .code(308)
+      .header('location', `${workbenchPath}/${search}`)
+      .header('cache-control', 'no-store')
+      .send();
+    return;
+  }
+  if (pathname.startsWith(`${workbenchPath}/`)) {
+    proxyWorkbenchRequest(request, reply, config, pathname, search);
+    return;
+  }
+
+  // 2) Root navigation portal. GET/HEAD `/` (and `/index.html`) render the
+  //    portal only when no enabled root route matches this Host; a matching
+  //    `/` route still proxies exactly as before. `registry.match()` does not
+  //    consume the round-robin cursor and does not touch upstreams.
+  const isGetLike = request.method === 'GET' || request.method === 'HEAD';
+  if (isGetLike && (pathname === '/' || pathname === '/index.html')) {
+    const rootRoute = registry.match({ host: request.headers.host, path: pathname });
+    if (rootRoute === undefined) {
+      sendPortal(request, reply, config, registry);
+      return;
     }
   }
+
+  // 3) Regular user proxy routes.
+  const maxBodyBytes = config.gateway.maxBodyBytes;
+  const timeoutMs = config.gateway.upstreamTimeoutMs;
+  const contentLengthHeader = enforceDeclaredBodyLimit(request, maxBodyBytes);
 
   // Host/prefix matching, SSRF policy, health selection and target URL building
   // all happen inside the registry (the same logic the WS upgrade uses).
@@ -126,7 +294,8 @@ async function proxyRequest(
 /**
  * Build the transparent gateway: a separate Fastify instance that does not use
  * CORS/helmet/body parsing, forwards streaming bodies through @fastify/reply-from
- * over Node http1, and attaches the WebSocket upgrade proxy to its raw server.
+ * over Node http1, proxies `/devdock` to the control service, renders the root
+ * service portal, and attaches the WebSocket upgrade proxy to its raw server.
  */
 export async function buildGateway(deps: GatewayDeps): Promise<FastifyInstance> {
   const { config, registry } = deps;
@@ -191,9 +360,23 @@ export async function buildGateway(deps: GatewayDeps): Promise<FastifyInstance> 
   // Node http1 transport (not undici): reply-from's http1 path removes the
   // socket timeout once a text/event-stream response arrives, so SSE streams
   // are not cut by an idle body timeout. http.requestOptions.timeout is the
-  // default for every forwarded request (overridden per call below).
+  // default for every forwarded request (overridden per call below). Custom
+  // agents keep TLS strict for user upstreams but relax self-signed certs on
+  // the loopback control target when server.tls is enabled.
+  const agentOptions: http.AgentOptions = {
+    keepAlive: true,
+    keepAliveMsecs: 60 * 1000,
+    maxSockets: 2048,
+    maxFreeSockets: 2048,
+  };
   await app.register(replyFrom, {
-    http: { requestOptions: { timeout: config.gateway.upstreamTimeoutMs } },
+    http: {
+      requestOptions: { timeout: config.gateway.upstreamTimeoutMs },
+      agents: {
+        'http:': new http.Agent(agentOptions),
+        'https:': new GatewayHttpsAgent(config.server.tls !== undefined, agentOptions),
+      },
+    },
     disableRequestLogging: true,
   });
 
@@ -218,7 +401,8 @@ export async function buildGateway(deps: GatewayDeps): Promise<FastifyInstance> 
     });
   }
 
-  // Upgrade requests bypass Fastify's HTTP router entirely.
+  // Upgrade requests bypass Fastify's HTTP router entirely. The built-in
+  // workbench has no WebSocket endpoint; upgrades only match user routes.
   attachWebSocketProxy(app, { config, registry, logger });
 
   await app.ready();

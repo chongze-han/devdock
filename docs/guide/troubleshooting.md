@@ -1,6 +1,6 @@
 # 故障排查
 
-> 适用于 devdock 0.6.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
+> 适用于 devdock 0.7.x（无 Docker）。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md)。
 
 ## 1. 快速定位
 
@@ -11,12 +11,14 @@ pnpm devdock doctor            # Node/配置/数据目录/SQLite/git/Web 资源/
 pnpm devdock status            # 控制 API 在线状态、文档统计、路由与数据目录；离线时 rc=1
 
 # 服务是否活着
-curl -i http://127.0.0.1:3001/api/v1/health
-curl -s http://127.0.0.1:3001/api/v1/docs/stats
-curl -s http://127.0.0.1:3001/api/v1/proxy/routes
+curl -i http://127.0.0.1:3001/api/v1/health            # 直连 health 免 token
+curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/stats
+curl -s -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/proxy/routes
+curl -s -o /dev/null -w "portal=%{http_code}\n" http://localhost/
+curl -s -o /dev/null -w "workbench=%{http_code}\n" http://localhost/devdock/
 
 # 端口与日志
-ss -ltnp | grep -E ':(3001|8080)\b' || true
+ss -ltnp | grep -E ':(3001|80)\b' || true   # 自定义网关端口时替换 80
 tail -n 100 ~/.devdock/logs/server.log
 ```
 
@@ -28,6 +30,11 @@ tail -n 100 ~/.devdock/logs/server.log
 | 主题切换 / 深色模式不生效                    | [主题切换 / 深色模式不生效](#主题切换--深色模式不生效)                      |
 | 数学公式不渲染 / 红色错误 / 字体异常         | [数学公式不渲染 / 显示异常](#数学公式不渲染--显示异常)                      |
 | 统计/健康状态不自动更新、点击刷新没变化      | [统计 / 健康状态不自动更新](#统计--健康状态不自动更新--点击刷新没变化)      |
+| 80 端口权限/占用、域名打不开                 | [80 端口 / 域名 / 防火墙](#80-端口--域名--防火墙)                           |
+| 工作台 401/403、API 令牌忘记                 | [工作台打不开 / 401 / API 令牌](#工作台打不开--401--api-令牌)               |
+| 路由前缀 /devdock 被拒绝                     | [路由前缀被拒绝](#路由前缀被拒绝reserved-workbench-path)                    |
+| 根门户被根路由覆盖                           | [根门户被覆盖](#根门户被根路由覆盖--想恢复门户)                             |
+| Gitea 的 /gitea 502 / ROOT_URL               | [Gitea 502 与 ROOT_URL](#gitea-的-gitea-502-与-root_url)                    |
 | 搜索不到文档 / 文档缺失                      | [索引与搜索](#索引与搜索)                                                   |
 | 启动时报配置错误、401/403                    | [配置与启动](#配置与启动)                                                   |
 | 日志在哪、如何带 requestId 查                | [日志位置与采集](#日志位置与采集)                                           |
@@ -36,7 +43,7 @@ tail -n 100 ~/.devdock/logs/server.log
 | 旧 `up/down/logs/restart` 报 unknown command | [从 v0.2 升级 / Docker 移除](#从-v02-升级--docker-移除)                     |
 | 想清空数据/重来                              | [重置与清理](#重置与清理)                                                   |
 
-> 默认配置为 `~/.config/devdock/config.yaml`、数据目录 `~/.devdock`、端口 3001/8080；如改了配置请替换。devdock **不需要 Docker**；不要为 devdock 安装/启动 Docker，也不要操作 `local-workbench-*` 容器。
+> 默认配置为 `~/.config/devdock/config.yaml`、数据目录 `~/.devdock`；**新配置**控制 API `127.0.0.1:3001`（仅本机）、网关 `0.0.0.0:80`、工作台 `/devdock`；**已有配置显式值保留**（旧 `gatewayPort: 8080` 等仍按旧值，命令中请替换为实际端口）。devdock **不需要 Docker**；不要为 devdock 安装/启动 Docker，也不要操作 `local-workbench-*` 容器。
 
 ## 端口冲突
 
@@ -44,7 +51,7 @@ tail -n 100 ~/.devdock/logs/server.log
 
 ```bash
 # 谁占用了端口（Linux/WSL）
-ss -ltnp | grep -E ':(3001|8080)\b' || true
+ss -ltnp | grep -E ':(3001|80|443)\b' || true   # 自定义端口时按实际替换
 lsof -iTCP:3001 -sTCP:LISTEN
 ps -fp "$(cat ~/.devdock/devdock.pid 2>/dev/null || true)" 2>/dev/null || true
 ```
@@ -52,7 +59,8 @@ ps -fp "$(cat ~/.devdock/devdock.pid 2>/dev/null || true)" 2>/dev/null || true
 - `pnpm devdock init` 交互会建议空闲端口；`--yes` 自动选空闲端口；再次 `init` 会沿用正在运行的本项目服务端口；
 - 显式用 `DEVDOCK_PORT` / `DEVDOCK_GATEWAY_PORT` 指定了被占用端口时，`init --yes` 会报错非 0 且不写文件；
 - 被旧的 devdock 进程占用：`pnpm devdock serve --stop`（或 `kill $(cat ~/.devdock/devdock.pid)`）；pid 文件过期时先确认进程存在再处理；不要盲杀其它 node 进程；
-- 其它程序占用 3001/8080：改 `server.port` / `server.gatewayPort` 并重启 `serve`；或 `ss -ltnp` 找到程序后自行决定是否停掉；
+- 其它程序占用 3001/80：改 `server.port` / `server.gatewayPort` 并重启 `serve`；或 `ss -ltnp` 找到程序后自行决定是否停掉；
+- **网关默认 80**：Linux 上监听 80 需 root 或 `CAP_NET_BIND_SERVICE`（如给 node 赋 capability/systemd 绑定/前置代理转发）；无权限或冲突时 `init` 会建议/沿用空闲端口（不会静默替换），或临时 `DEVDOCK_GATEWAY_HOST=127.0.0.1 DEVDOCK_GATEWAY_PORT=18480`；旧配置 `gatewayPort: 8080` 保留、不会强制改，请按实际配置排障；
 - 修改端口后，`devdock status` / `open` 会按新配置显示；浏览器书签也用新端口。
 
 ## 代理与网关
@@ -64,24 +72,24 @@ ps -fp "$(cat ~/.devdock/devdock.pid 2>/dev/null || true)" 2>/dev/null || true
 curl -s http://127.0.0.1:3001/api/v1/proxy/routes | python3 -m json.tool
 
 # 2) 请求带 x-request-id，便于在日志里对齐
-curl -i -H 'x-request-id: debug-1' http://localhost:8080/<prefix>/...
+curl -i -H 'x-request-id: debug-1' http://localhost/<prefix>/...
 grep 'debug-1' ~/.devdock/logs/server.log
 
 # 3) 绕过网关直连 upstream，区分「网关问题」还是「上游问题」
 curl -i http://127.0.0.1:<upstreamPort>/<path>
 
 # 4) 路由主机名不匹配时，用 Host 头验证
-curl -i -H 'Host: app.localhost' http://127.0.0.1:8080/
+curl -i -H 'Host: app.localhost' http://127.0.0.1/
 ```
 
 ### 404 `NO_ROUTE`（路由不匹配）
 
-- **`host` 只写主机名，不带端口**；`Host: app.localhost:8080` 匹配 `app.localhost`；
-- 用 `127.0.0.1` 访问不会命中 `host: app.localhost` 的路由；改用 `http://app.localhost:8080/...` 或 curl `-H 'Host: ...'`；也可以用无 `host` 的 `/prefix` 路由；
+- **`host` 只写主机名，不带端口**；`Host: app.localhost` 匹配 `app.localhost`；
+- 用 `127.0.0.1` 访问不会命中 `host: app.localhost` 的路由；改用 `http://app.localhost/...` 或 curl `-H 'Host: ...'`；也可以用无 `host` 的 `/prefix` 路由；
 - `prefix` 按**路径段边界**匹配：`/api` 不匹配 `/apix`；`/app` 不匹配 `/app2`；
 - 路由被 `enabled: false`；或者你只写了 DB、服务未刷新——用 Web `/routes` 或 CLI 写入，或重启 `serve`；
 - 带 `host` 的路由优先于无 `host` 的路由；检查是否有更具体/更早的路由先命中；
-- 网关端口（默认 8080）与控制台端口（3001）不同：`http://localhost:3001/api/...` 是管理 API，不是网关。
+- 网关端口（新配置默认 80；旧配置可能 8080）与控制台端口（3001，仅本机直连）不同：`http://localhost:3001/api/...` 是管理 API，不是网关；浏览器入口通常是 `http://localhost/devdock/`（或旧配置的 `http://localhost:8080/devdock/`）与根门户 `http://localhost/`；`/devdock/` 不是用户路由。
 
 ### 403 `UPSTREAM_NOT_ALLOWED`（SSRF 拒绝）
 
@@ -148,7 +156,7 @@ curl -i -H 'Host: app.localhost' http://127.0.0.1:8080/
 
 ## Web 未构建 / 页面异常
 
-**症状**：打开 `http://localhost:3001/` 返回 JSON：
+**症状**：打开 `http://127.0.0.1:3001/`（旧入口）或 `http://localhost/devdock/`（网关工作台）返回 JSON：
 
 ```json
 {"error":{"code":"NOT_FOUND","message":"Web 前端尚未构建，请先构建 apps/web（pnpm --filter @devdock/web build）或使用 Vite 开发服务器", ...}}
@@ -210,6 +218,42 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 - **搜索与操作后的自动刷新仍保留**：搜索输入有 250ms 防抖，会随输入触发搜索；添加/同步/删除仓库、重建索引、增删改路由等用户操作成功后会刷新相应查询，这不是轮询。
 - **还是没变化**：确认浏览器已加载 v0.6.1 的新 Web 产物（强刷/清缓存、`index.html` 引用新 JS/CSS hash）；看 Network 是否有对应请求；`/api/v1/proxy/whitelist`? 与本问题无关；检查 `server.log` 是否有 401/404/500；控制 API 离线/401 时顶部 pill 也可点击查看状态。
 - **代码/测试**：`apps/web/src` 无 `setInterval`/`refetchInterval`；`manual-refresh.test.tsx` 5 用例覆盖 fake timers 120s 无轮询、显式 refetch 及四个刷新入口。
+
+## 服务器部署 / 网关工作台 / 门户
+
+### 80 端口 / 域名 / 防火墙
+
+- **80 需要权限**：Linux 绑定 80 需 root 或 `CAP_NET_BIND_SERVICE`（可给 node 赋 capability、用 systemd 绑定低端口，或让 Caddy/Nginx 监听 80/443 反代到非 80 的网关端口）。`init` 遇到 80 被占用会建议/沿用可用端口（不会静默替换）；改 `gatewayPort` 后重启 `serve`，旧配置的 `gatewayPort: 8080` 保留、请按实际配置访问（`http://localhost:8080/devdock/`）。临时可用 `DEVDOCK_GATEWAY_HOST=127.0.0.1 DEVDOCK_GATEWAY_PORT=18480`。
+- **域名打不开**：确认 DNS A/AAAA 指向服务器公网 IP、云安全组/防火墙放行 80（和 HTTPS 443）、网关实际监听 `0.0.0.0:80`（或你配置的端口）、`curl -I http://127.0.0.1/` 在服务器本机可达；`server.host` 仍只监听 `127.0.0.1:3001`，**不要把 3001 当作对外入口**。
+- **HTTPS**：建议 Caddy/Nginx 在 443 终止 TLS 反代到网关（如 `reverse_proxy 127.0.0.1:80`），或配置 `server.tls` 手工证书；`status` 打印的 URL 仍按 `http://`，HTTPS 下请手动用 `https://`；无 ACME/自动续期。
+- **暴露面**：网关默认 `0.0.0.0:80` 对网络可见；**用户路由（Gitea 等）没有 devdock 认证**，由服务自身认证负责；工作台 API 由 `apiToken` 保护，根门户公开但只展示服务名称/前缀/host/健康摘要（不展示 upstream URL）。防火墙只放行必需端口。
+- **`open` 打不开**：`open` 默认打开 `http://localhost/devdock/`（或实际配置的 gatewayPort/workbenchPath）；服务器上请直接访问 `http://<域名>/devdock/`；`DEVDOCK_NO_OPEN=1 pnpm devdock open` 只打印 URL（可用于确认当前计算值）。
+
+### 工作台打不开 / 401 / API 令牌
+
+- **入口混淆**：`http://127.0.0.1:3001/` 是本机直连控制台（内部）；`http://localhost/` 是网关导航门户；`http://localhost/devdock/` 是网关工作台；`http://localhost/gitea/` 是你手动添加的用户路由。`/devdock` 会 308 到 `/devdock/`。
+- **401**：配置了 `server.apiToken` 后，除 `/api/v1/health` 外的管理 API（包括 `/devdock/api/*`）都要 token；在 Web 右上角「**API 令牌**」填入（本机直连与网关工作台都需填；CLI 自动读取配置）。`/devdock/api/v1/health` 免 token。
+- **403 `WORKBENCH_TOKEN_REQUIRED`**：**未配置 `server.apiToken`** 时，经网关的 `/devdock/api/*` 被拒（仅 `/devdock/api/v1/health` 豁免）；`/devdock/` 静态页面可加载但数据 API 403；本机 3001 直连在未配置 token 时仍可用。修复：`pnpm devdock init --yes`（会自动生成并打印一次新 token）或设置 `server.apiToken`/`DEVDOCK_API_TOKEN` 后重启。
+- **忘记/更换 token**：`config.yaml` 的 `server.apiToken`（0600，不打印完整值）；`DEVDOCK_API_TOKEN` 会覆盖运行时。更换可删除配置中的值后重新 `init`/编辑配置/改 env；`init --yes` 只在无 env/无现有 token 时生成并**只打印一次**（stderr/server.log/`status` 均不输出；`DEVDOCK_API_TOKEN` 有值时 init 也会写入 0600 配置，留意持久化）。更换后所有已打开 Web 需重新在右上角「API 令牌」填入。
+- **`/devdock/` 404 / 白屏 / 资源 404 / 双重前缀**：确认 Web 构建为 v0.7.0+ 且 `apps/web/dist` 最新、重启 `serve`、强刷；`/devdock/` 应返回 `<base href="/devdock/">`、`/devdock/theme-boot.js` 200；直连 3001 应 `<base href="/">`。文档 HTML 中 `/devdock/docs/...`、`/devdock/api/v1/assets/...` 是 server 按网关头加的前缀（直连保持 `/docs/...`、`/api/v1/assets/...`）；若出现 `/devdock/devdock/...` 通常是旧 Web/旧代理缓存，清缓存并确认没有在前面再叠加一次前缀。自定义 `workbenchPath` 后入口随之变化。
+
+### 路由前缀被拒绝（reserved workbench path）
+
+- 错误：`前缀 /devdock 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀`（rc=1；API 400 `ROUTE_PREFIX_RESERVED`，CLI 映射同一中文错误、不回退本地、不写 DB/不发 API）。
+- `/devdock`、`/devdock/`、`/devdock/x` 等 workbenchPath 及其子树保留；`/gitea`、`/devdock-extra`、`/`（根/host 路由）允许。自定义 `server.workbenchPath`（如 `/console`）后，`/console` 子树保留而 `/devdock` 可作普通路由。
+- `routes list` 非 JSON 会提示「内置工作台：/devdock/（不在路由表）；根 / 为门户；Gitea 等手动 routes add，不会自动创建」；`--json` items 仅用户路由。`routes add --prefix /devdock` 不会出现在路由表里是预期。
+
+### 根门户被根路由覆盖 / 想恢复门户
+
+- 根路径 `/` 仅在**没有匹配根路由**时显示导航门户；如果你创建了 host 限定或 `prefix: /` 的路由，该根路由优先（这是为兼容根路由设计）。要恢复门户，删除该根路由（Web `/routes` 或 `routes remove <name>`）；普通 `/gitea` 等路由不会覆盖门户。
+- 门户每次请求读取 registry 实时路由；添加/删除路由后刷新门户即可。门户静态 HTML 无 JS，动态字段已转义；若显示旧内容，强刷浏览器/确认服务在运行。
+
+### Gitea 的 /gitea 502 与 ROOT_URL
+
+- devdock **不会自动创建 Gitea 路由**；必须手动添加（`routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000 --health-path /api/healthz` 或 Web `/routes`）。先 `curl http://127.0.0.1:3000/` 确认 Gitea 可达、`routes list` 查看健康/lastError。
+- Gitea 1.26 在 `ROOT_URL=http://<域名>/gitea/`（带子路径）时 HTTP 路由仍在自身根路径：路由需 **`--strip-prefix`**；健康路径是 upstream 自身 `/api/healthz`，不是 `/gitea/api/healthz`。Gitea 的 `ROOT_URL` 必须与外部访问地址一致（如 `https://example.com/gitea/`），否则登录跳转/Cookie/静态资源/克隆地址异常。
+- 502 先查上游是否运行/端口/绑定地址（Gitea 只绑 `127.0.0.1` 时 devdock 在同机可访问；不同主机/容器需可达地址）；403 可能是 SSRF 策略（Gitea 在公网需加 `security.allowedUpstreamHosts`）；504 可调 `gateway.upstreamTimeoutMs`；`/gitea` 404 检查前缀/是否 `--strip-prefix`/是否只访问了门户路径。
+- SSH/克隆：Web 克隆 URL 带 `/gitea` 前缀（如 `https://example.com/gitea/owner/repo.git`）；SSH 地址/端口由 Gitea 自己配置并在防火墙放行，devdock 只代理 HTTP/WS。
 
 ## 索引与搜索
 
@@ -300,7 +344,8 @@ tags: ['科研', '语义检索']
 - YAML 语法错误：错误信息会给行/列，检查缩进（只用空格）、冒号后空格、引号；标题里含 `: ` 要加引号；
 - 字段校验失败：错误 `details.issues` 会列出字段路径，如 `server.port`、`server.gatewayPort`、`docs.maxFileBytes`；对照 [配置参考](./configuration.md)；
 - **未知字段**：schema 是 strict 的，拼错的键会被拒绝；旧版遗留的 `gitea`/`runner`、`docs.roots`/`docs.watch` 会被自动忽略（会提示）；其它未知顶层键仍报错；
-- 常见规则：端口冲突（`server.port === gatewayPort`）；非回环 `server.host` 未配 `apiToken`；`docs.ignore` 最多 100 条；`docs.maxFileBytes` 范围 1024–52428800；
+- 常见规则：端口冲突（`server.port === gatewayPort`）；非回环 `server.host` 未配 `apiToken`；`server.workbenchPath` 非根/以 `/` 开头/无尾斜杠/无 `..`/`?`/`#`；`docs.ignore` 最多 100 条；`docs.maxFileBytes` 范围 1024–52428800；
+- 错误提示 `DEVDOCK_WORKBENCH_PATH` 非法：它必须非根、以 `/` 开头、无尾斜杠、无 `..`/`?`/`#`；修正后重试（不会写文件）。
 - 环境变量覆盖后无效：`DEVDOCK_HOST`/`DEVDOCK_PORT` 等覆盖后也会重新校验；检查是否残留了环境变量；`DEVDOCK_GITEA_*` / `DEVDOCK_COMPOSE_PROJECT` 已无效，删除即可；
 - 修好后：前台 `pnpm devdock serve` 可看到清晰的启动错误；`DEVDOCK_DEBUG=1` 可看堆栈；`pnpm devdock doctor` 可做自检。
 
@@ -318,6 +363,15 @@ tags: ['科研', '语义检索']
 - `server.host` / `gatewayHost` 默认都是 `127.0.0.1`；`0.0.0.0` 会监听所有网卡，注意同时配置 `apiToken`；
 - 控制台 URL 与网关 URL 由配置推导；启用 TLS 后请手动把 `http://` 改为 `https://`（`status`/日志里的 URL 可能仍显示 http，属于已知限制）；
 - `server.port` 改了但 `devdock status` 看不到服务：`status` 按配置中的 host/port 查询；如果服务是用临时 env 覆盖端口启动的，`status` 未必知道该端口——用 `DEVDOCK_PORT=... pnpm devdock status` 或在配置里固定。
+
+## 从 v0.6 升级 / 网关工作台
+
+- **仅新配置用新默认**：控制 `127.0.0.1:3001`、网关 `0.0.0.0:80`、`workbenchPath: /devdock`。已有配置显式 `gatewayHost`/`gatewayPort` 保留（旧 `127.0.0.1:8080` 不会强制改）；`open`/`status` 按实际配置生成 URL（如 `http://localhost:8080/devdock/`）。想用 80/0.0.0.0 可编辑配置或重新 `init`。
+- **新增 `server.workbenchPath`**（默认 `/devdock`；env `DEVDOCK_WORKBENCH_PATH`）。根 `/` 在无根路由时为导航门户；`/devdock/` 为内置工作台；路由不能占用 workbenchPath 子树（`ROUTE_PREFIX_RESERVED`；`/` 与 `/devdock-extra` 允许）。旧配置没有该字段时自动用默认 `/devdock`。
+- **API 令牌**：旧配置可能无 `apiToken` → 经网关 `/devdock/api/*` 返回 403 `WORKBENCH_TOKEN_REQUIRED`（本机 3001 直连仍可用）；重跑 `pnpm devdock init --yes` 会自动生成并打印一次，或配置 `server.apiToken`/`DEVDOCK_API_TOKEN`。已有 token 保留；`init --yes` 在无 env/无现有值时才生成；`DEVDOCK_API_TOKEN` 有值时 init 也会写入 0600 配置（运行时 env 仍覆盖）。
+- **`open` 默认打开工作台**（不再默认 3001）；`status` 新增 `gateway.portalUrl/workbenchUrl` 与 `apiTokenConfigured`；`doctor` 新增 API 令牌检查（未配置 warn，不改 ok/退出码）。
+- **除内置工作台/门户（不在路由表）外不会自动创建任何用户路由**；Gitea 等需手动 `routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web `/routes`；`ROOT_URL` 要与外部地址一致。
+- **旧 Web 构建**：v0.7.0 的 `<base href>`/相对资源/文档链接前缀由新 server+web 配合；升级后务必重建 Web 并重启 `serve`（旧 dist 可能导致 `/devdock/` 资源 404/双重前缀）。无 DB 迁移；旧直连 `127.0.0.1:3001` 仍可用。
 
 ## 从 v0.3 升级 / v0.4 文档仓库化
 

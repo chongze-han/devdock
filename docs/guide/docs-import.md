@@ -1,6 +1,6 @@
 # GitHub / Gitea 文档仓库导入（`docs discover / add / list / sync / remove`）
 
-> 适用于 devdock 0.6.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
+> 适用于 devdock 0.7.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
 
 v0.4.0 起，devdock 的文档来源**只有 GitHub / Gitea 仓库**：用 `devdock docs` 命令族（或 Web 管理台）发现仓库中的 docs 文件夹，由**本机 server** 克隆并稀疏检出所选文件夹到 `<dataDir>/repos/<name>/<folder>`，登记到 SQLite 的 `doc_repos` 表并索引。**不再索引本地 Markdown 目录**（没有 `docs.roots`/`docs.watch`），**CLI 不再本地 git clone、不写配置、不读写 DB**——`docs` 子命令是纯控制 API 客户端，必须先启动控制服务。
 
@@ -8,7 +8,7 @@ v0.4.0 起，devdock 的文档来源**只有 GitHub / Gitea 仓库**：用 `devd
 >
 > **一张卡片 = 一个导入的「仓库 + 所选文件夹」**（`doc_repos` 一行）。同一仓库可以多次 `docs add` 选不同 folder → 多张卡片（如根 `docs` 与 `CR-2026-001/docs`）。卡片保留 docs 根内**任意深度**的文件夹层级：`DocRepoView.folders` 树含 `name/parent/docCount/directDocs`，`rootDocs` 为顶层直接文档数；文档 ID 为 `<name>/<docs 根内相对路径>`。
 >
-> `docs/sample/` 只是示例文件，**不会自动被索引**；需将包含它们的仓库托管到 GitHub / Gitea，再通过 `docs add` 或 Web「添加仓库」导入。
+> `docs/sample/` 只是示例文件，**不会自动被索引**；需将包含它们的仓库托管到 GitHub / Gitea，再通过 `docs add` 或 Web「添加仓库」导入。Web 入口（v0.7.0）：网关工作台 `http://localhost/devdock/`（根 `/` 导航门户）或本机直连 `http://127.0.0.1:3001/`；配置 token 后需在右上角「API 令牌」填入；CLI 自动读配置 token。
 
 ## 1. 快速开始
 
@@ -154,7 +154,7 @@ pnpm devdock docs remove handbook
 - 旧 `docs/sample` 等本地文件仍可作为内容参考，但需放到 GitHub/Gitea 仓库中再用 `docs discover/add` 导入；旧 `docs.roots` 下的文档不会自动出现在新文档库；
 - 新流程：启动 `serve --daemon` → `docs discover` → `docs add --path <folder>`（或 Web「添加仓库」）；后续用 `docs list` / `docs sync` / `docs remove`；
 - `docs remove` 是新的官方移除方式（旧版需手改配置）；`docs sync` 失败保留旧 docs 并显示 `syncError`，修复后重试可清除；
-- 旧 Docker/Gitea 部署相关（v0.2 → v0.3）见 [配置参考 §7](./configuration.md#7-从旧版升级到-v040) 与 README 升级说明；Gitea 仍可作为外部仓库/upstream，不由 devdock 部署。
+- 旧 Docker/Gitea 部署相关（v0.2 → v0.3）与 v0.6 → v0.7 默认变化见 [配置参考 §7](./configuration.md#7-从旧版升级到-v070) 与 README 升级说明；Gitea 仍可作为外部仓库/upstream，不由 devdock 部署。
 
 ## 6. 私有仓库与 Git 凭据（服务端）
 

@@ -1,7 +1,8 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
+import { injectIndexBase } from './workbench.js';
 
 export interface WebHost {
   distDir: string;
@@ -38,8 +39,21 @@ export function defaultWebDistDir(): string {
 }
 
 /**
- * Register static hosting for the built Web SPA. When `index.html` is missing
- * nothing is registered; the not-found handler then answers with a JSON hint.
+ * Render `index.html` with a `<base href>` injected as the first child of
+ * `<head>`. The Web build uses a relative base (`base: './'`), so the same
+ * bundle works at `/` (direct control port) and `${workbenchPath}/` (gateway).
+ */
+export function renderWebIndex(web: WebHost, baseHref: string): string {
+  return injectIndexBase(readFileSync(web.indexFile, 'utf8'), baseHref);
+}
+
+/**
+ * Register static hosting for the built Web SPA. `index` is disabled and
+ * `allowedPath` excludes `/` + `/index.html`, so index documents are always
+ * served by our own handler (SPA fallback / root) where the `<base>` tag can be
+ * injected per request. Assets, theme-boot.js etc. stay on fast static routes.
+ * When `index.html` is missing nothing is registered; the not-found handler
+ * then answers with a JSON hint.
  */
 export async function registerWebHost(app: FastifyInstance, webDistDir: string): Promise<WebHost> {
   const web = resolveWebHost(webDistDir);
@@ -50,10 +64,11 @@ export async function registerWebHost(app: FastifyInstance, webDistDir: string):
     root: web.distDir,
     prefix: '/',
     wildcard: true,
-    index: ['index.html'],
+    index: false,
     dotfiles: 'deny',
     serveDotFiles: false,
     cacheControl: false,
+    allowedPath: (pathName: string) => pathName !== '/' && pathName !== '/index.html',
   });
   return web;
 }

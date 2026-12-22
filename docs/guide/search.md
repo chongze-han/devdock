@@ -1,6 +1,6 @@
 # 文档库、索引与搜索
 
-> 适用于 devdock 0.6.x。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
+> 适用于 devdock 0.7.x。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
 
 devdock 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机，再索引进 SQLite，提供中文可用的全文搜索。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher。
 
@@ -18,6 +18,7 @@ SQLite docs / docs_fts（触发器同步）/ index_errors / doc_repos
 GET /api/v1/docs · /docs/* · /search · /assets/* · Web 页面
 ```
 
+- **Web 入口（v0.7.0）**：网关工作台 `http://localhost/devdock/`（或服务器 `http://<域名>/devdock/`；根 `/` 是导航门户），本机直连 `http://127.0.0.1:3001/` 仍可用；配置 `apiToken` 后需在右上角「API 令牌」填入；未配置 token 时经网关 `/devdock/api/*` 返回 403 `WORKBENCH_TOKEN_REQUIRED`（`/devdock/api/v1/health` 除外）。CLI `docs` 命令自动读取配置中的 token；
 - **只支持仓库来源**：文档通过 `docs add` 或 Web「添加仓库」导入；`docs/sample/` 只是示例文件，不会被自动索引（需放到 GitHub/Gitea 仓库再导入）；
 - 服务端用系统 git（建议 ≥2.25）克隆/检出；`docs sync` 执行 fetch+reset 后重索引；`docs remove` 删除该仓库 docs/错误/检出/登记；
 - 没有本地目录扫描或自动监听；`index` 只重建 DB 中 `doc_repos` 的索引；上游更新后必须 `docs sync`；

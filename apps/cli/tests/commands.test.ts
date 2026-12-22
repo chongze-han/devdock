@@ -127,7 +127,7 @@ describe('help and argument parsing', () => {
       const io = createMemoryIO({ color: false });
       const code = await runCli(argv(flag), depsFor(dir, { io }));
       expect(code).toBe(0);
-      expect(io.outText.trim()).toBe('0.1.0');
+      expect(io.outText.trim()).toBe('0.2.0');
     }
   });
 

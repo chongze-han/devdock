@@ -7,6 +7,7 @@ import { APP_NAME, APP_VERSION } from '../lib/app-meta';
 import { cx } from '../lib/class-names';
 import { ApiError } from '../lib/errors';
 import { Icon, type IconName } from './icon';
+import { ThemeToggle } from './theme-toggle';
 import { TokenDialog } from './token-dialog';
 import { Spinner } from './ui';
 
@@ -188,6 +189,7 @@ export function Layout() {
                 </div>
               </div>
               <div className="topbar-right">
+                <ThemeToggle />
                 <span
                   className={cx('api-pill', `api-pill--${healthState}`)}
                   title={

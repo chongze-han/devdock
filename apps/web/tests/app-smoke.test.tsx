@@ -16,6 +16,7 @@ import type {
 } from '@devdock/shared';
 import { createQueryClient } from '../src/api/query-client';
 import { App } from '../src/app';
+import { THEME_META_COLORS, THEME_STORAGE_KEY } from '../src/lib/theme';
 
 interface CapturedRequest {
   url: string;
@@ -93,7 +94,7 @@ const T0 = new Date(2026, 11, 22, 9, 0, 0).getTime();
 const healthFixture: HealthResponse = {
   status: 'ok',
   name: 'devdock',
-  version: '0.1.0',
+  version: '0.2.0',
   uptimeSeconds: 125,
   timestamp: T0,
 };
@@ -868,5 +869,65 @@ describe('索引 `/index`', () => {
     expect(await screen.findByText('重建索引失败')).toBeTruthy();
     expect(screen.getByText('索引器内部错误')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '索引重建完成' })).toBeNull();
+  });
+});
+
+describe('主题切换（顶部栏集成）', () => {
+  it('exposes one accessible theme switch in the topbar and applies dark/light choices to the document', async () => {
+    installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/stats') return { body: docsStats };
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs?')) {
+        return { body: listFixture };
+      }
+      return {
+        status: 404,
+        body: {
+          error: { code: 'NOT_FOUND', message: `unexpected ${request.method} ${request.url}` },
+        },
+      };
+    });
+
+    renderApp('/');
+    expect(await screen.findByRole('heading', { level: 1, name: '文档库' })).toBeTruthy();
+
+    // Exactly one theme group (desktop + mobile share the same topbar control).
+    const groups = screen.getAllByRole('group', { name: '主题模式' });
+    expect(groups).toHaveLength(1);
+    const group = groups[0];
+    if (!group) {
+      throw new Error('theme switch group missing');
+    }
+    expect(within(group).getAllByRole('button')).toHaveLength(3);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme-preference')).toBe('system');
+
+    const darkButton = within(group).getByRole('button', { name: '深色模式' });
+    fireEvent.click(darkButton);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.getAttribute('data-theme-preference')).toBe('dark');
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(darkButton.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.getAttribute('content'),
+    ).toBe(THEME_META_COLORS.dark);
+    // The page content is still rendered under the dark theme (no reload / crash).
+    expect(await screen.findByText('机器学习实验记录')).toBeTruthy();
+
+    const lightButton = within(group).getByRole('button', { name: '浅色模式' });
+    fireEvent.click(lightButton);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme-preference')).toBe('light');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(lightButton.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.getAttribute('content'),
+    ).toBe(THEME_META_COLORS.light);
+
+    fireEvent.click(within(group).getByRole('button', { name: '跟随系统' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme-preference')).toBe('system');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('system');
   });
 });

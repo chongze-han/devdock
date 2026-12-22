@@ -56,7 +56,7 @@ const FAKE_SERVER = [
   'const server = http.createServer((req, res) => {',
   "  if (req.url === '/api/v1/health') {",
   "    res.writeHead(200, { 'content-type': 'application/json' });",
-  "    res.end(JSON.stringify({ status: 'ok', name: 'devdock', version: '0.1.0', uptimeSeconds: 1, timestamp: Date.now() }));",
+  "    res.end(JSON.stringify({ status: 'ok', name: 'devdock', version: '0.2.0', uptimeSeconds: 1, timestamp: Date.now() }));",
   '    return;',
   '  }',
   "  res.writeHead(404, { 'content-type': 'application/json' });",

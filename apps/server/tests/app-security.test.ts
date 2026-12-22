@@ -454,7 +454,7 @@ describe('Swagger /api/docs', () => {
     };
     expect(spec.openapi).toBe('3.0.3');
     expect(spec.info.title).toContain('devdock');
-    expect(spec.info.version).toBe('0.1.0');
+    expect(spec.info.version).toBe('0.2.0');
     expect(spec.tags.map((tag) => tag.name)).toEqual(
       expect.arrayContaining(['system', 'docs', 'search', 'proxy', 'docker']),
     );

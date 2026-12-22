@@ -40,7 +40,10 @@ export type IconName =
   | 'eye-off'
   | 'globe'
   | 'layers'
-  | 'link';
+  | 'link'
+  | 'sun'
+  | 'moon'
+  | 'monitor';
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
   docs: (
@@ -254,6 +257,19 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1" />
       <path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M4.8 4.8l1.6 1.6M17.6 17.6l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.8 19.2l1.6-1.6M17.6 6.4l1.6-1.6" />
+    </>
+  ),
+  moon: <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" />,
+  monitor: (
+    <>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
     </>
   ),
 };

@@ -46,4 +46,5 @@ node scripts/check-docs.mjs --verbose
 - 只想写文档：看 [文档库、索引与搜索](./guide/search.md) 与 [示例库导览](./sample/README.md)
 - 想直接从 GitHub / Gitea 仓库导入 `docs`：看 [从 GitHub / Gitea 导入 docs](./guide/docs-import.md)
 - 8080 网关有问题：看 [proxy.md](./guide/proxy.md) 与 [故障排查](./guide/troubleshooting.md)
+- Web 顶栏右侧可切换三态主题（浅色 / 深色 / 跟随系统）；排错见 [主题切换 / 深色模式不生效](./guide/troubleshooting.md#主题切换--深色模式不生效)
 - 想了解安全边界：看 [security.md](./guide/security.md)

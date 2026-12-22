@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { createQueryClient } from './api/query-client';
 import { App } from './app';
 import './styles.css';
+import './theme.css';
 
 const container = document.getElementById('root');
 if (!container) {

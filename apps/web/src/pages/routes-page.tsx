@@ -150,8 +150,9 @@ function RouteCard({ route, onEdit, onDelete }: RouteCardProps) {
           <Icon name={hc.enabled ? 'shield' : 'info'} size={14} />
           {hc.enabled ? (
             <>
-              健康检查 <code>{hc.path}</code> · 每 {Math.round(hc.intervalMs / 1000)}s · 超时{' '}
-              {hc.timeoutMs}ms · 失败 {hc.failThreshold} 次标记异常 · 恢复阈值 {hc.recoverThreshold}
+              <span className="route-health-label">健康检查</span> <code>{hc.path}</code> · 每{' '}
+              {Math.round(hc.intervalMs / 1000)}s · 超时 {hc.timeoutMs}ms · 失败 {hc.failThreshold}{' '}
+              次标记异常 · 恢复阈值 {hc.recoverThreshold}
               {hc.removeUnhealthy ? ' · 自动剔除不健康节点' : ' · 不剔除'}
             </>
           ) : (

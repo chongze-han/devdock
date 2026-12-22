@@ -4,4 +4,4 @@
  * shared barrel at runtime would pull zod into the SPA bundle.
  */
 export const APP_NAME = 'devdock';
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';

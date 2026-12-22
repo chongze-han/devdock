@@ -1,6 +1,6 @@
 # Docker 部署：Gitea 与 Runner
 
-> 适用于 devdock 0.1.x。相关：[README](../../README.md) · [配置参考](./configuration.md) · [故障排查](./troubleshooting.md) · [安全边界](./security.md)。
+> 适用于 devdock 0.2.x。相关：[README](../../README.md) · [配置参考](./configuration.md) · [故障排查](./troubleshooting.md) · [安全边界](./security.md)。
 
 devdock 可以在本机 Docker 上编排一套「Gitea + act_runner」：Gitea 提供 Git 仓库 / Issues / Actions，runner 负责执行 CI 作业。整个过程由 `devdock up` / `init` 从配置生成并管理，**不修改** `local-workbench-*` 等已有容器。
 

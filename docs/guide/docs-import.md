@@ -1,6 +1,6 @@
 # 从 GitHub / Gitea 导入 docs（`docs add / sync / list`）
 
-> 适用于 devdock 0.1.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
+> 适用于 devdock 0.2.x。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
 
 devdock 除了索引本地目录，还可以用 `devdock docs` 命令族直接把 **GitHub 或 Gitea 仓库里的 `./docs` 文件夹**导入为文档根：只检出该子目录、自动写入配置并索引，之后可以按来源元数据同步上游更新。文档仍然是本机文件，搜索索引仍然只保存在本机 SQLite 中。
 

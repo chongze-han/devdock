@@ -1,6 +1,6 @@
 {
   "name": "@devdock/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "devdock 命令行：init 向导、服务控制、容器编排、代理路由与文档索引",
   "type": "module",

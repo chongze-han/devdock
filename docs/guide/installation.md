@@ -1,6 +1,6 @@
 # 安装与快速开始
 
-> 适用于 devdock 0.1.x。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
+> 适用于 devdock 0.2.x。下一步可读 [配置参考](./configuration.md)；遇到问题看 [故障排查](./troubleshooting.md)。
 
 devdock 是一个**本地优先**的开发坞：一条命令拉起控制台（文档库 + 搜索 + 管理界面）、动态反向代理网关，以及可选的 Gitea + act_runner。它不需要云服务，也不会把文档或凭据上传到任何地方。
 
@@ -86,7 +86,7 @@ pnpm devdock init --yes
 ```bash
 # 控制 API 健康检查（免 token）
 curl -s http://127.0.0.1:3001/api/v1/health
-# → {"status":"ok","name":"devdock","version":"0.1.0",...}
+# → {"status":"ok","name":"devdock","version":"0.2.0",...}
 
 # 文档统计（默认无 apiToken 且本机访问）
 curl -s http://127.0.0.1:3001/api/v1/docs/stats
@@ -106,7 +106,8 @@ curl -i http://localhost:8080/gitea/api/healthz
 
 - `/` 文档库：应该看到 13 篇示例文档；搜索「语义检索」可命中项目 Alpha；搜索「复制」会走 LIKE 回退；
 - `/docs/sample/research/project-alpha.md`：正文、TOC、图片与相对链接；
-- `/routes`、`/services`、`/index`：代理路由、Docker 服务、索引状态。
+- `/routes`、`/services`、`/index`：代理路由、Docker 服务、索引状态；
+- Web 顶栏右侧可切换主题「浅色 / 深色 / 跟随系统」（默认跟随系统，偏好保存在本机浏览器 `localStorage`；详见 [主题切换 / 深色模式不生效](./troubleshooting.md#主题切换--深色模式不生效)）。
 
 如果 `/` 返回 404 JSON「Web 前端尚未构建」：说明 `apps/web/dist` 不存在——执行 `pnpm build`（或 `pnpm --filter @devdock/web build`）后重启/刷新；`init` 通常已自动构建，设置过 `DEVDOCK_SKIP_WEB_BUILD=1` 或构建失败时需手动补。详见 [故障排查](./troubleshooting.md#web-未构建--页面异常)。
 

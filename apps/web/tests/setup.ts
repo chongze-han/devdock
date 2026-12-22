@@ -71,6 +71,17 @@ afterEach(() => {
   if (hasDom) {
     cleanup();
     window.localStorage.clear();
+    // Theme state is global to <html>/<meta>; reset it between tests so one
+    // test's resolved theme never leaks into the next (the boot script is not
+    // executed by jsdom; ThemeProvider's effect sets these attributes).
+    const root = document.documentElement;
+    root.removeAttribute('data-theme');
+    root.removeAttribute('data-theme-preference');
+    root.style.removeProperty('color-scheme');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', '#f3f5f8');
+    }
   }
   vi.useRealTimers();
   vi.unstubAllGlobals();

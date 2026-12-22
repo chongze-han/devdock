@@ -162,7 +162,7 @@ export function healthBody(): Record<string, unknown> {
   return {
     status: 'ok',
     name: 'devdock',
-    version: '0.1.0',
+    version: '0.2.0',
     uptimeSeconds: 5,
     timestamp: Date.now(),
   };

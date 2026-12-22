@@ -3,6 +3,38 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- **Web 外观主题**：新增浅色 / 深色 / 跟随系统三态切换（默认跟随系统）。右上角分段控件在桌面与移动端
+  均可用，支持键盘操作、`aria-pressed`、`title` 与中文无障碍标签。
+- 主题偏好持久化到 `localStorage['devdock.theme']`；`prefers-color-scheme` 变化仅在「跟随系统」下
+  实时生效，并支持跨标签页 `storage` 同步；非法/不可用 storage 安全回退 `system`。
+- 首屏防闪烁：新增外部静态脚本 `public/theme-boot.js`（无内联脚本、无外部请求），在 `<head>` 中
+  样式与主脚本之前同步设置 `html[data-theme]`、`color-scheme` 与 `theme-color`；无 JS 时回退浅色。
+- 完整暗色主题层 `src/theme.css`：为核心 tokens 与 146 个语义 tokens 提供 dark 值，并覆盖 306 条
+  组件/Markdown/代码高亮（hljs）/表单/弹窗/状态/日志/移动导航等规则；浅色基础 `styles.css` 零改动。
+- 新增 39 个 Web 主题测试（纯逻辑、boot 脚本 VM 执行、Provider/三态控件交互、首屏引用顺序与
+  CSP 兼容性）；黑色与浅色界面经真实 Chromium headless 截图检查（桌面 1440、移动 390/320，
+  共 20 张，含富 Markdown 代码块、路由 modal、服务、API 令牌、索引等页面）。
+
+### Changed
+
+- 版本号升至 `0.2.0`（根包、各 workspace 包、`APP_VERSION`、CLI `--version` 与文档指南同步）。
+- 默认主题在首次访问时跟随系统；右上角可随时显式选择浅色/深色/跟随系统。
+- Web 构建产物：`theme-boot.js` 1,996 B，JS 427,095 B（gzip 129.69 kB），CSS 110,289 B
+  （gzip 21.27 kB）；Web 测试增至 14 个文件 / 137 个用例。
+
+### Verified
+
+- `pnpm -r typecheck`（43s）、`pnpm -r lint`（107s，0 error / 0 warning）、`pnpm -r test`
+  （219s，**48 test files / 720 tests**）、`pnpm -r build`（7s）、Prettier、`check-docs` 全部通过。
+- 真实 server 构建产物托管 `theme-boot.js`（`/theme-boot.js` 200、与 dist sha256 一致、既有 CSP
+  下实际执行无 CSP 错误）；docs-only 黑盒 smoke **14/14 通过**（`health.version=0.2.0`）。
+- 真实 Docker SQLite/Postgres e2e 与 681 个旧测试的验证结果保留在 README；本次主题改动未触及
+  server/core/cli 逻辑，新增测试与冒烟覆盖回归。
+
 ## [0.1.0] - 2026-12-22
 
 首个可用版本：本地开发坞 **devdock**（pnpm monorepo）。

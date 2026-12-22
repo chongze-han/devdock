@@ -1,6 +1,6 @@
 # 故障排查
 
-> 适用于 devdock 0.1.x。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [Docker](./docker.md)。
+> 适用于 devdock 0.2.x。先看 §1 的快速定位，再按主题查找。相关：[安装](./installation.md) · [配置](./configuration.md) · [代理](./proxy.md) · [Docker](./docker.md)。
 
 ## 1. 快速定位
 
@@ -23,17 +23,18 @@ pnpm devdock logs gitea --tail 100
 pnpm devdock logs runner --tail 100
 ```
 
-| 现象                             | 优先看                                               |
-| -------------------------------- | ---------------------------------------------------- |
-| `docker` 报 permission denied    | [Docker socket 权限](#docker-socket-权限)            |
-| 端口被占用 / 容器起不来          | [端口冲突](#端口冲突)                                |
-| 网关 502 / 504 / 403 / 404 / 503 | [代理与网关](#代理与网关)                            |
-| 打开 `/` 是 404 JSON 或页面空白  | [Web 未构建 / 页面异常](#web-未构建--页面异常)       |
-| 搜索不到文档 / 文档缺失          | [索引与搜索](#索引与搜索)                            |
-| runner 不在线 / 作业一直等待     | [Docker 与 Gitea / Runner](#docker-与-gitea--runner) |
-| 启动时报配置错误、401/403        | [配置与启动](#配置与启动)                            |
-| 日志在哪、如何带 requestId 查    | [日志位置与采集](#日志位置与采集)                    |
-| 想清空数据/重来                  | [重置与清理](#重置与清理)                            |
+| 现象                             | 优先看                                                 |
+| -------------------------------- | ------------------------------------------------------ |
+| `docker` 报 permission denied    | [Docker socket 权限](#docker-socket-权限)              |
+| 端口被占用 / 容器起不来          | [端口冲突](#端口冲突)                                  |
+| 网关 502 / 504 / 403 / 404 / 503 | [代理与网关](#代理与网关)                              |
+| 打开 `/` 是 404 JSON 或页面空白  | [Web 未构建 / 页面异常](#web-未构建--页面异常)         |
+| 主题切换 / 深色模式不生效        | [主题切换 / 深色模式不生效](#主题切换--深色模式不生效) |
+| 搜索不到文档 / 文档缺失          | [索引与搜索](#索引与搜索)                              |
+| runner 不在线 / 作业一直等待     | [Docker 与 Gitea / Runner](#docker-与-gitea--runner)   |
+| 启动时报配置错误、401/403        | [配置与启动](#配置与启动)                              |
+| 日志在哪、如何带 requestId 查    | [日志位置与采集](#日志位置与采集)                      |
+| 想清空数据/重来                  | [重置与清理](#重置与清理)                              |
 
 > 本页命令默认配置为 `~/.config/devdock/config.yaml`、数据目录 `~/.devdock`、端口 3001/8080/3000/2222；如改了配置请替换。
 
@@ -250,6 +251,16 @@ pnpm devdock serve --stop && pnpm devdock serve --daemon   # 重启（若通过 
 - 打开 `/api/...` 返回 HTML：说明请求被某个 SPA fallback 错配；devdock 自己的 `/api/*` 永远不返回 HTML；检查是否访问了错误端口或前面还有别的代理；
 - 搜索/文档页接口 401/403：见上文「401/403 来自控制 API」；若配置了 `apiToken`，在页面提示/设置里填 token；
 - `/api/docs` 页面打不开：看 `/api/docs/json` 是否返回 OpenAPI JSON；CSP 已在服务端为文档页放宽；若前面有代理/浏览器插件拦截，请临时禁用后重试。
+
+### 主题切换 / 深色模式不生效
+
+- **入口**：顶栏右侧分段控件「主题：浅色 / 深色 / 跟随系统」（窄屏/移动端仅显示图标，带 `aria-label` 浅色模式/深色模式/跟随系统 与 `aria-pressed`；键盘 `←`/`→`、Home/End、Enter/Space）；所有页面可用。
+- **默认跟随系统**：首次访问（无 `devdock.theme`）跟随 `prefers-color-scheme`；OS 切换时仅「跟随系统」的页面实时变化。选择「浅色」或「深色」后固定，不再受 OS 切换影响；切回「系统」恢复跟随。
+- **偏好存储**：`localStorage['devdock.theme']`（`'light' | 'dark' | 'system'`）；跨标签页通过 `storage` 事件同步；值非法或 localStorage 不可用时按 `system` 处理；清除站点数据（DevTools → Application → Local Storage 删除该键）即恢复跟随系统。不同源（不同端口/协议）不共享偏好。
+- **首屏防闪烁**：`/theme-boot.js`（`apps/web/public/theme-boot.js`，外部静态脚本，无内联脚本/无外部请求）在 `<head>` 中、样式与主脚本之前同步设置 `html[data-theme]`、`html[data-theme-preference]`、`color-scheme`、`<meta name="theme-color">`（浅色 `#f3f5f8` / 深色 `#0a1019`）。没有 JS 时回退浅色。
+- **深色样式来源**：`apps/web/src/theme.css`（独立 dark tokens；浅色 `styles.css` 零改动）覆盖侧栏/顶栏/卡片/表单/弹窗/路由/服务日志/索引图/文档 Markdown（表格、引用、行内代码、代码块、hljs tokens、`mark`、任务列表、图片）/移动导航/滚动条。
+- **仍不对/仍是旧样式**：确认服务托管的是最新 `apps/web/dist`（`pnpm --filter @devdock/web build` 后重启 `serve`；`ls apps/web/dist/theme-boot.js` 应存在）；浏览器强刷/清缓存；看 DevTools Console 是否有 CSP 或 404；在页面检查 `html` 上的 `data-theme` 与 `data-theme-preference`。`/theme-boot.js` 404 通常是 Web 产物未重建或 `DEVDOCK_WEB_DIST_DIR` 指向了旧目录。
+- **不是故障的情况**：选了深色后 OS 切到浅色页面不变（固定偏好，属预期）；主题偏好只保存在本机浏览器，不跨设备同步；主题仅影响 Web 控制台样式，不影响 API/CLI 行为。
 
 ## 索引与搜索
 

@@ -17,7 +17,7 @@ import type { DocsAddOptions, DocsListOptions, DocsSyncOptions } from './command
 
 // Keep in sync with the root package.json / APP_VERSION in @devdock/shared.
 // Inlined so `--help`/`--version` do not load zod/shared at startup.
-const CLI_VERSION = '0.1.0';
+const CLI_VERSION = '0.2.0';
 
 function collectValue(value: string, previous: string[]): string[] {
   return [...previous, value];

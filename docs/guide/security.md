@@ -1,6 +1,6 @@
 # 安全边界
 
-> 适用于 devdock 0.1.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [Docker 部署](./docker.md) · [README](../../README.md)。
+> 适用于 devdock 0.2.x。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [Docker 部署](./docker.md) · [README](../../README.md)。
 
 devdock 是一个**单用户、本地优先**的开发工具，而不是面向公网的多租户平台。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**——在把端口暴露到局域网/公网、接入不可信仓库或让其他人使用你的实例之前，请先读完。
 

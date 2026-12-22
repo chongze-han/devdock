@@ -500,7 +500,7 @@ export function DocsPage() {
               title="还没有文档仓库"
               description={
                 <>
-                  文档库现在只支持 GitHub / Gitea 仓库来源：添加一个仓库后，DevDock 会自动发现其中的
+                  文档库现在只支持 GitHub / Gitea 仓库来源：添加一个仓库后，sciwork 会自动发现其中的
                   docs 目录并建立索引。
                 </>
               }
@@ -512,7 +512,7 @@ export function DocsPage() {
             />
             <div className="repo-empty-cli">
               <span>也可以在终端运行：</span>
-              <code>devdock docs add &lt;url&gt;</code>
+              <code>sciwork docs add &lt;url&gt;</code>
             </div>
           </div>
         ) : (

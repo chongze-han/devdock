@@ -134,7 +134,7 @@ describe('interactive init wizard (v0.7: gateway workbench + API token)', () => 
   it('shows gateway/workbench/portal notes and does not ask for a docs directory or gateway host', async () => {
     const dir = newDir();
     const { answers } = await runWizard(dir, { confirmValues: [true, true] });
-    expect(mocks.intros).toEqual(['devdock 初始化向导']);
+    expect(mocks.intros).toEqual(['sciwork 初始化向导']);
     const notes = mocks.notes.join('\n');
     expect(notes).toContain('网关：监听 0.0.0.0:80');
     expect(notes).toContain('工作台 /devdock/');

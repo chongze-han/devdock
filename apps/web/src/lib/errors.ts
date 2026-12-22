@@ -43,7 +43,7 @@ export class ApiError extends Error {
 export function defaultStatusMessage(status: number): string {
   switch (status) {
     case 0:
-      return '无法连接到 devdock 服务，请确认服务已启动后重试。';
+      return '无法连接到 sciwork 服务，请确认服务已启动后重试。';
     case 400:
       return '请求参数有误，请检查后重试。';
     case 401:

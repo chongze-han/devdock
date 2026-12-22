@@ -83,7 +83,7 @@ function reservedWorkbenchPrefixError(prefix: string): CliError {
   return new CliError(
     `前缀 ${prefix} 为工作台保留路径（server.workbenchPath）；请改用 /gitea 等前缀`,
     {
-      hint: '内置工作台占用 server.workbenchPath 及其子路径（默认 /devdock）；根路径 / 允许作为 host/root 路由，/devdock-extra 等不同前缀也允许。示例：devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+      hint: '内置工作台占用 server.workbenchPath 及其子路径（默认 /devdock）；根路径 / 允许作为 host/root 路由，/devdock-extra 等不同前缀也允许。示例：sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
     },
   );
 }
@@ -188,13 +188,13 @@ function mapLocalRepositoryError(error: unknown, name: string): CliError {
   if (isAppError(error)) {
     if (error.code === 'CONFLICT') {
       return new CliError(`路由名称已存在：${name}`, {
-        hint: '请更换 --name，或先运行 `devdock routes remove <name>` 删除同名路由。',
+        hint: '请更换 --name，或先运行 `sciwork routes remove <name>` 删除同名路由。',
         cause: error,
       });
     }
     if (error.code === 'NOT_FOUND') {
       return new CliError(error.message, {
-        hint: '运行 `devdock routes list` 查看现有路由。',
+        hint: '运行 `sciwork routes list` 查看现有路由。',
         cause: error,
       });
     }
@@ -283,7 +283,7 @@ export async function removeRoute(
       const found = repository.get(target) ?? repository.getByName(target);
       if (found === undefined) {
         throw new CliError(`未找到路由：${target}`, {
-          hint: '运行 `devdock routes list` 查看现有路由的 id / name。',
+          hint: '运行 `sciwork routes list` 查看现有路由的 id / name。',
         });
       }
       try {
@@ -306,7 +306,7 @@ export async function removeRoute(
       response.items.find((item) => item.name === target);
     if (match === undefined) {
       throw new CliError(`未找到路由：${target}`, {
-        hint: '运行 `devdock routes list` 查看现有路由的 id / name。',
+        hint: '运行 `sciwork routes list` 查看现有路由的 id / name。',
       });
     }
     await client.request('DELETE', `/proxy/routes/${encodeURIComponent(match.id)}`, {

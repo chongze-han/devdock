@@ -28,7 +28,7 @@ export interface RoutesSummary {
 }
 
 /**
- * Machine-readable status payload (`devdock status --json`). `docs` and
+ * Machine-readable status payload (`sciwork status --json`). `docs` and
  * `routes` are null when the control API is offline or the query failed.
  * `gateway.url` remains the gateway root (compatible); `portalUrl` is the `/`
  * navigation portal and `workbenchUrl` is the `/devdock/` workbench by default.
@@ -52,7 +52,7 @@ function runtimeStateLabelForView(view: ProxyRouteView): string {
 }
 
 /**
- * `devdock status [--json]` (v0.3.0, no Docker): control API reachability,
+ * `sciwork status [--json]` (v0.3.0, no Docker): control API reachability,
  * config/data paths, document index stats (`/api/v1/docs/stats`) and proxy
  * route count/health (`/api/v1/proxy/routes`). When the control service is
  * offline it prints an actionable Chinese message and exits 1.
@@ -117,7 +117,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     return healthy ? 0 : 1;
   }
 
-  ctx.ui.section('devdock 状态');
+  ctx.ui.section('sciwork 状态');
   ctx.ui.keyValue([
     ['配置', configPath],
     ['数据目录', config.dataDir],
@@ -137,9 +137,9 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     ctx.ui.blank();
     ctx.ui.error('控制服务未运行：无法读取文档索引与代理路由统计。');
     ctx.ui.dim(
-      `  启动：\`devdock serve --daemon\`（日志 ${paths.serverLogFile}）；或前台运行 \`devdock serve\`。`,
+      `  启动：\`sciwork serve --daemon\`（日志 ${paths.serverLogFile}）；或前台运行 \`sciwork serve\`。`,
     );
-    ctx.ui.dim('  尚未初始化可运行 `devdock init --yes`；仅本地索引可运行 `devdock index`。');
+    ctx.ui.dim('  尚未初始化可运行 `sciwork init --yes`；仅本地索引可运行 `sciwork index`。');
     return 1;
   }
 
@@ -162,7 +162,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
         '文档仓库',
         docs.repos.length > 0
           ? `${docs.repos.length} 个：${docs.repos.map((repo) => `${repo.name}（${repo.docCount} 篇）`).join('；')}`
-          : '0 个（用 `devdock docs add <url>` 或 Web「添加仓库」添加 GitHub/Gitea 仓库）',
+          : '0 个（用 `sciwork docs add <url>` 或 Web「添加仓库」添加 GitHub/Gitea 仓库）',
       ],
       ['索引中', docs.indexing ? '是' : '否'],
       [
@@ -172,7 +172,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
       [
         '索引错误',
         docs.errors.length > 0
-          ? `${docs.errors.length} 个（运行 \`devdock docs sync <name>\` 或 \`devdock index\` 重试）`
+          ? `${docs.errors.length} 个（运行 \`sciwork docs sync <name>\` 或 \`sciwork index\` 重试）`
           : '0',
       ],
       ['数据库大小', formatBytes(docs.dbSizeBytes)],
@@ -190,7 +190,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     }
     if (docs.repos.length === 0 && docs.totalDocs === 0) {
       ctx.ui.dim(
-        '  尚未添加文档仓库：`devdock docs discover <url>` 查看候选 → `devdock docs add <url>`；或在 Web 控制台「添加仓库」。',
+        '  尚未添加文档仓库：`sciwork docs discover <url>` 查看候选 → `sciwork docs add <url>`；或在 Web 控制台「添加仓库」。',
       );
     }
   } else {
@@ -208,7 +208,7 @@ export async function runStatus(ctx: CliRuntime, options: StatusOptions = {}): P
     if (routes.items.length === 0) {
       ctx.ui.info('暂无代理路由。');
       ctx.ui.dim(
-        '  示例：devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+        '  示例：sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
       );
     } else {
       ctx.ui.table({

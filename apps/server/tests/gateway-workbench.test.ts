@@ -367,7 +367,7 @@ describe('workbench without apiToken: gateway-side API gate', () => {
       const error = errorOf(response);
       expect(error.code, `${method} ${path}`).toBe('WORKBENCH_TOKEN_REQUIRED');
       expect(error.message, `${method} ${path}`).toContain('server.apiToken');
-      expect(error.message, `${method} ${path}`).toContain('devdock init');
+      expect(error.message, `${method} ${path}`).toContain('sciwork init');
       expect(error.message, `${method} ${path}`).toContain('本机');
       expect(error.requestId, `${method} ${path}`).toEqual(expect.any(String));
       expect(response.headers['x-request-id'], `${method} ${path}`).toBe(error.requestId);

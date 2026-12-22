@@ -44,7 +44,7 @@ afterAll(() => {
 });
 
 function argv(...args: string[]): string[] {
-  return ['node', 'devdock', ...args];
+  return ['node', 'sciwork', ...args];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -298,7 +298,7 @@ describe('docs discover', () => {
       'guide',
       '使用指南',
       '推荐：docs',
-      'devdock docs add https://github.com/acme/handbook --path docs',
+      'sciwork docs add https://github.com/acme/handbook --path docs',
     ]) {
       expect(env.io.outText, word).toContain(word);
     }
@@ -341,7 +341,7 @@ describe('docs discover', () => {
     ]);
     expect(code).toBe(1);
     expect(env.io.errText).toContain('控制服务未运行');
-    expect(env.io.errText).toContain('devdock serve --daemon');
+    expect(env.io.errText).toContain('sciwork serve --daemon');
     expect(env.io.errText).toContain('docs');
     expect(env.io.outText).toBe('');
   });
@@ -408,9 +408,9 @@ describe('docs add', () => {
       '文档数',
       '文件夹数',
       '标签数',
-      'devdock docs list',
-      'devdock docs sync',
-      'devdock docs remove',
+      'sciwork docs list',
+      'sciwork docs sync',
+      'sciwork docs remove',
     ]) {
       expect(env.io.outText, word).toContain(word);
     }
@@ -468,7 +468,7 @@ describe('docs add', () => {
       '使用指南',
       '★ 推荐',
       '--path',
-      'devdock docs add https://github.com/acme/handbook --path docs',
+      'sciwork docs add https://github.com/acme/handbook --path docs',
       '可用 --path 指定文件夹',
     ]) {
       expect(env.io.errText, word).toContain(word);
@@ -527,8 +527,8 @@ describe('docs add', () => {
     expect(env.io.errText).toContain('同一来源/文件夹/分支的仓库已存在');
     expect(env.io.errText).toContain('可同步已有仓库');
     expect(env.io.errText).toContain('handbook');
-    expect(env.io.errText).toContain('devdock docs sync');
-    expect(env.io.errText).toContain('devdock docs remove');
+    expect(env.io.errText).toContain('sciwork docs sync');
+    expect(env.io.errText).toContain('sciwork docs remove');
   });
 
   it('maps clone failures (502 REPO_CLONE_FAILED) with server hint', async () => {
@@ -548,7 +548,7 @@ describe('docs add', () => {
     const code = await runDocs(env, unreachableFetch, ['add', 'https://github.com/acme/handbook']);
     expect(code).toBe(1);
     expect(env.io.errText).toContain('控制服务未运行');
-    expect(env.io.errText).toContain('devdock serve --daemon');
+    expect(env.io.errText).toContain('sciwork serve --daemon');
     expect(env.io.errText).toContain('添加文档仓库');
     expect(env.io.outText).toBe('');
   });
@@ -662,8 +662,8 @@ describe('docs list', () => {
       '2',
       '文档总数',
       '4',
-      'devdock docs sync',
-      'devdock docs remove',
+      'sciwork docs sync',
+      'sciwork docs remove',
     ]) {
       expect(env.io.outText, word).toContain(word);
     }
@@ -676,8 +676,8 @@ describe('docs list', () => {
     const code = await runDocs(env, api.fetchImpl, ['list']);
     expect(code, env.io.errText).toBe(0);
     expect(env.io.outText).toContain('尚未添加任何文档仓库');
-    expect(env.io.outText).toContain('devdock docs add');
-    expect(env.io.outText).toContain('devdock docs discover');
+    expect(env.io.outText).toContain('sciwork docs add');
+    expect(env.io.outText).toContain('sciwork docs discover');
     expect(env.io.outText).toContain('添加仓库');
   });
 
@@ -687,7 +687,7 @@ describe('docs list', () => {
     expect(code).toBe(1);
     expect(env.io.outText).toBe('');
     expect(env.io.errText).toContain('控制服务未运行');
-    expect(env.io.errText).toContain('devdock serve --daemon');
+    expect(env.io.errText).toContain('sciwork serve --daemon');
   });
 
   it('401 is surfaced with an auth hint (no fallback to the local DB)', async () => {
@@ -759,14 +759,14 @@ describe('docs sync', () => {
     const api = makeDocsApi({
       'POST /docs/repos/handbook/sync': () =>
         errorEnvelope('REPO_SYNC_FAILED', 'git fetch 失败（远端不可达）', 502, {
-          hint: '检查网络后重试 devdock docs sync handbook',
+          hint: '检查网络后重试 sciwork docs sync handbook',
         }),
     });
     const code = await runDocs(env, api.fetchImpl, ['sync', 'handbook']);
     expect(code).toBe(1);
     expect(env.io.errText).toContain('同步仓库失败：handbook');
     expect(env.io.errText).toContain('git fetch 失败（远端不可达）');
-    expect(env.io.errText).toContain('检查网络后重试 devdock docs sync handbook');
+    expect(env.io.errText).toContain('检查网络后重试 sciwork docs sync handbook');
     expect(env.io.outText).toBe('');
 
     const jsonEnv = await makeEnv(45134);
@@ -799,7 +799,7 @@ describe('docs sync', () => {
     expect(code).toBe(1);
     expect(env.io.errText).toContain('同步仓库失败：missing');
     expect(env.io.errText).toContain('仓库不存在');
-    expect(env.io.errText).toContain('devdock docs list');
+    expect(env.io.errText).toContain('sciwork docs list');
   });
 
   it('all sync: GET list then POST each repo sequentially; partial failure exits 1 and is summarised', async () => {
@@ -916,7 +916,7 @@ describe('docs sync', () => {
     const code = await runDocs(env, unreachableFetch, ['sync']);
     expect(code).toBe(1);
     expect(env.io.errText).toContain('控制服务未运行');
-    expect(env.io.errText).toContain('devdock serve --daemon');
+    expect(env.io.errText).toContain('sciwork serve --daemon');
   });
 });
 
@@ -966,14 +966,14 @@ describe('docs remove', () => {
     const api = makeDocsApi({
       'DELETE /docs/repos/missing': () =>
         errorEnvelope('REPO_NOT_FOUND', '仓库不存在：missing', 404, {
-          hint: '先运行 devdock docs list',
+          hint: '先运行 sciwork docs list',
         }),
     });
     const code = await runDocs(env, api.fetchImpl, ['remove', 'missing']);
     expect(code).toBe(1);
     expect(env.io.errText).toContain('移除仓库「missing」失败：仓库不存在：missing');
-    expect(env.io.errText).toContain('先运行 devdock docs list');
-    expect(env.io.errText).toContain('devdock docs list');
+    expect(env.io.errText).toContain('先运行 sciwork docs list');
+    expect(env.io.errText).toContain('sciwork docs list');
     expect(env.io.outText).toBe('');
   });
 
@@ -995,7 +995,7 @@ describe('docs remove', () => {
     expect(offlineCode).toBe(1);
     expect(offlineEnv.io.outText).toBe('');
     expect(offlineEnv.io.errText).toContain('控制服务未运行');
-    expect(offlineEnv.io.errText).toContain('devdock serve --daemon');
+    expect(offlineEnv.io.errText).toContain('sciwork serve --daemon');
   });
 });
 

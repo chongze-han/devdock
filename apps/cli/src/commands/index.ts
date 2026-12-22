@@ -50,13 +50,13 @@ function printResult(
       ctx.ui.warn(`  - ${item.id}: ${message.replace(/\s+/g, ' ')}`);
     }
     ctx.ui.dim(
-      '  修复对应 Markdown/frontmatter 后可运行 `devdock docs sync <name>` 或再次 `devdock index`。',
+      '  修复对应 Markdown/frontmatter 后可运行 `sciwork docs sync <name>` 或再次 `sciwork index`。',
     );
   }
 }
 
 /**
- * `devdock index [--json]` (v0.4.0, no local watch):
+ * `sciwork index [--json]` (v0.4.0, no local watch):
  * API-first `POST /api/v1/docs/reindex` (all DB-registered GitHub/Gitea docs
  * repositories); when the server is unreachable, run the local DocIndexer
  * against `<dataDir>/devdock.db` — the new indexer reads `doc_repos` rows, so

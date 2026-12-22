@@ -14,12 +14,12 @@ export function parseOpenTarget(value: string | undefined): OpenTarget {
     return 'web';
   }
   throw new UsageError(`无效的打开目标：${value ?? ''}（仅支持 web）`, {
-    hint: '`devdock open` 或 `devdock open web` 打开网关工作台（默认 http://<host>:<gatewayPort>/devdock/）；Gitea 等服务请手动 `devdock routes add` 后直接访问对应前缀/域名。',
+    hint: '`sciwork open` 或 `sciwork open web` 打开网关工作台（默认 http://<host>:<gatewayPort>/devdock/）；Gitea 等服务请手动 `sciwork routes add` 后直接访问对应前缀/域名。',
   });
 }
 
 /**
- * Resolve the URL `devdock open` should open: the gateway workbench
+ * Resolve the URL `sciwork open` should open: the gateway workbench
  * (`http://<publicHost(gatewayHost)>[:gatewayPort]<workbenchPath>/`, port 80
  * omitted, 0.0.0.0 → localhost). The local direct console is no longer the
  * default target; it is only shown as a hint.
@@ -29,7 +29,7 @@ export function resolveOpenUrl(config: DevdockConfig): string {
 }
 
 /**
- * `devdock open [web]`: open the gateway workbench in the default browser.
+ * `sciwork open [web]`: open the gateway workbench in the default browser.
  * With DEVDOCK_NO_OPEN=1 the URL is printed to stdout instead (no browser, no
  * extra stdout lines).
  */

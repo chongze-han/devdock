@@ -75,7 +75,7 @@ export function buildRouteInputFromOptions(options: RoutesAddOptions): ProxyRout
     .filter((value) => value.length > 0);
   if (upstreams.length === 0) {
     throw new UsageError('至少需要一个 --upstream <url>（可重复指定多个上游）。', {
-      hint: '例如 `devdock routes add --name docs --prefix /docs --upstream http://127.0.0.1:4000`。',
+      hint: '例如 `sciwork routes add --name docs --prefix /docs --upstream http://127.0.0.1:4000`。',
     });
   }
   const headers = parseHeaderValues(options.header);
@@ -105,7 +105,7 @@ export function buildRouteInputFromOptions(options: RoutesAddOptions): ProxyRout
   const parsed = proxyRouteCreateSchema.safeParse(raw);
   if (!parsed.success) {
     throw new UsageError(`路由参数无效：${formatZodError(parsed.error)}`, {
-      hint: '检查 --name/--host/--prefix/--upstream/--header/--health-path；--prefix 不能是工作台保留路径（默认 /devdock 及其子路径，根 / 允许）；运行 `devdock routes add --help` 查看说明。',
+      hint: '检查 --name/--host/--prefix/--upstream/--header/--health-path；--prefix 不能是工作台保留路径（默认 /devdock 及其子路径，根 / 允许）；运行 `sciwork routes add --help` 查看说明。',
     });
   }
   return parsed.data;
@@ -126,7 +126,7 @@ function toRouteRow(route: ProxyRoute | ProxyRouteView): string[] {
   return routeTableRow(row);
 }
 
-/** `devdock routes list [--json]`: API-first; local DB fallback when server is unreachable. */
+/** `sciwork routes list [--json]`: API-first; local DB fallback when server is unreachable. */
 export async function runRoutesList(
   ctx: CliRuntime,
   options: RoutesListOptions = {},
@@ -147,7 +147,7 @@ export async function runRoutesList(
   if (snapshot.items.length === 0) {
     ctx.ui.info('暂无代理路由。');
     ctx.ui.dim(
-      '  示例：devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+      '  示例：sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
     );
   } else {
     ctx.ui.table({
@@ -173,7 +173,7 @@ export async function runRoutesList(
   return 0;
 }
 
-/** `devdock routes add`: validate + API-first hot update, local DB fallback with local SSRF check. */
+/** `sciwork routes add`: validate + API-first hot update, local DB fallback with local SSRF check. */
 export async function runRoutesAdd(ctx: CliRuntime, options: RoutesAddOptions): Promise<number> {
   const input = buildRouteInputFromOptions(options);
   const { config } = loadCliConfig(ctx);
@@ -181,7 +181,7 @@ export async function runRoutesAdd(ctx: CliRuntime, options: RoutesAddOptions): 
   const json = options.json === true;
   if (result.source === 'local') {
     ctx.ui.warn(
-      '服务未运行，路由已保存到本地数据库（<dataDir>/devdock.db），启动服务后生效；也可运行 `devdock serve --daemon` 再执行本命令以热更新。',
+      '服务未运行，路由已保存到本地数据库（<dataDir>/devdock.db），启动服务后生效；也可运行 `sciwork serve --daemon` 再执行本命令以热更新。',
     );
   }
   if (json) {
@@ -212,7 +212,7 @@ export async function runRoutesAdd(ctx: CliRuntime, options: RoutesAddOptions): 
   return 0;
 }
 
-/** `devdock routes remove <id|name> [--json]`: API-first; local DB fallback. */
+/** `sciwork routes remove <id|name> [--json]`: API-first; local DB fallback. */
 export async function runRoutesRemove(
   ctx: CliRuntime,
   target: string,
@@ -221,7 +221,7 @@ export async function runRoutesRemove(
   const trimmed = (target ?? '').trim();
   if (trimmed.length === 0) {
     throw new UsageError('请提供要删除的路由 id 或名称。', {
-      hint: '运行 `devdock routes list` 查看现有路由，例如 `devdock routes remove app`。',
+      hint: '运行 `sciwork routes list` 查看现有路由，例如 `sciwork routes remove app`。',
     });
   }
   const { config } = loadCliConfig(ctx);

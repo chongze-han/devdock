@@ -515,14 +515,14 @@ describe('routes command output & API-first CLI fallback', () => {
     const allowed = await addRoute(
       config,
       buildRouteInputFromOptions({
-        name: 'devdock',
+        name: 'sciwork',
         prefix: '/devdock',
         upstream: ['http://127.0.0.1:4400'],
       }),
       { fetch: unreachableFetch },
     );
     expect(allowed.source).toBe('local');
-    expect(readRoutes(config).map((route) => route.name)).toEqual(['devdock']);
+    expect(readRoutes(config).map((route) => route.name)).toEqual(['sciwork']);
   });
 
   it('maps a server 400 ROUTE_PREFIX_RESERVED to the same Chinese error without local fallback', async () => {
@@ -585,7 +585,7 @@ describe('routes command output & API-first CLI fallback', () => {
     const badCode = await runCli(
       [
         'node',
-        'devdock',
+        'sciwork',
         'routes',
         'add',
         '--name',
@@ -610,7 +610,7 @@ describe('routes command output & API-first CLI fallback', () => {
     const okCode = await runCli(
       [
         'node',
-        'devdock',
+        'sciwork',
         'routes',
         'add',
         '--name',
@@ -634,7 +634,7 @@ describe('routes command output & API-first CLI fallback', () => {
     expect(readRoutes(config).map((route) => route.name)).toEqual(['gitea']);
 
     const listIO = createMemoryIO({ color: false, columns: 160 });
-    const listCode = await runCli(['node', 'devdock', 'routes', 'list', '--config', configPath], {
+    const listCode = await runCli(['node', 'sciwork', 'routes', 'list', '--config', configPath], {
       ...commonDeps,
       io: listIO,
     });
@@ -644,7 +644,7 @@ describe('routes command output & API-first CLI fallback', () => {
 
     const listJsonIO = createMemoryIO({ color: false });
     const listJsonCode = await runCli(
-      ['node', 'devdock', 'routes', 'list', '--json', '--config', configPath],
+      ['node', 'sciwork', 'routes', 'list', '--json', '--config', configPath],
       { ...commonDeps, io: listJsonIO },
     );
     expect(listJsonCode, listJsonIO.errText).toBe(0);
@@ -669,7 +669,7 @@ describe('routes command output & API-first CLI fallback', () => {
 
     const io1 = createMemoryIO({ color: false });
     const listCode = await runCli(
-      ['node', 'devdock', '--config', configPath, 'routes', 'list', '--json'],
+      ['node', 'sciwork', '--config', configPath, 'routes', 'list', '--json'],
       { ...commonDeps, io: io1 },
     );
     expect(listCode).toBe(0);
@@ -679,7 +679,7 @@ describe('routes command output & API-first CLI fallback', () => {
     const addCode = await runCli(
       [
         'node',
-        'devdock',
+        'sciwork',
         'routes',
         'add',
         '--name',
@@ -713,7 +713,7 @@ describe('routes command output & API-first CLI fallback', () => {
 
     const io3 = createMemoryIO({ color: false });
     const removeCode = await runCli(
-      ['node', 'devdock', 'routes', 'remove', 'docs', '--config', configPath, '--json'],
+      ['node', 'sciwork', 'routes', 'remove', 'docs', '--config', configPath, '--json'],
       { ...commonDeps, io: io3 },
     );
     expect(removeCode).toBe(0);
@@ -727,7 +727,7 @@ describe('routes command output & API-first CLI fallback', () => {
     const configPath = writeTestConfig(dir, config);
     const io = createMemoryIO({ color: false });
     const code = await runCli(
-      ['node', 'devdock', 'routes', 'add', '--name', 'docs', '--config', configPath],
+      ['node', 'sciwork', 'routes', 'add', '--name', 'docs', '--config', configPath],
       {
         io,
         env: { HOME: join(dir, 'home') },

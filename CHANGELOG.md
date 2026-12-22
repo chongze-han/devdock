@@ -3,6 +3,114 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0] - 2026-12-22
+
+### Added
+
+- **可选的自包含 Docker Compose 部署（`dockers/`）**：提供多阶段 `dockers/Dockerfile`（默认
+  `node:22-alpine`，builder 安装 `python3 make g++ git ca-certificates`，`pnpm install
+--frozen-lockfile` → `pnpm -r build` → `pnpm --filter @devdock/server deploy --prod /app`；
+  runtime 安装 `git ca-certificates openssh-client`，拷贝 `apps/web/dist` 到 `/app/web`）、
+  `dockers/compose.yaml`（`sciwork` 本地镜像 + `gitea/gitea:1.26` 两服务）、`dockers/.env.example`、
+  `dockers/config/`、`dockers/data/`、`dockers/Dockerfile.dockerignore` 与 `dockers/README.md`。
+  **所有配置与数据均在 `dockers/` 内**（bind mount）：`dockers/config/sciwork.yaml` →
+  `/config`、`dockers/data/sciwork` → `/data`、`dockers/data/gitea` → `/data`；运行时 `.env`、
+  `config/sciwork.yaml` 与 `data/*` 已加入 `.gitignore`。
+- **`scripts/deploy-docker.mjs`（Node ESM 部署脚本）**：用 `pnpm run deploy-docker.mjs [命令]`
+  （或 `node scripts/deploy-docker.mjs`）运行，支持 `init`（幂等初始化：复制 `.env`、创建目录、
+  生成 0600 config 与 32 字符 `apiToken` 且首次打印一次、root 下 `chown` Gitea 数据目录）、
+  `up`（默认；`docker compose up -d --build` + 等待健康，打印门户/工作台/手动 `/gitea` 路由命令，
+  **不自动创建任何路由**）、`down`（不加 `-v`，保留数据）、`restart`、`logs [service]`、`ps`、`help`；
+  根 `package.json` 增加 `"deploy-docker.mjs": "node scripts/deploy-docker.mjs"`。脚本无 bash 依赖，
+  支持任意 cwd、端口/URL 校验、`.env` 与 shell 环境变量优先级；**旧 bash 版脚本已移除**。
+- **Docker 内 Gitea 子路径正确配置**：`GITEA__server__ROOT_URL=${SCIWORK_PUBLIC_URL}/gitea/`、
+  `DOMAIN`/`SSH_DOMAIN=${SCIWORK_PUBLIC_HOST}`、`SSH_PORT=${GITEA_SSH_PORT}`、
+  `GITEA__server__PUBLIC_URL_DETECTION=never`。后者修复 Gitea 1.26 默认按上游 `Host` 探测公共 URL、
+  导致经网关访问时 `appUrl` 变成 `http://gitea:3000/gitea/` 的问题；compose 中 Gitea 默认只绑
+  `127.0.0.1:3000`/`127.0.0.1:2223`，sciwork 网关 80 对公网，控制口 `127.0.0.1:${SCIWORK_CONTROL_PORT}`。
+  不包含 `act_runner`，不改变 Node/CLI 原部署方式。
+- **Docker 部署文档**：`dockers/README.md`（结构、快速开始、令牌位置、手动 `/gitea` 路由、Gitea 首次
+  安装、旧 `docker run` 数据迁移、端口冲突、域名/HTTPS/ICP、备份/升级/安全、脚本参考、故障排查、
+  本地验证记录）；README 新增「Docker 部署（推荐 / 可选，v0.8.0）」章节；installation/configuration/
+  proxy/security/troubleshooting/search/docs-import 增加 Docker 入口与 `/gitea`、`ROOT_URL` 说明。
+
+### Changed
+
+- **CLI 命令名由 `devdock` 改为仓库名 `sciwork`（纯重命名，不新增业务逻辑/别名）**：
+  `apps/cli/package.json` `bin` → `sciwork`；根 `package.json` script `"devdock"` → `"sciwork"`；
+  `.name('sciwork')`；help/示例/提示/输出、门户/Web 内的 CLI 调用示例（如 `sciwork routes add`、
+  `sciwork docs add`）、测试期望与 OpenAPI 描述同步更新；`pnpm sciwork --version` → `0.8.0`。
+  **原 `devdock` 命令不再提供**。为兼容与不改变业务逻辑，保留：`DEVDOCK_*` 环境变量、
+  `~/.config/devdock/config.yaml`、`~/.devdock`、`/devdock` 工作台路径与 `server.workbenchPath`、
+  `@devdock/*` 包名与 pnpm filter、`devdock.db`、`devdock.pid`、`devdock.theme`、`devdock-server`
+  日志 service、`x-devdock-workbench-path` 等；旧配置/数据无需迁移。README/7 篇指南同步全部 CLI 调用。
+- **项目/仓库更名为 sciwork（前序提交）**：GitHub 仓库 `chongze-han/devdock` →
+  `chongze-han/sciwork`；根包名、`APP_NAME`（健康检查 `name=sciwork`）、Web/门户品牌与标题、
+  `README`/指南标题、示例 GitHub 链接更新；Git history 消息中文化（保留 `feat:`/`fix:`/`docs:`/
+  `refactor!:` 等标记）并重写/强推，旧历史备份于仓库外。CLI 命令与内部技术标识见上。
+- 版本号升至 **0.8.0**（根包、各 workspace 包、`APP_VERSION`、Web 元数据）。
+- `.env.example` 刷新：产品名 sciwork、默认 `DEVDOCK_GATEWAY_HOST=0.0.0.0`/`DEVDOCK_GATEWAY_PORT=80`、
+  新增 `DEVDOCK_WORKBENCH_PATH`、API token init 行为、`sciwork open` 等说明。
+
+### Fixed
+
+- 更名后测试/fixture 仍使用旧 `devdock` 应用名：CLI 健康探测 mock/fake server 与 server OpenAPI 标题
+  断言同步为 `sciwork`（此前导致 CLI 控制 API 预检误判离线与 server 安全测试 1 项失败）。
+- 通过 Docker Compose 部署时 Gitea 页面 `appUrl` 被网关上游 Host 带偏：增加
+  `PUBLIC_URL_DETECTION=never` 强制使用带 `/gitea/` 的 `ROOT_URL`，修复 `appSubUrl`/资源/登录/克隆
+  地址错位。
+
+### Verified
+
+- **最终代码与构建（WSL，Node 26.15.1 / pnpm 12.30.1，2026-12-22）**：
+  `pnpm install --frozen-lockfile` 通过；`pnpm -r typecheck` **37s**；`pnpm -r lint` **111s**
+  （0 error/0 warning）；`pnpm -r test` **216s，61 files / 783 tests**（shared 1/10、core 17/297、
+  server 14/134、cli 9/166、web 20/176）；`pnpm -r build` **9s**；`pnpm exec prettier --check .` 通过；
+  `node scripts/check-docs.mjs` **0 error / 0 warning**（7 篇指南、162 条本地链接）。
+- **CLI**：`node apps/cli/dist/index.js --version` → `0.8.0`；`--help` → `Usage: sciwork <command> [options]`；
+  CLI 单测 9 files / 166 tests 通过；`pnpm sciwork --version` 通过；旧 `devdock` script/命令已移除。
+- **黑盒 smoke（最终 dist，独立实例：控制 13401 / 网关 18080 / 本地 git smart-HTTP 仓库 + token）**：
+  **All 19 smoke checks passed**；`health=ok v0.8.0 | repo=handbook docs=13 | docs=13 tags=39 |
+toc=9 links=4 | fts=5 like=6`；门户 `/`、`/devdock` 308、`/devdock/` base、theme-boot、health 免 token、
+  API 无 token 401 / 带 token 200、门户列出手动 `e2e-echo` 路由、仓库清理 `[]` 全部通过；
+  测试端口释放并清理。
+- **Docker 实际构建/短测（独立项目 `sciwork-e2e`；端口 18080/13001/13000/12223）**：
+  `docker compose config` 通过；真实 `docker build` 成功（本环境 `node:22-bookworm-slim` 拉取超时，
+  默认使用本地可用的 `node:22-alpine`；`better-sqlite3` 在 musl 下源码编译约 80s）；最终镜像
+  `sciwork:local` **396,263,482 B（约 396 MB）**；`pnpm run deploy-docker.mjs up` 启动 `sciwork` +
+  `gitea` 且均 healthy；`/devdock/api/v1/health` 返回 `name=sciwork, version=0.8.0`；`init` 令牌仅打印
+  一次且二次 init 幂等、config hash 不变；非法 URL/端口/token 报错不写半成品；`ps`/`restart`/
+  `logs`/`down` 通过。`/` 门户 200、`/devdock/` 200 且 base `/devdock/`、无 token stats 401/带 token
+  200；手动 `sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream
+http://gitea:3000 --health-path /api/healthz`（`source=api`）后 `/gitea/` 200、Gitea
+  `appSubUrl=/gitea`、`appUrl=http://127.0.0.1:18080/gitea/`、CSS `/gitea/assets/...` 200、
+  `/gitea/api/healthz` 200、路由约 15s 后 healthy、门户出现 gitea 卡片；`down` 后测试容器/网络移除，
+  `.env`/config/data 运行时文件清理，现有 `devdock-gitea-1`/`devdock-runner-1` 与端口
+  80/3001/3000/2223 未被触碰。
+- **构建产物**：`apps/server/dist/server.js` **317,720 B**（gzip 80,243 B）；`apps/cli/dist/index.js`
+  **43,296 B** + 48 个 dist 文件（2.5M）；`apps/web/dist` 1.8M：`index.html` 1,180 B、`theme-boot.js`
+  2,007 B、JS `index-R1ySyX05.js` 444,095 B、CSS `index-f_USZmj5.css` 198,007 B、KaTeX 字体
+  19 woff2 / 20 woff / 20 ttf。
+- 环境限制：WSL `/mnt/c`（DrvFs）不保留 `chmod 0600`/`chown 1000:1000`（脚本按 Linux 语义调用并在
+  检测到异常时警告；真实 Linux ext4 上应生效，README 要求部署后 `stat` 核对）；未验证其它架构/容器
+  运行时；`henize.icu` 的 DNS/ICP 问题与本版本无关，仍按前文说明处理。
+
+### Migration
+
+- **CLI 命令改名**：脚本、别名或文档中原来调用 `devdock <子命令>` / `pnpm devdock` 的，请改为
+  `sciwork <子命令>` / `pnpm sciwork`；`DEVDOCK_*`、配置路径、数据目录、`/devdock` 路径与包名不变，
+  **无需迁移数据/配置**。旧 `devdock` 命令不再安装/提供。
+- **Docker 为可选部署方式**：继续 Node/CLI 部署无需任何操作；采用 `dockers/` 时：
+  `cp dockers/.env.example dockers/.env` 并按实际访问方式改 `SCIWORK_PUBLIC_URL`/`SCIWORK_PUBLIC_HOST`
+  （IP 访问用 `http://47.95.1.184`；域名+HTTPS 用 `https://henize.icu`/`henize.icu`）；`pnpm run
+deploy-docker.mjs init` 记录仅显示一次的 token，再 `up`。若宿主机有旧 `docker run` Gitea：先备份，
+  停旧容器释放 3000/2223，把旧 `/data` 复制到 `dockers/data/gitea` 并 `chown -R 1000:1000
+dockers/data/gitea`，再用 compose 启动（`ROOT_URL` 已正确设为 `/gitea/`）；不要覆盖正在运行的
+  数据。默认端口 80/3001/3000/2223 被占用时按 `dockers/README.md` 第 6 节改 `.env` 后重新 `init`/`up`。
+  Docker 部署不自动创建任何代理路由，`/gitea` 仍需手动 `routes add` 或 Web 添加；不包含 act_runner。
+  域名/HTTPS 仍受 DNS A/AAAA 记录、ICP 备案与证书约束（`henize.icu` 根域名当前无解析、`www` 被
+  ICP 403；先用 IP 或修复 DNS/备案/反代后再切域名）。
+
 ## [0.7.0] - 2026-12-22
 
 ### Added

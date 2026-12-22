@@ -97,7 +97,7 @@ function networkError(): ApiError {
   return new ApiError({
     status: 0,
     code: 'NETWORK_ERROR',
-    message: '无法连接到 devdock 服务，请确认服务已启动后重试。',
+    message: '无法连接到 sciwork 服务，请确认服务已启动后重试。',
   });
 }
 

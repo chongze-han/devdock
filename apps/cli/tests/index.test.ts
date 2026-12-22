@@ -31,7 +31,7 @@ afterAll(() => {
 });
 
 function argv(...args: string[]): string[] {
-  return ['node', 'devdock', ...args];
+  return ['node', 'sciwork', ...args];
 }
 
 interface RepoSeed {
@@ -191,7 +191,7 @@ describe('index command (API-first)', () => {
     expect(io.outText).toContain('错误 (errors)');
     expect(io.errText).toContain('handbook/bad.md');
     expect(io.errText).toContain('frontmatter 解析失败');
-    expect(io.outText).toContain('devdock index');
+    expect(io.outText).toContain('sciwork index');
   });
 
   it('surfaces API errors (reachable server, HTTP 500) without local fallback', async () => {
@@ -222,7 +222,7 @@ describe('index command (API-first)', () => {
       cwd: dir,
     });
     expect(code).toBe(1);
-    expect(io.errText).toContain('devdock init');
+    expect(io.errText).toContain('sciwork init');
   });
 
   it('--watch was removed in v0.4.0 (unknown option, no local watcher)', async () => {

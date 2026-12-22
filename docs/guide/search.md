@@ -1,13 +1,13 @@
 # 文档库、索引与搜索
 
-> 适用于 sciwork 0.7.x（原 devdock）。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)。
+> 适用于 sciwork 0.8.x（原 devdock）。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub / Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)；Docker 部署见 [README 的 Docker 章节](../../README.md#docker-部署推荐--可选v080) 与 [`dockers/README.md`](../../dockers/README.md)。
 
-devdock 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机，再索引进 SQLite，提供中文可用的全文搜索。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher。
+sciwork 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机，再索引进 SQLite，提供中文可用的全文搜索。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher。
 
 ## 1. 文档来源与数据流
 
 ```text
-devdock docs discover/add（Web「添加仓库」同理）
+sciwork docs discover/add（Web「添加仓库」同理）
         ↓ POST /api/v1/docs/repos
 server RepoManager：git sparse clone → <dataDir>/repos/<name>/<folder>
         ↓ 登记 doc_repos
@@ -37,7 +37,7 @@ docs:
 | `docs.ignore`       | 上述 6 项          | 最多 100 条；在仓库检出文件夹内按路径段匹配；以 `.` 开头的段总是跳过     |
 | `docs.maxFileBytes` | `2097152`（2 MiB） | 1024–52428800；超过的单文件不解析并写入 `index_errors`（同时移除旧索引） |
 
-- 修改后需重启 `serve`，再 `pnpm devdock index`（或 Web `/index` 重建）；
+- 修改后需重启 `serve`，再 `pnpm sciwork index`（或 Web `/index` 重建）；
 - **没有** `docs.roots` / `docs.watch`：旧 v0.3 这两个键会被 core loader 忽略，`init --yes` 重写后移除；本地文档目录不再被读取。
 
 ## 3. 扫描规则
@@ -54,10 +54,10 @@ docs:
 
 - 对同一仓库检出内文件：`mtimeMs` + `size` 都没变 → 默认跳过（不读内容）；另比较 inode `ctime` 作为安全网——若 `ctime > 已记录 mtime`，进入 `sha256` 复核；
 - 否则 `sha256` 与 `contentHash` 比对：相同只更新 mtime/size（计 `unchanged`），不同则重新渲染 + upsert（单文件事务）；
-- **没有 watcher**：不会因为你手工改检出文件或 `git pull` 自动重索引；请用 `docs sync`（服务端会 fetch+reset）或 `pnpm devdock index` 手动重建；不要手工改 `repos/`（`sync` 会覆盖）；
+- **没有 watcher**：不会因为你手工改检出文件或 `git pull` 自动重索引；请用 `docs sync`（服务端会 fetch+reset）或 `pnpm sciwork index` 手动重建；不要手工改 `repos/`（`sync` 会覆盖）；
 - `docs sync` 失败时服务端**保留旧 docs/索引**，把脱敏 `syncError` 写入仓库，`docs list` 可见；修复后重试 `docs sync <name>` 可清除；
 - 输出字段：`{indexed, unchanged, removed, errors, total, durationMs, completedAt}`；
-- 入口：Web `/index`、`POST /api/v1/docs/reindex`、`pnpm devdock index`（API 优先；服务未运行时本地 DocIndexer 按 DB `doc_repos` 回退）；**`index --watch` 已移除**。
+- 入口：Web `/index`、`POST /api/v1/docs/reindex`、`pnpm sciwork index`（API 优先；服务未运行时本地 DocIndexer 按 DB `doc_repos` 回退）；**`index --watch` 已移除**。
 
 ### 3.2 状态
 

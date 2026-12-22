@@ -49,7 +49,7 @@ export function createIndexerLogger(ctx: CliRuntime): IndexerLogger {
  * Open the local DB and create the repository-based DocIndexer for the
  * API-unavailable fallback (it reads `doc_repos` rows itself). `core/db` and
  * `core/indexing` are imported lazily so API-first
- * `devdock index` does not pay their (cold-start) cost.
+ * `sciwork index` does not pay their (cold-start) cost.
  */
 export async function openLocalIndexer(
   ctx: CliRuntime,
@@ -81,7 +81,7 @@ export async function openLocalIndexer(
     throw new CliError(
       `创建本地索引器失败：${error instanceof Error ? error.message : String(error)}`,
       {
-        hint: '检查数据目录与配置是否有效，或运行 `devdock doctor` 自检。',
+        hint: '检查数据目录与配置是否有效，或运行 `sciwork doctor` 自检。',
         cause: error,
       },
     );

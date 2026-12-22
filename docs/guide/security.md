@@ -1,14 +1,14 @@
 # 安全边界
 
-> 适用于 sciwork 0.7.x（原 devdock）。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
+> 适用于 sciwork 0.8.x（原 devdock）。相关：[配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README](../../README.md)。
 
-devdock 是一个**单用户、本地优先、但也可直接服务器部署**的文档与代理工具，而不是面向公网的多租户平台。**v0.7.0 起新配置默认网关监听 `0.0.0.0:80`（对网络可见）**，控制 API/Web 仍只监听 `127.0.0.1:3001`（仅本机）。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 devdock 不再部署或管理 Docker / Gitea / act_runner / Postgres，因此也不持有任何容器/数据库管理员凭据。
+sciwork 是一个**单用户、本地优先、但也可直接服务器部署**的文档与代理工具，而不是面向公网的多租户平台。**v0.7.0 起新配置默认网关监听 `0.0.0.0:80`（对网络可见）**，控制 API/Web 仍只监听 `127.0.0.1:3001`（仅本机）。本文说明它做了什么防护、默认信任边界在哪里，以及哪些事情**明确不做**。v0.3.0 起 CLI 不再编排或管理 Docker / Gitea / act_runner / Postgres，运行时也不持有容器/数据库管理员凭据。**v0.8.0 另提供可选的 Docker Compose 部署**（`dockers/` + `scripts/deploy-docker.mjs`，运行 sciwork + Gitea），其 `.env`、配置、数据卷与 Gitea 管理员凭据由部署者管理（见 §4.5）。
 
 ## 1. 默认信任模型
 
 默认假设：
 
-- devdock 运行在你自己的机器/用户下，能访问它的本机用户是可信的；
+- sciwork 运行在你自己的机器/用户下，能访问它的本机用户是可信的；
 - 控制 API/Web 只监听 `127.0.0.1:3001`（仅本机/内部）；**网关默认监听 `0.0.0.0:80`**（服务器可直接部署、对网络可见）；已有配置的显式 `gatewayHost`/`gatewayPort` 保留（旧 `127.0.0.1:8080` 不强制改）；
 - 文档仓库检出副本（`<dataDir>/repos/<name>/<folder>`）、SQLite 数据、`config.yaml` 都受操作系统文件权限保护；
 - 只有你信任的笔记、仓库与 URL 会进入文档库 / 被导入 / 被配置为 upstream；**用户路由的 upstream 服务自行负责认证**；工作台 API 由 `apiToken` 保护；根 `/` 导航门户公开但只展示服务名称/前缀/host/健康摘要（不展示 upstream URL）。
@@ -65,7 +65,7 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 - 标题 `id` 与 class 只保留白名单内的安全值；
 - 外部链接强制 `rel="noopener noreferrer"` 并加 `target="_blank"`；站内链接不加 `target`。
 
-**注意**：原始用户 HTML 的 `<math>` 也仍会被清洗移除；数学公式必须写成 `$...$` / `$$...$$`，由 devdock 的可信 KaTeX 渲染并在 sanitize **之后**注入（见 §3.5）。
+**注意**：原始用户 HTML 的 `<math>` 也仍会被清洗移除；数学公式必须写成 `$...$` / `$$...$$`，由 sciwork 的可信 KaTeX 渲染并在 sanitize **之后**注入（见 §3.5）。
 
 **边界**：清洗器只保证 HTML 层面安全；它不会阻止你主动把敏感内容写进文档、也不会阻止你点击外链。
 
@@ -74,7 +74,7 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 - 只重写相对路径；越出**仓库检出文件夹**的相对链接 `href` 置为 `#`、图片 `src` 移除；
 - `/api/v1/assets/*` 在 `realpath` 之后校验目标必须仍在对应**仓库检出文件夹**内、是普通文件、扩展名在允许列表内；拒绝 `..`、反斜杠、NUL、符号链接越界、隐藏/禁止扩展名；
 - 资源响应带 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, max-age=60`；
-- SVG 以 `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` 返回，限制内嵌脚本在站点源下执行；PDF/音视频等由浏览器/本机阅读器打开，其自身解析漏洞不在 devdock 防护范围内；
+- SVG 以 `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` 返回，限制内嵌脚本在站点源下执行；PDF/音视频等由浏览器/本机阅读器打开，其自身解析漏洞不在 sciwork 防护范围内；
 - `/api/v1/docs/*` 同样做解码与 `realpath` 安全校验，不允许借文档路径读取根外文件；**detail/assets 只能访问 `doc_repos` 中已导入仓库的 docs 根**，不接受任意本地路径参数；资源接口不提供目录列表。
 
 ### 3.3 搜索摘要
@@ -84,13 +84,13 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 ### 3.4 数据存储
 
 - SQLite 数据库（`<dataDir>/devdock.db`）与 WAL 文件默认由当前用户可读写，**未加密**；文档正文的纯文本/HTML 摘要保存在数据库中；
-- `docs add` 的检出目录 `<dataDir>/repos/<name>/` 是服务端 git sparse checkout 副本（只含所选 folder 与 `.git/`）；`doc_repos` 表保存 name/title/来源/owner/repo/folder/ref/最近提交/同步时间/syncError 等非敏感元数据，**没有 `source.json`/sidecar**。私有仓库认证由服务端 git credential helper 或 SSH 配置管理，**devdock 不保存仓库凭据**；不要将 token 写入 URL、检出脚本或仓库内容；
+- `docs add` 的检出目录 `<dataDir>/repos/<name>/` 是服务端 git sparse checkout 副本（只含所选 folder 与 `.git/`）；`doc_repos` 表保存 name/title/来源/owner/repo/folder/ref/最近提交/同步时间/syncError 等非敏感元数据，**没有 `source.json`/sidecar**。私有仓库认证由服务端 git credential helper 或 SSH 配置管理，**sciwork 不保存仓库凭据**；不要将 token 写入 URL、检出脚本或仓库内容；
 - 文本搜索基于 SQLite FTS5；所有用户输入通过参数绑定/安全转义进入查询，不拼接 SQL；特殊字符不会导致语法错误或 SQL 注入；
 - 备份与清理见 [故障排查](./troubleshooting.md#重置与清理) 与 [导入指南 §5](./docs-import.md)。
 
 ### 3.5 数学公式（KaTeX）的信任边界
 
-- **原始 HTML vs KaTeX 输出**：用户直接写的 `<math>`、`<svg>`、`<script>` 等仍被 sanitize-html 清洗；只有 `$...$` / `$$...$$` 由 devdock 自己解析、交给 KaTeX 渲染。KaTeX 输出不受用户 HTML 白名单限制（它包含 MathML/复杂的 KaTeX HTML），但**只来自 KaTeX、且在 sanitize 之后用随机占位符注入**；用户不能借公式绕过白名单；
+- **原始 HTML vs KaTeX 输出**：用户直接写的 `<math>`、`<svg>`、`<script>` 等仍被 sanitize-html 清洗；只有 `$...$` / `$$...$$` 由 sciwork 自己解析、交给 KaTeX 渲染。KaTeX 输出不受用户 HTML 白名单限制（它包含 MathML/复杂的 KaTeX HTML），但**只来自 KaTeX、且在 sanitize 之后用随机占位符注入**；用户不能借公式绕过白名单；
 - 处理顺序：markdown-it（自定义数学行内/块级规则）→ 数学结果暂存为随机占位符 → 其余 HTML 经 `sanitize-html` → KaTeX 渲染数学并回填占位符；异常/非法命令 catch 为转义后的 `<code class="math-error">`；
 - KaTeX 选项：`trust:false`（`\href`、`\url`、`\htmlStyle`、`\htmlId` 等不生效）、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；`\text{<script>...}`、`\text{<img onerror=...>}` 等被转义，不产生真实 script/img/on* 属性；raw `<math>` + 合法 `$...$` 同文档时仅可信 KaTeX MathML 输出存在；
 - **资源**：`katex/dist/katex.min.css` 与 KaTeX 字体（woff2/woff/ttf）由 `apps/web` 的 Vite 构建打包、同源提供，不请求 CDN/外链；CSP 不新增外部来源；
@@ -98,13 +98,13 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 
 ## 4. 网关（默认 80）的安全属性
 
-### 4.1 用户路由**没有** devdock 认证（网关默认对网络可见）
+### 4.1 用户路由**没有** sciwork 认证（网关默认对网络可见）
 
 - 只要请求能到达网关端口并匹配用户路由，就会被转发到对应 upstream；**v0.7.0 新配置默认监听 `0.0.0.0:80`**（服务器可直接部署，任何能访问该端口的人都能使用这些用户路由，包括你挂上去的 Gitea 或任意内部服务）；已有配置显式 `gatewayHost`/`gatewayPort` 保留。
 - **内置 `/devdock/` 工作台 API 由 `apiToken` 保护**：配置 token 后 `/devdock/api/*` 按管理 API guard 校验（`/devdock/api/v1/health` 免 token）；未配置时网关返回 403 `WORKBENCH_TOKEN_REQUIRED`（静态/health 可访问，本机 3001 直连仍可用）。工作台静态资源和根 `/` 导航门户本身无认证。
 - **根 `/` 导航门户**：无匹配根路由时显示，公开只展示工作台/启用路由的名称、prefix·host、健康摘要，**不展示 upstream URL**；动态字段转义；CSP/HEAD/无缓存；若你手动设置了根路由（host 或 `prefix: /`），根路由优先、门户让位——此时该根路由的行为由你配置。
 - **保留前缀**：`routes` 的 `prefix` 不能占用 `server.workbenchPath` 及子树（默认 `/devdock`；`/devdock`、`/devdock/`、`/devdock/x` 被拒，`ROUTE_PREFIX_RESERVED`），`/` 与 `/devdock-extra` 允许；自定义 `workbenchPath` 后保留路径随之改变。
-- 需要对网关做访问控制时，请在前置反向代理/防火墙做认证与 TLS；devdock 不实现用户级路由权限，不代替 Gitea 的登录/授权。对公网使用建议用 Caddy/Nginx 在 443 终止 TLS 并反代到网关，或用 `server.tls`（手工证书）；防火墙仅放行必需端口，**不要直接暴露控制 API 3001**。
+- 需要对网关做访问控制时，请在前置反向代理/防火墙做认证与 TLS；sciwork 不实现用户级路由权限，不代替 Gitea 的登录/授权。对公网使用建议用 Caddy/Nginx 在 443 终止 TLS 并反代到网关，或用 `server.tls`（手工证书）；防火墙仅放行必需端口，**不要直接暴露控制 API 3001**。
 
 ### 4.2 SSRF 策略
 
@@ -132,6 +132,15 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 
 与 HTTP 使用同一套路由匹配、健康选择、SSRF 校验；上游握手失败返回 JSON 错误后关闭。`Sec-WebSocket-Protocol` 透传，`permessage-deflate` 不协商。网关不做 WS 消息级检查，也不做认证。
 
+### 4.5 可选 Docker Compose 部署（v0.8.0）的安全边界
+
+- **文件与数据权限**：`dockers/.env`（公开地址/端口）、`dockers/config/sciwork.yaml`（0600，含 32 字符 API token）与 `dockers/data/{sciwork,gitea}` 由 `pnpm run deploy-docker.mjs init` 创建/管理；它们含敏感配置/数据，不要提交 Git（脚本/`.gitignore` 管理）或外传；备份加密。
+- **默认暴露**：sciwork 网关 `host 80 → 容器 80` 对网络可见；控制 API 仅绑 `127.0.0.1:${SCIWORK_CONTROL_PORT:-3001}`；Gitea HTTP 默认 `127.0.0.1:${GITEA_HTTP_PORT:-3000}`、SSH 默认 `127.0.0.1:${GITEA_SSH_PORT:-2223}`（**外网 SSH 克隆需 `GITEA_SSH_BIND=0.0.0.0`**，会暴露 SSH，请用防火墙/密钥策略保护）；如只本机使用，改 `.env` 的绑定地址/前置代理。
+- **Gitea 认证**：Gitea 由 compose 启动，管理员账号/密码在首次安装向导中设置，由 Gitea 自身认证负责；sciwork **不会自动创建 `/gitea` 路由**，需手动 `routes add`/Web `/routes`（upstream `http://gitea:3000`、`--strip-prefix`）。不要把 Gitea 管理后台/SSH 无认证暴露到公网。
+- **ROOT_URL / 公开地址**：`SCIWORK_PUBLIC_URL`、`SCIWORK_PUBLIC_HOST` 必须与实际访问地址一致（否则 Gitea 跳转/资源/克隆地址异常）；compose 已设 `ROOT_URL=${SCIWORK_PUBLIC_URL}/gitea/`。HTTPS 建议 Caddy/Nginx 终止 TLS 后反代到 80，或自行配置证书；Compose 不解决 DNS/ICP 备案。
+- **镜像与依赖**：`sciwork:local` 由 `dockers/Dockerfile` 多阶段本地构建（Node 22/pnpm + 构建产物）；基础镜像/Gitea 镜像 tag 由你负责升级与漏洞巡检；Docker 部署不包含 act_runner，也不改变 sciwork 的业务逻辑与 API token/工作台门禁语义。
+- **旧数据迁移**：复制旧 Gitea `/data` 到 `dockers/data/gitea` 前先备份，`chown -R 1000:1000 dockers/data/gitea`；不要直接覆盖已有数据；旧外部卷保留作回滚。详见 [`dockers/README.md`](../../dockers/README.md)。
+
 ## 5. TLS 与传输
 
 - `server.tls.certFile` / `keyFile` 支持**手工证书**；配置后控制 API 与网关都用 HTTPS，WebSocket 用 `wss://`；
@@ -145,7 +154,7 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 | --------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | API token                   | `config.yaml`（0600）或 `DEVDOCK_API_TOKEN` 环境、浏览器 localStorage | 不写 URL；日志/错误不打印；共享浏览器用完清除；`localStorage` 不是安全保险箱                         |
 | 文档内容与索引              | `<dataDir>/repos/<name>/<folder>` 检出副本、`devdock.db`              | 本地明文、未加密；不要把敏感文件放进被索引的仓库文件夹，除非接受其进入 SQLite/检出副本               |
-| Git 凭据（私有仓库）        | 服务端 git 的 credential helper / SSH agent / `~/.ssh` 管理           | devdock 不保存；不要将 token 写入 URL、仓库脚本或检出目录；`doc_repos` 仅保存非敏感来源信息          |
+| Git 凭据（私有仓库）        | 服务端 git 的 credential helper / SSH agent / `~/.ssh` 管理           | sciwork 不保存；不要将 token 写入 URL、仓库脚本或检出目录；`doc_repos` 仅保存非敏感来源信息          |
 | 路由自定义头                | `proxy_routes` 表（SQLite）                                           | 明文；通过管理 API 返回给授权客户端；不要放长期高价值密钥（可使用本机密钥代理/由 upstream 处理认证） |
 | 日志                        | `<dataDir>/logs/server.log`                                           | pino JSON；不打印密码/token；仍建议对外分享前脱敏（可能含路径/内网地址）                             |
 | `config.yaml`、DB、`repos/` | 数据目录/配置目录                                                     | 由宿主机文件权限保护；备份请加密保存                                                                 |
@@ -157,7 +166,7 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 以下能力**不在当前范围**，不要假定存在：
 
 - 多用户账户体系、OAuth/OIDC/LDAP 登录、RBAC/细粒度权限、团队/多租户隔离、审计日志；
-- Docker / Gitea / act_runner / Postgres 的部署或管理、容器数据卷管理、镜像构建/仓库、Git 镜像同步；
+- CLI 运行时的 Docker / Gitea / act_runner / Postgres 编排（v0.3.0 起移除）；v0.8.0 只提供**可选** Docker Compose 部署文件（`dockers/`，sciwork + Gitea），不包含 act_runner/Postgres 管理、容器编排 API、镜像仓库或 Git 镜像同步；其它服务仍请自行部署/托管；
 - 公网级 WAF、速率限制、IP 黑名单、DDoS 防护、网关认证；
 - Kubernetes / Helm / 多机高可用 / 副本复制 / 自动故障切换；
 - ACME/Let's Encrypt 自动签发、自动续期、证书热加载；
@@ -172,8 +181,9 @@ devdock 是一个**单用户、本地优先、但也可直接服务器部署**�
 - [ ] **明确 `gatewayHost` 暴露范围**：v0.7.0 默认 `0.0.0.0:80` 对网络可见；只本机使用请改 `gatewayHost: 127.0.0.1` 并自选端口；服务器部署用防火墙只放行必需端口（通常 80/443），**不要直接暴露控制 API 3001**；
 - [ ] 保持 `server.host` 为 `127.0.0.1`（仅本机），除非确有远程管理需求（那需要 `apiToken`+TLS）；
 - [ ] `init` 生成的 `apiToken` 只打印一次——立即保存到密码管理器；Web 右上角「API 令牌」填入；检查 `status`/`doctor` 只显示“已配置”，不泄露值；
-- [ ] 服务器部署：优先 Caddy/Nginx 在 443 终止 TLS → 网关（或 `server.tls`）；用户路由（Gitea 等）仍无 devdock 认证，由服务自身登录/授权负责；能加前置认证就加；
+- [ ] 服务器部署：优先 Caddy/Nginx 在 443 终止 TLS → 网关（或 `server.tls`）；用户路由（Gitea 等）仍无 sciwork 认证，由服务自身登录/授权负责；能加前置认证就加；
 - [ ] 不要把工作台带 token 的配置/日志/备份外传；`config.yaml` 0600；共享浏览器清除 localStorage 的 `devdock.apiToken`；
+- [ ] Docker 部署：`dockers/.env`、`dockers/config/sciwork.yaml`、`dockers/data/` 权限与备份；Gitea SSH 仅按需 `GITEA_SSH_BIND=0.0.0.0` 并加防火墙；Gitea 自身强密码/2FA；不要提交 `.env`/数据目录；
 - [ ] 检查 `security.allowedUpstreamHosts`：只加入确需的公网主机/网段，避免通配或过宽 CIDR；
 - [ ] 不把真实 token/密码写进文档、Issue、截图、日志或 Git；`.env` 不提交；
 - [ ] `config.yaml` 保持 0600，备份加密；共享机器上检查数据目录/文档仓库检出副本的权限；

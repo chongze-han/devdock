@@ -108,7 +108,7 @@ describe('default answers (v0.7.0: gateway 0.0.0.0:80, workbench /devdock, no do
     expect(() => serverEnvOverrides({ DEVDOCK_GATEWAY_PORT: '70000' })).toThrow(
       /DEVDOCK_GATEWAY_PORT/,
     );
-    for (const invalid of ['/', '/devdock/', 'devdock', '/a/../b', '/dev dock', '/devdock?x']) {
+    for (const invalid of ['/', '/devdock/', 'sciwork', '/a/../b', '/dev dock', '/devdock?x']) {
       expect(() => serverEnvOverrides({ DEVDOCK_WORKBENCH_PATH: invalid }), invalid).toThrow(
         /DEVDOCK_WORKBENCH_PATH/,
       );
@@ -703,8 +703,8 @@ describe('legacy config migration (v0.2 gitea/runner + v0.3 docs.roots/watch str
         bindHost: '127.0.0.1',
         domain: 'localhost',
         admin: {
-          username: 'devdock',
-          email: 'devdock@devdock.local',
+          username: 'sciwork',
+          email: 'sciwork@devdock.local',
           password: 'legacy-password-123',
         },
         exposure: { mode: 'path', pathPrefix: '/gitea' },

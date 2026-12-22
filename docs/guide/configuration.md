@@ -1,9 +1,11 @@
 # 配置参考
 
-> 适用于 sciwork 0.7.x（原 devdock）。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
+> 适用于 sciwork 0.8.x（原 devdock）。字段定义以 `packages/shared/src/config.ts` 为准；本页与之一致，并补充行为说明。
 
-devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，也可以手工编辑。**配置只在服务启动时读取**；修改后需要重启控制 API/网关（`pnpm devdock serve --stop` 后重新 `serve --daemon`，或重启前台 `serve`）。
+sciwork 的配置是一个 YAML 文件，通常由 `pnpm sciwork init` 生成，也可以手工编辑。**配置只在服务启动时读取**；修改后需要重启控制 API/网关（`pnpm sciwork serve --stop` 后重新 `serve --daemon`，或重启前台 `serve`）。
 
+> **v0.8.0 变更**：CLI 命令更名为 `sciwork`（`pnpm sciwork`；`DEVDOCK_*`、`~/.config/devdock`、`~/.devdock`、`/devdock` 等兼容保留）；新增可选 Docker Compose 部署（`dockers/` + `pnpm run deploy-docker.mjs`，脚本 `scripts/deploy-docker.mjs`；含 sciwork + Gitea；使用 `dockers/config/sciwork.yaml` 与 `dockers/.env`，配置结构与字段不变）。**没有新增/变更配置字段**。
+>
 > **v0.7.0 默认值变更（仅新配置）**：控制 API `127.0.0.1:3001`（仅本机）；网关 **`0.0.0.0:80`**（服务器可直接部署；本机访问 `localhost`，80 省略端口）；`server.workbenchPath=/devdock`；根路径 `/` 为导航门户；`init --yes` 默认自动生成 32 字符 `apiToken` 并只打印一次。**已有配置显式值保留**（旧 `gatewayHost: 127.0.0.1` / `gatewayPort: 8080` 等不会被强制改）。
 >
 > 历史：**v0.6.1** 取消 Web 自动轮询（仅手动刷新，无配置项变更）；**v0.6.0** One Light/Dark + Gitea 式界面、主题按钮去“主题”、仓库详情右树（无配置项变更）；**v0.5.0** 新增 KaTeX 数学公式（无配置项变更）；**v0.4.0** 文档来源改为 GitHub/Gitea 仓库（`docs` 仅 `ignore`/`maxFileBytes`，无 `docs.roots`/`docs.watch`）；**v0.3.0** 移除 Docker/Gitea/runner 部署（剥离 `gitea`/`runner`）。
@@ -15,11 +17,11 @@ devdock 的配置是一个 YAML 文件，通常由 `pnpm devdock init` 生成，
 ```
 
 - 默认路径：`~/.config/devdock/config.yaml`；`HOME` 决定默认路径（WSL/Linux 的 `~` 是 Linux 家目录，不是 `C:\Users\...`）；
-- `--config` 是全局参数，可放在命令前或后：`pnpm devdock --config /tmp/a.yaml status` 或 `pnpm devdock status --config /tmp/a.yaml`；
+- `--config` 是全局参数，可放在命令前或后：`pnpm sciwork --config /tmp/a.yaml status` 或 `pnpm sciwork status --config /tmp/a.yaml`；
 - 配置中的相对路径（`dataDir`、`server.tls.certFile/keyFile`）**相对配置文件所在目录**解析；`~` 展开为当前用户主目录；保存时统一写成绝对路径；
 - 配置是 YAML；未知字段会被拒绝（旧版 `gitea`/`runner`、`docs.roots`/`docs.watch` 例外：加载时自动忽略并在保存后移除）；YAML 语法错误会报行列；校验失败会给出字段路径；
-- 写入由 devdock 完成时：递归创建父目录（0700），临时文件 + rename 原子替换，POSIX 下权限 **0600**（可能含 API token；不要提交或外传）；
-- `config.yaml` 与数据目录都在本机；没有 Docker/Gitea/runner 配置或 compose 文件。
+- 写入由 sciwork 完成时：递归创建父目录（0700），临时文件 + rename 原子替换，POSIX 下权限 **0600**（可能含 API token；不要提交或外传）；
+- `config.yaml` 与数据目录都在本机；`config.yaml` 中没有 Docker/Gitea/runner 段。**可选的 Docker Compose 部署（v0.8.0）**使用独立 `dockers/` 目录（`dockers/config/sciwork.yaml`、`dockers/.env`、`dockers/compose.yaml`、`dockers/data/`），由 `pnpm run deploy-docker.mjs` 管理（脚本 `scripts/deploy-docker.mjs`）；详见 [`dockers/README.md`](../../dockers/README.md)。
 
 ## 2. 最小示例
 
@@ -107,16 +109,16 @@ security:
 | `maxFileBytes` | `2097152`（2 MiB）                                                | 1024 – 52428800；超过的单文件不解析并记入 `index_errors`（移除旧索引）   |
 
 - 没有 `roots` / `watch`：v0.4.0 起不再索引本地目录、不监听文件变化；文档全部来自 `doc_repos` 中登记的 GitHub / Gitea 仓库。
-- 文档仓库由 `devdock docs add <url>` 或 Web「添加仓库」创建：服务端克隆/检出到 `<dataDir>/repos/<name>/<folder>`，写入 `doc_repos` 并索引。文档 ID 为 `<name>/<相对检出文件夹路径>`。
+- 文档仓库由 `sciwork docs add <url>` 或 Web「添加仓库」创建：服务端克隆/检出到 `<dataDir>/repos/<name>/<folder>`，写入 `doc_repos` 并索引。文档 ID 为 `<name>/<相对检出文件夹路径>`。
 - `docs remove <name>` 删除该仓库文档、索引错误、检出目录与 `doc_repos` 记录（不改配置）；`docs sync` 重新 fetch+reset 并重索引。
-- 修改 `docs.ignore` / `docs.maxFileBytes` 后重启 `serve`，再 `pnpm devdock index`（或 Web `/index` 重建）使其生效。
+- 修改 `docs.ignore` / `docs.maxFileBytes` 后重启 `serve`，再 `pnpm sciwork index`（或 Web `/index` 重建）使其生效。
 - 详见 [GitHub / Gitea 文档仓库导入](./docs-import.md) 与 [文档库、索引与搜索](./search.md)。
 
 ### 4.3 `server`
 
 | 字段                          | 默认                                             | 说明                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host` / `port`               | `127.0.0.1` / `3001`                             | 控制 API 与 Web 静态站点的监听地址（**仅本机**）；也是 `devdock serve --daemon` 健康检查的地址                                                                                                                                                                                                                                          |
+| `host` / `port`               | `127.0.0.1` / `3001`                             | 控制 API 与 Web 静态站点的监听地址（**仅本机**）；也是 `sciwork serve --daemon` 健康检查的地址                                                                                                                                                                                                                                          |
 | `gatewayHost` / `gatewayPort` | `0.0.0.0` / `80`（新配置）                       | 网关监听地址；服务器可直接部署；本机用 `localhost`（80 省略端口）；必须与 `server.port` 不同。**已有配置显式值保留**（旧 `127.0.0.1:8080` 不会强制改）；80 被占用/无权限时可用 env 或改配置（如 `127.0.0.1:18480`）                                                                                                                     |
 | `workbenchPath`               | `/devdock`                                       | 网关内置工作台路径；**不能是根 `/`**、必须以 `/` 开头、**无尾斜杠**、不含 `..`/`?`/`#`；如 `/console`；`routes` 的 `prefix` 不能占用该路径及子树；env `DEVDOCK_WORKBENCH_PATH`；根路径 `/` 在无根路由时为导航门户                                                                                                                       |
 | `corsOrigins`                 | `http://localhost:5173`、`http://127.0.0.1:5173` | 合法 URL 数组，最多 50 个；只对列表内的 `Origin` 返回 `Access-Control-Allow-Origin`；`pnpm dev:web` 的 Vite 开发端口已包含                                                                                                                                                                                                              |
@@ -151,11 +153,11 @@ security:
 
 ### 4.6 网关工作台 / 导航门户（v0.7.0）
 
-- **根路径 `/`**：没有根路由时由网关渲染导航门户（title `devdock · 服务导航`，列出 `/devdock/` 与启用路由/健康状态）；若你添加了匹配根路径的路由（如 host 路由 `prefix: /`），门户让位给路由。门户/工作台不计入 `proxy_routes`。
+- **根路径 `/`**：没有根路由时由网关渲染导航门户（title `sciwork · 服务导航`，列出 `/devdock/` 与启用路由/健康状态）；若你添加了匹配根路径的路由（如 host 路由 `prefix: /`），门户让位给路由。门户/工作台不计入 `proxy_routes`。
 - **`/devdock/` 工作台**：`/devdock` → 308 `/devdock/`；`/devdock/` 返回控制台 SPA（服务器注入 `<base href="/devdock/">`；静态资源相对/同源；`/devdock/theme-boot.js` 200）；`/devdock/api/*` 去前缀代理到控制 API（`/devdock/api/v1/health` 免 token；其余按 `apiToken` 守卫；未配置 token 时经网关的工作台 API 被拒绝，本机直连仍可用）。
 - **保留前缀**：`routes` 的 `prefix` 不能占用 `workbenchPath` 及子树（`/devdock`、`/devdock/`、`/devdock/x` 拒绝；`/` 与 `/devdock-extra` 允许）；自定义 `/console` 后 `/console` 子树保留而 `/devdock` 可作普通路由。
 - **服务器部署**：默认网关 `0.0.0.0:80`，使用 `http://<域名>/devdock/`（80 省略端口）；控制 API 仍仅 `127.0.0.1:3001`。用户路由仍无认证，工作台 API 由 token 保护；对外建议加 TLS/反向代理/防火墙。
-- **除内置工作台/门户（不在路由表）外不会自动创建任何用户路由**：Gitea 等请手动 `devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web `/routes`。
+- **除内置工作台/门户（不在路由表）外不会自动创建任何用户路由**：Gitea 等请手动 `sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web `/routes`。
 
 ### 4.7 已移除的旧字段
 
@@ -192,7 +194,7 @@ security:
 
 | 变量                                                                              | 作用                                                                                                                                   |
 | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEVDOCK_NO_OPEN`                                                                 | `1` 时 `devdock open` 只把**网关工作台 URL** 打印到 stdout，不调用系统打开器                                                           |
+| `DEVDOCK_NO_OPEN`                                                                 | `1` 时 `sciwork open` 只把**网关工作台 URL** 打印到 stdout，不调用系统打开器                                                           |
 | `DEVDOCK_DEBUG`                                                                   | `1` 时 CLI 错误输出堆栈（默认只给简洁中文信息）                                                                                        |
 | `DEVDOCK_SERVER_MODE`                                                             | `auto`（默认）/ `source` / `dist`：`serve` 选择 tsx 源码还是构建后的 server                                                            |
 | `DEVDOCK_SKIP_WEB_BUILD`                                                          | `1` 时 `init` 不自动构建缺失的 Web 产物                                                                                                |
@@ -209,7 +211,7 @@ security:
 ```bash
 # 临时换网关端口 + token（不修改 config.yaml）——例如 80 被占用/无权限
 DEVDOCK_GATEWAY_HOST=127.0.0.1 DEVDOCK_GATEWAY_PORT=18480 \
-DEVDOCK_API_TOKEN="$(openssl rand -hex 24)" pnpm devdock serve --daemon
+DEVDOCK_API_TOKEN="$(openssl rand -hex 24)" pnpm sciwork serve --daemon
 # 工作台：http://127.0.0.1:18480/devdock/（open 会按实际 env 计算）
 
 # init --yes 隔离 e2e：独立 HOME、dataDir、端口（网关改用 18480，避免占用 80）
@@ -240,9 +242,9 @@ server:
 - 配置 `server.tls` 后，**控制 API/Web（3443）与网关（8443）都用 HTTPS 服务**；WebSocket 用 `wss://`；默认端口（80）与 TLS 不冲突，可自行设置 443 等；
 - `certFile` / `keyFile` 必须存在且可读，否则启动失败；相对路径相对配置文件目录；
 - 不包含 ACME / 自动签发 / 自动续期；请使用你自己的证书（内部 CA、Let's Encrypt 的 certbot 等工具签发后指向文件），续期后重启服务；
-- 证书需覆盖你访问用的主机名（如 `devdock.example.com`）；自签证书浏览器会告警，需手动信任或使用内部 CA；
+- 证书需覆盖你访问用的主机名（如 `sciwork.example.com`）；自签证书浏览器会告警，需手动信任或使用内部 CA；
 - TLS 只是传输层加密，不会替代 `apiToken`；绑定非回环控制地址时务必同时配置 `apiToken`；
-- 修改证书/端口后需重启；`devdock status` 打印的 URL 仍使用 `http://` 字面量，HTTPS 下请手动改用 `https://`（见 [README 的已知限制](../../README.md#已知限制与下一步)）。
+- 修改证书/端口后需重启；`sciwork status` 打印的 URL 仍使用 `http://` 字面量，HTTPS 下请手动改用 `https://`（见 [README 的已知限制](../../README.md#已知限制与下一步)）。
 
 ## 7. 从旧版升级到 v0.7.0
 
@@ -273,19 +275,19 @@ server:
 chmod 600 ~/.config/devdock/config.yaml
 
 # 2) 停止正在运行的后台服务（前台 serve 直接 Ctrl+C）
-pnpm devdock serve --stop
+pnpm sciwork serve --stop
 
 # 3) 重新启动并确认健康
-pnpm devdock serve --daemon
+pnpm sciwork serve --daemon
 curl -s http://127.0.0.1:3001/api/v1/health
-pnpm devdock status
+pnpm sciwork status
 ```
 
-- 路由（`proxy_routes`）不写在 `config.yaml` 中，由 Web `/routes` 或 `devdock routes` 管理，修改后**热生效**，无需重启；工作台/门户不在路由表中；
+- 路由（`proxy_routes`）不写在 `config.yaml` 中，由 Web `/routes` 或 `sciwork routes` 管理，修改后**热生效**，无需重启；工作台/门户不在路由表中；
 - 文档仓库（`doc_repos`）不写在 `config.yaml` 中，通过 `docs discover/add/list/sync/remove` 或 Web 管理；`docs` 命令全部走 API（需服务在线），不要直接改 DB；
-- 修改 `docs.ignore` / `docs.maxFileBytes` 需要重启并重建索引（`pnpm devdock index` 或 Web `/index`）；
+- 修改 `docs.ignore` / `docs.maxFileBytes` 需要重启并重建索引（`pnpm sciwork index` 或 Web `/index`）；
 - 改 `server.*` / `gateway.*` / `security.*` 后，重启 `serve`；改 `apiToken` 后所有已打开的 Web 需用新 token 重新填入右上角「API 令牌」；
-- 不要直接改 SQLite 的 `proxy_routes` / `doc_repos` 表来绕过 API/CLI——服务下次写入会覆盖或忽略；需要离线写路由时请用 `devdock routes`（服务未运行会直写 DB 并提示启动后生效）；文档仓库请等 `serve` 运行后用 `docs` 命令。
+- 不要直接改 SQLite 的 `proxy_routes` / `doc_repos` 表来绕过 API/CLI——服务下次写入会覆盖或忽略；需要离线写路由时请用 `sciwork routes`（服务未运行会直写 DB 并提示启动后生效）；文档仓库请等 `serve` 运行后用 `docs` 命令。
 
 ## 9. 相关阅读
 

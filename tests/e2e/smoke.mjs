@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Black-box smoke test for a running devdock instance.
+ * Black-box smoke test for a running sciwork instance.
  *
  * Usage:
  *   E2E_CONTROL_URL=http://127.0.0.1:3001 \
@@ -12,7 +12,7 @@
  * The script imports E2E_REPO_URL's selected folder as a documentation repo,
  * starts its own local echo/SSE/WebSocket upstream, creates and removes
  * temporary proxy routes, and removes the repository again when done. Use a
- * disposable devdock instance/data directory.
+ * disposable sciwork instance/data directory.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -214,7 +214,7 @@ try {
     const { response, json } = await api('/health');
     assert.equal(response.status, 200);
     assert.equal(json?.status, 'ok');
-    assert.equal(json?.name, 'devdock');
+    assert.equal(json?.name, 'sciwork');
     summary.push(`health=${json.status} v${json.version}`);
   });
 
@@ -253,7 +253,7 @@ try {
     assert.equal(portal.status, 200);
     assert.match(portal.headers.get('content-type') ?? '', /text\/html/);
     const portalHtml = await portal.text();
-    assert.match(portalHtml, /服务导航|devdock/);
+    assert.match(portalHtml, /服务导航|sciwork/);
     assert.ok(portalHtml.includes(`${workbenchPath}/`), 'portal links to the workbench');
     const redirect = await fetch(`${gatewayUrl}${workbenchPath}`, { redirect: 'manual' });
     assert.ok([301, 302, 307, 308].includes(redirect.status), 'bare workbench path redirects');
@@ -673,9 +673,9 @@ try {
     const ws = await connectWs(`${gatewayWsUrl}/__e2e-ws/ws?room=42`, { 'x-ws-client': 'yes' });
     try {
       const replyPromise = nextMessage(ws);
-      ws.send('你好，devdock websocket');
+      ws.send('你好，sciwork websocket');
       const reply = await replyPromise;
-      assert.equal(reply.data, '你好，devdock websocket');
+      assert.equal(reply.data, '你好，sciwork websocket');
       assert.equal(reply.isBinary, false);
     } finally {
       ws.close();

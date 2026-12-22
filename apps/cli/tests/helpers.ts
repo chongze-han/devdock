@@ -204,7 +204,7 @@ export function makeHealthCheck(overrides: Partial<ProxyHealthCheck> = {}): Prox
   };
 }
 
-/** A DocStats fixture for `devdock status` tests. */
+/** A DocStats fixture for `sciwork status` tests. */
 export function makeDocStats(overrides: Partial<DocStats> = {}): DocStats {
   return {
     totalDocs: 3,

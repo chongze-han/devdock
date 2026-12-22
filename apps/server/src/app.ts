@@ -120,7 +120,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         title: `${APP_NAME} 控制 API`,
         version: APP_VERSION,
         description:
-          'devdock 本地开发坞控制面：文档库 / 全文搜索 / 代理路由。所有业务端点位于 /api/v1，错误统一为 { error: { code, message, details?, requestId } }。',
+          'sciwork 本地开发坞控制面：文档库 / 全文搜索 / 代理路由。所有业务端点位于 /api/v1，错误统一为 { error: { code, message, details?, requestId } }。',
       },
       tags: [
         { name: 'system', description: '健康检查' },

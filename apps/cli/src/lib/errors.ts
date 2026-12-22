@@ -54,14 +54,14 @@ export interface ErrorDescription {
 
 const CODE_HINTS: Readonly<Record<string, string>> = {
   CONFIG_NOT_FOUND:
-    '尚未初始化：运行 `devdock init`（或 `devdock init --yes`）生成配置，或通过 `--config <path>` / `DEVDOCK_CONFIG` 指定配置文件。',
+    '尚未初始化：运行 `sciwork init`（或 `sciwork init --yes`）生成配置，或通过 `--config <path>` / `DEVDOCK_CONFIG` 指定配置文件。',
   CONFIG_INVALID:
-    '配置校验失败：请修正配置文件，或重新运行 `devdock init --yes`（会重新生成配置）。',
+    '配置校验失败：请修正配置文件，或重新运行 `sciwork init --yes`（会重新生成配置）。',
   UPSTREAM_NOT_ALLOWED:
     'SSRF 防护拒绝：upstream 仅允许回环/私有网段、localhost 或 security.allowedUpstreamHosts 白名单中的主机。',
-  NO_ROUTE: '网关没有匹配的路由：运行 `devdock routes list` 检查 host/prefix，或添加路由后重试。',
+  NO_ROUTE: '网关没有匹配的路由：运行 `sciwork routes list` 检查 host/prefix，或添加路由后重试。',
   NO_HEALTHY_UPSTREAM:
-    '所有 upstream 均不健康：运行 `devdock routes list` 查看健康状态，或检查上游服务是否启动。',
+    '所有 upstream 均不健康：运行 `sciwork routes list` 查看健康状态，或检查上游服务是否启动。',
   VALIDATION_ERROR: '请检查输入参数后重试。',
 };
 

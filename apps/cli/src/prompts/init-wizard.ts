@@ -52,13 +52,13 @@ export async function runInitWizard(options: InitWizardOptions): Promise<WizardA
     server: { ...defaults.server },
   };
 
-  intro('devdock 初始化向导');
+  intro('sciwork 初始化向导');
   note(
     [
       ...(options.environmentLines ?? [`Node.js ${process.version}`]),
       `配置文件：${configPath}`,
-      `网关：监听 ${defaults.server.gatewayHost}:${defaults.server.gatewayPort}（默认 0.0.0.0:80，服务器可直接部署；本机请用 localhost），工作台 ${defaults.server.workbenchPath}/；根路径 / 为网关导航门户。不会自动创建任何路由：Gitea 等服务请手动 \`devdock routes add\` 或 Web /routes 添加。`,
-      '文档来源：仅支持 GitHub / Gitea 仓库；启动后用 `devdock docs add <url>` 或 Web「添加仓库」添加。',
+      `网关：监听 ${defaults.server.gatewayHost}:${defaults.server.gatewayPort}（默认 0.0.0.0:80，服务器可直接部署；本机请用 localhost），工作台 ${defaults.server.workbenchPath}/；根路径 / 为网关导航门户。不会自动创建任何路由：Gitea 等服务请手动 \`sciwork routes add\` 或 Web /routes 添加。`,
+      '文档来源：仅支持 GitHub / Gitea 仓库；启动后用 `sciwork docs add <url>` 或 Web「添加仓库」添加。',
       '回车接受默认值；Ctrl+C 可随时取消（取消不会写入任何文件）。',
     ].join('\n'),
     '环境检查',

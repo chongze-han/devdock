@@ -72,9 +72,9 @@ describe('token storage helpers', () => {
 
 describe('apiRequest', () => {
   it('performs a GET against /api/v1 and parses JSON', async () => {
-    const fetchMock = stubFetch(() => jsonResponse({ status: 'ok', name: 'devdock' }));
+    const fetchMock = stubFetch(() => jsonResponse({ status: 'ok', name: 'sciwork' }));
     const data = await apiRequest<{ status: string }>('/health');
-    expect(data).toEqual({ status: 'ok', name: 'devdock' });
+    expect(data).toEqual({ status: 'ok', name: 'sciwork' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/health');
     const init = fetchMock.mock.calls[0]?.[1];

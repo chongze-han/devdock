@@ -93,7 +93,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     const harness = makeHarness();
     const io = createMemoryIO({ color: false, columns: 160 });
 
-    const code = await runCli(['node', 'devdock', 'init', '--yes'], {
+    const code = await runCli(['node', 'sciwork', 'init', '--yes'], {
       ...harness.deps,
       io,
       env,
@@ -154,7 +154,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     expect(io.outText).toContain('根路径 / 为网关导航门户');
     expect(io.outText).toContain('不会自动创建任何路由');
     expect(io.outText).toContain(
-      'devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+      'sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
     );
     // New token is printed exactly once, with save + Web "API 令牌" guidance.
     expect(io.outText).toContain('已生成新的 API 令牌（仅显示这一次，请立即保存）');
@@ -165,13 +165,13 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     expect(io.outText).toContain('已配置 API 令牌');
     expect(io.outText).toContain(configPath);
     expect(io.outText).toContain(paths.serverLogFile);
-    expect(io.outText).toContain('devdock 初始化完成');
-    expect(io.outText).toContain('devdock status');
-    expect(io.outText).toContain('devdock open');
-    expect(io.outText).toContain('devdock routes add');
-    expect(io.outText).toContain('devdock docs add');
-    expect(io.outText).toContain('devdock docs discover');
-    expect(io.outText).toContain('devdock serve --stop');
+    expect(io.outText).toContain('sciwork 初始化完成');
+    expect(io.outText).toContain('sciwork status');
+    expect(io.outText).toContain('sciwork open');
+    expect(io.outText).toContain('sciwork routes add');
+    expect(io.outText).toContain('sciwork docs add');
+    expect(io.outText).toContain('sciwork docs discover');
+    expect(io.outText).toContain('sciwork serve --stop');
     expect(io.outText).toContain('git 2.43.0');
     // No Docker/Gitea deployment output or secrets.
     expect(io.outText).not.toMatch(/Docker|Gitea \/ runner|管理员密码|registrationToken/);
@@ -191,7 +191,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     const first = makeHarness();
     const firstIO = createMemoryIO({ color: false, columns: 160 });
     const firstCode = await runCli(
-      ['node', 'devdock', 'init', '--yes', '--config', join(dir, 'config.yaml')],
+      ['node', 'sciwork', 'init', '--yes', '--config', join(dir, 'config.yaml')],
       {
         ...first.deps,
         io: firstIO,
@@ -208,7 +208,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     expect(before.server.apiToken).toBeDefined();
     const second = makeHarness({ alreadyRunning: true });
     const secondIO = createMemoryIO({ color: false, columns: 160 });
-    const secondCode = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+    const secondCode = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
       ...second.deps,
       io: secondIO,
       env,
@@ -228,7 +228,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     expect(secondIO.outText).toContain('已保留现有配置中的 server.apiToken');
     expect(secondIO.outText.split(before.server.apiToken ?? '\u0000').length - 1).toBe(0);
     expect(secondIO.errText).not.toContain(before.server.apiToken ?? '\u0000');
-    expect(secondIO.outText).toContain('devdock 初始化完成');
+    expect(secondIO.outText).toContain('sciwork 初始化完成');
     expect(secondIO.outText).not.toMatch(/Docker|管理员密码|registrationToken/);
   });
 
@@ -245,7 +245,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     const harness = makeHarness();
     const io = createMemoryIO({ color: false, columns: 160 });
     const code = await runCli(
-      ['node', 'devdock', 'init', '--yes', '--config', join(dir, 'config.yaml')],
+      ['node', 'sciwork', 'init', '--yes', '--config', join(dir, 'config.yaml')],
       { ...harness.deps, io, env, cwd: dir, fetch: unreachableFetch },
     );
     expect(code, io.errText).toBe(0);
@@ -271,7 +271,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     const harness = makeHarness();
     const io = createMemoryIO({ color: false, columns: 160 });
     const configPath = join(dir, 'config.yaml');
-    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
       ...harness.deps,
       io,
       env,
@@ -290,7 +290,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     });
     const slashIO = createMemoryIO({ color: false, columns: 160 });
     expect(
-      await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+      await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
         ...harness.deps,
         io: slashIO,
         env: slashEnv,
@@ -310,7 +310,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     const harness = makeHarness();
     const io = createMemoryIO({ color: false, columns: 160 });
     const configPath = join(dir, 'config.yaml');
-    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
       ...harness.deps,
       io,
       env,
@@ -331,7 +331,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     harness.deps.git = missingGit();
     const io = createMemoryIO({ color: false, columns: 160 });
     const code = await runCli(
-      ['node', 'devdock', 'init', '--yes', '--config', join(dir, 'config.yaml')],
+      ['node', 'sciwork', 'init', '--yes', '--config', join(dir, 'config.yaml')],
       {
         ...harness.deps,
         io,
@@ -343,7 +343,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     expect(code, io.errText).toBe(0);
     expect(harness.calls.daemon).toHaveLength(1);
     expect(io.errText).toContain('未检测到 git');
-    expect(io.outText).toContain('devdock 初始化完成');
+    expect(io.outText).toContain('sciwork 初始化完成');
     expect(existsSync(join(dir, 'config.yaml'))).toBe(true);
   });
 
@@ -361,7 +361,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
       const configPath = join(dir, 'nested', 'config.yaml');
       const harness = makeHarness();
       const io = createMemoryIO({ color: false, columns: 160 });
-      const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+      const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
         ...harness.deps,
         io,
         env,
@@ -406,7 +406,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
       };
       const harness = makeHarness();
       const io = createMemoryIO({ color: false, columns: 160 });
-      const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+      const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
         ...harness.deps,
         io,
         env,
@@ -441,7 +441,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
       }),
     });
     const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
       ...harness.deps,
       io,
       env,
@@ -451,12 +451,12 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     expect(code).toBe(1);
     expect(io.errText).toContain('server 进程启动后退出');
     expect(io.errText).toContain('查看日志 /tmp/x/server.log');
-    expect(io.errText).toContain('devdock init --yes');
-    expect(io.errText).toContain('devdock serve --stop');
+    expect(io.errText).toContain('sciwork init --yes');
+    expect(io.errText).toContain('sciwork serve --stop');
     expect(io.errText).toContain('rm -f');
     expect(existsSync(configPath)).toBe(true);
     expect(existsSync(join(dir, 'data', 'devdock.db'))).toBe(true);
-    expect(io.outText).not.toContain('devdock 初始化完成');
+    expect(io.outText).not.toContain('sciwork 初始化完成');
   });
 
   it('rewrites an unreadable existing config as a fresh initialization with a warning', async () => {
@@ -466,7 +466,7 @@ describe('init --yes (v0.7.0: no Docker, gateway 0.0.0.0:80 defaults, API token,
     writeFileSync(configPath, 'dataDir: [unterminated\n  bad yaml');
     const harness = makeHarness();
     const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
       ...harness.deps,
       io,
       env,
@@ -515,8 +515,8 @@ describe('legacy v0.2 + v0.3 config migration through init --yes', () => {
         bindHost: '127.0.0.1',
         domain: 'localhost',
         admin: {
-          username: 'devdock',
-          email: 'devdock@devdock.local',
+          username: 'sciwork',
+          email: 'sciwork@devdock.local',
           password: 'legacy-password-123',
         },
         exposure: { mode: 'path', pathPrefix: '/gitea' },
@@ -543,7 +543,7 @@ describe('legacy v0.2 + v0.3 config migration through init --yes', () => {
     const harness = makeHarness();
     const io = createMemoryIO({ color: false, columns: 160 });
 
-    const code = await runCli(['node', 'devdock', 'init', '--yes', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'init', '--yes', '--config', configPath], {
       ...harness.deps,
       io,
       env,

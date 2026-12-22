@@ -49,7 +49,7 @@ function defaultSpawn(command: string, args: string[]): OpenerChild {
 
 /**
  * Open a URL with the platform's default browser. Rejects with an actionable
- * CliError when the opener is missing or exits non-zero so `devdock open` can
+ * CliError when the opener is missing or exits non-zero so `sciwork open` can
  * print a manual fallback.
  */
 export async function openInBrowser(

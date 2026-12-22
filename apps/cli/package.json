@@ -1,12 +1,12 @@
 {
   "name": "@devdock/cli",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "sciwork 命令行：init 向导、服务控制、通用反向代理路由、文档导入与索引",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
-    "devdock": "./dist/index.js"
+    "sciwork": "./dist/index.js"
   },
   "files": [
     "dist"

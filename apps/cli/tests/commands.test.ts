@@ -36,7 +36,7 @@ afterAll(() => {
 });
 
 function argv(...args: string[]): string[] {
-  return ['node', 'devdock', ...args];
+  return ['node', 'sciwork', ...args];
 }
 
 function depsFor(dir: string, extra: Partial<CliDeps> = {}): CliDeps {
@@ -240,7 +240,7 @@ describe('help, version and removed commands', () => {
     const openHelp = await help(['open', '--help']);
     expect(openHelp.code).toBe(0);
     expect(openHelp.text).toContain('仅支持 web');
-    expect(openHelp.text).not.toContain('devdock open gitea');
+    expect(openHelp.text).not.toContain('sciwork open gitea');
     expect(openHelp.text).not.toContain('open gitea');
     for (const word of ['网关工作台', '/devdock/', 'workbenchPath', '本机控制台直连', 'API 令牌']) {
       expect(openHelp.text).toContain(word);
@@ -339,7 +339,7 @@ describe('help, version and removed commands', () => {
     );
     expect(code).toBe(1);
     expect(io.errText).toContain('找不到配置文件');
-    expect(io.errText).toContain('devdock init');
+    expect(io.errText).toContain('sciwork init');
     expect(io.errText).not.toContain('at Object.');
   });
 
@@ -505,7 +505,7 @@ describe('status command (no Docker)', () => {
       ...depsFor(dir, { io: textIO, fetch: unreachableFetch }),
     });
     expect(textCode).toBe(1);
-    expect(textIO.outText).toContain('devdock 状态');
+    expect(textIO.outText).toContain('sciwork 状态');
     expect(textIO.outText).toContain('未运行');
     expect(textIO.outText).toContain('控制 API');
     expect(textIO.outText).toContain('门户 / 导航');
@@ -808,7 +808,7 @@ describe('doctor command (no Docker)', () => {
       fetch: apiFetch(),
     });
     expect(textCode).toBe(0);
-    expect(textIO.outText).toContain('devdock 自检');
+    expect(textIO.outText).toContain('sciwork 自检');
     expect(textIO.outText).toContain('自检通过');
     expect(textIO.outText + textIO.errText).not.toContain('Docker');
   });
@@ -870,7 +870,7 @@ describe('doctor command (no Docker)', () => {
     expect(warnCheck?.detail).toContain('经网关 /devdock/');
     expect(warnCheck?.detail).toContain('本机控制台直连');
     expect(warnCheck?.detail).toContain('仍可用');
-    expect(warnCheck?.hint).toContain('devdock init --yes');
+    expect(warnCheck?.hint).toContain('sciwork init --yes');
 
     // Text output includes the warning but still succeeds.
     const warnTextIO = createMemoryIO({ color: false, columns: 160 });

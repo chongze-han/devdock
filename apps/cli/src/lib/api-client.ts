@@ -299,8 +299,8 @@ export interface HealthProbeOptions {
 }
 
 /**
- * True when a devdock control API answers its health endpoint at host:port.
- * Used for "is devdock already running?" checks and init port reuse.
+ * True when a sciwork control API answers its health endpoint at host:port.
+ * Used for "is sciwork already running?" checks and init port reuse.
  */
 export async function isDevdockRunning(
   host: string,
@@ -348,7 +348,7 @@ export async function isControlReachable(
     });
     if (response.ok) {
       // Only treat a 2xx health response as our control API when it matches the
-      // shared health contract; another service (or an incompatible devdock)
+      // shared health contract; another service (or an incompatible sciwork)
       // occupying the port should not receive API writes.
       try {
         const json: unknown = await response.json();
@@ -389,7 +389,7 @@ export function toCliError(error: unknown): CliError {
     let hint: string | undefined;
     if (error.unreachable) {
       hint =
-        '控制服务不可达：确认 server 已启动（`devdock serve` 或 `devdock serve --daemon`），并检查配置中的 host/端口。';
+        '控制服务不可达：确认 server 已启动（`sciwork serve` 或 `sciwork serve --daemon`），并检查配置中的 host/端口。';
     } else if (error.code === 'UPSTREAM_NOT_ALLOWED') {
       hint =
         'SSRF 防护拒绝：upstream 仅允许回环/私有网段、localhost 或 security.allowedUpstreamHosts 白名单内的主机。';
@@ -402,7 +402,7 @@ export function toCliError(error: unknown): CliError {
     } else if (error.status === 409) {
       hint = '名称冲突：请更换 --name，或先删除同名路由。';
     } else if (error.status === 404) {
-      hint = '目标不存在：运行 `devdock routes list` 查看现有路由。';
+      hint = '目标不存在：运行 `sciwork routes list` 查看现有路由。';
     } else if (error.status !== undefined && error.status >= 500) {
       hint = '控制服务内部错误：查看 daemon 日志 <dataDir>/logs/server.log 排查。';
     }

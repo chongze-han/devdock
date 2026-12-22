@@ -158,7 +158,7 @@ describe('renderPortalHtml', () => {
 
     // No user routes → friendly empty state.
     expect(html).toContain('还没有手动添加的代理服务');
-    expect(html).toContain('devdock routes add');
+    expect(html).toContain('sciwork routes add');
     expect(html).toContain('前往添加服务');
     expect(html).toContain('href="/devdock/routes"');
 

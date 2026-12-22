@@ -1,10 +1,10 @@
 # GitHub / Gitea 文档仓库导入（`docs discover / add / list / sync / remove`）
 
-> 适用于 sciwork 0.7.x（原 devdock）。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)。
+> 适用于 sciwork 0.8.x（原 devdock）。相关文档：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)；Docker 部署见 [`dockers/README.md`](../../dockers/README.md)。
 
-v0.4.0 起，devdock 的文档来源**只有 GitHub / Gitea 仓库**：用 `devdock docs` 命令族（或 Web 管理台）发现仓库中的 docs 文件夹，由**本机 server** 克隆并稀疏检出所选文件夹到 `<dataDir>/repos/<name>/<folder>`，登记到 SQLite 的 `doc_repos` 表并索引。**不再索引本地 Markdown 目录**（没有 `docs.roots`/`docs.watch`），**CLI 不再本地 git clone、不写配置、不读写 DB**——`docs` 子命令是纯控制 API 客户端，必须先启动控制服务。
+v0.4.0 起，sciwork 的文档来源**只有 GitHub / Gitea 仓库**：用 `sciwork docs` 命令族（或 Web 管理台）发现仓库中的 docs 文件夹，由**本机 server** 克隆并稀疏检出所选文件夹到 `<dataDir>/repos/<name>/<folder>`，登记到 SQLite 的 `doc_repos` 表并索引。**不再索引本地 Markdown 目录**（没有 `docs.roots`/`docs.watch`），**CLI 不再本地 git clone、不写配置、不读写 DB**——`docs` 子命令是纯控制 API 客户端，必须先启动控制服务。
 
-> Gitea 是你自行部署/托管的外部服务（devdock v0.3.0 起不部署 Gitea）；devdock 只把仓库里的文档文件夹作为来源。
+> Gitea 是你自行部署/托管的外部服务（sciwork v0.3.0 起不部署 Gitea）；sciwork 只把仓库里的文档文件夹作为来源。
 >
 > **一张卡片 = 一个导入的「仓库 + 所选文件夹」**（`doc_repos` 一行）。同一仓库可以多次 `docs add` 选不同 folder → 多张卡片（如根 `docs` 与 `CR-2026-001/docs`）。卡片保留 docs 根内**任意深度**的文件夹层级：`DocRepoView.folders` 树含 `name/parent/docCount/directDocs`，`rootDocs` 为顶层直接文档数；文档 ID 为 `<name>/<docs 根内相对路径>`。
 >
@@ -14,27 +14,27 @@ v0.4.0 起，devdock 的文档来源**只有 GitHub / Gitea 仓库**：用 `devd
 
 ```bash
 # 0) 先启动控制服务（init 默认已启动；否则）
-pnpm devdock serve --daemon
+pnpm sciwork serve --daemon
 
 # 1) 发现仓库中可作为文档来源的候选文件夹（只读，不写库）
-pnpm devdock docs discover https://github.com/owner/handbook
+pnpm sciwork docs discover https://github.com/owner/handbook
 
 # 2) 添加（省略 --path：只有唯一候选或根 docs 优先时自动选择；多候选需 --path）
-pnpm devdock docs add https://github.com/owner/handbook
-pnpm devdock docs add https://github.com/owner/handbook --path docs --title "团队手册"
-pnpm devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs --json
+pnpm sciwork docs add https://github.com/owner/handbook
+pnpm sciwork docs add https://github.com/owner/handbook --path docs --title "团队手册"
+pnpm sciwork docs add https://gitea.example.com/owner/repo/src/branch/main/docs --json
 
 # 3) 查看已添加仓库
-pnpm devdock docs list
-pnpm devdock docs list --json
+pnpm sciwork docs list
+pnpm sciwork docs list --json
 
 # 4) 同步：单个 / 全部（逐个串行；部分失败返回非 0）
-pnpm devdock docs sync handbook
-pnpm devdock docs sync
-pnpm devdock docs sync --json
+pnpm sciwork docs sync handbook
+pnpm sciwork docs sync
+pnpm sciwork docs sync --json
 
 # 5) 移除（直接删除，无交互确认）
-pnpm devdock docs remove handbook
+pnpm sciwork docs remove handbook
 ```
 
 > **必须先启动 serve**：服务未运行时，CLI 约 0.9 秒预检后会输出清晰中文提示（请先 `serve --daemon`）并返回 **rc=1**；不会写配置、不会碰 DB。`docs discover/add/list/sync/remove` 都通过 `/api/v1/docs/repos*`。
@@ -61,7 +61,7 @@ pnpm devdock docs remove handbook
 `POST /api/v1/docs/repos/discover`，请求体 `{url, ref?}`；**只读探测**（不克隆到 `repos/`、不写 `doc_repos`、不改配置），由服务端发现候选 docs 文件夹并返回：
 
 - 候选表列：文件夹 `path`、`title`、Markdown 数 `markdownCount`、是否推荐 ★；
-- 推荐项与可直接复制的 `devdock docs add <url> --path <path>`；候选发现规则：所有 basename 为 `docs`（不区分大小写）且含 Markdown 的目录 + URL path hint；推荐顺序：有效 hint > 根 `docs` > 唯一候选 > 无；
+- 推荐项与可直接复制的 `sciwork docs add <url> --path <path>`；候选发现规则：所有 basename 为 `docs`（不区分大小写）且含 Markdown 的目录 + URL path hint；推荐顺序：有效 hint > 根 `docs` > 唯一候选 > 无；
 - 无候选时 warning（可尝试 `--ref` 或 `--path` 手动指定），**rc=0**；
 - `--json` 输出裸 `DocRepoDiscoverResponse`：
 
@@ -85,7 +85,7 @@ pnpm devdock docs remove handbook
 
 `POST /api/v1/docs/repos`，body `{url, folder?, ref?, title?}`（`--path` 映射 `folder`；`--title` ≤80 字符，默认由服务端生成）：
 
-- **省略 `--path`**：服务端自动发现并选择（唯一候选、或根 `docs` 优先）；**多候选或 0 候选** → HTTP 400 `REPO_FOLDER_REQUIRED`（`details.candidates`），CLI 打印候选表（path/title/markdownCount/推荐）+ `devdock docs add <url> --path <folder>` 示例，rc=1；`--path` 可手动指定 `docs`、`docs/sample`、`CR-2026-001/docs` 等任意含 Markdown 的文件夹；
+- **省略 `--path`**：服务端自动发现并选择（唯一候选、或根 `docs` 优先）；**多候选或 0 候选** → HTTP 400 `REPO_FOLDER_REQUIRED`（`details.candidates`），CLI 打印候选表（path/title/markdownCount/推荐）+ `sciwork docs add <url> --path <folder>` 示例，rc=1；`--path` 可手动指定 `docs`、`docs/sample`、`CR-2026-001/docs` 等任意含 Markdown 的文件夹；
 - **成功**：服务端克隆/稀疏检出 `folder` 到 `<dataDir>/repos/<name>/<folder>`（checkout 在 `<dataDir>/repos/<name>`，所选 docs 根是其中 `<folder>`），登记 `doc_repos` 并索引；卡片显示 name / title / 来源（provider · owner/repo）/ sourceUrl / folder / ref / 最新提交 / 文档数 / 文件夹数 / 标签数 / 最近同步；`--json` **仅裸 `DocRepoView`**（含 `folders` 树 / `rootDocs` / `counts` 等）；**同一仓库换 folder 可再 `docs add` 成另一张卡**；
 - `name` 由服务端生成唯一 slug（冲突加后缀；以 `docs list` 为准）；`--title` ≤80 覆盖自动 title。自动 title 规则：根 `docs` → 仓库名；`<parent>/docs` → parent basename（如 `CR-2026-001`）；其它 → 文件夹 basename；CLI 不再有 `--name`；
 - **同一 `(cloneUrl, folder, ref)` 已存在** → HTTP 409 `REPO_ALREADY_EXISTS`（message + `details.hint` + 现有 name）；可用 `docs sync <name>` 或 `docs remove <name>` 后重加；
@@ -154,7 +154,7 @@ pnpm devdock docs remove handbook
 - 旧 `docs/sample` 等本地文件仍可作为内容参考，但需放到 GitHub/Gitea 仓库中再用 `docs discover/add` 导入；旧 `docs.roots` 下的文档不会自动出现在新文档库；
 - 新流程：启动 `serve --daemon` → `docs discover` → `docs add --path <folder>`（或 Web「添加仓库」）；后续用 `docs list` / `docs sync` / `docs remove`；
 - `docs remove` 是新的官方移除方式（旧版需手改配置）；`docs sync` 失败保留旧 docs 并显示 `syncError`，修复后重试可清除；
-- 旧 Docker/Gitea 部署相关（v0.2 → v0.3）与 v0.6 → v0.7 默认变化见 [配置参考 §7](./configuration.md#7-从旧版升级到-v070) 与 README 升级说明；Gitea 仍可作为外部仓库/upstream，不由 devdock 部署。
+- 旧 Docker/Gitea 部署相关（v0.2 → v0.3）与 v0.6 → v0.7 默认变化见 [配置参考 §7](./configuration.md#7-从旧版升级到-v070) 与 README 升级说明；Gitea 仍可作为外部仓库/upstream，不由 sciwork 部署。
 
 ## 6. 私有仓库与 Git 凭据（服务端）
 
@@ -162,7 +162,7 @@ pnpm devdock docs remove handbook
 
 - 推荐 `git credential helper`（如 `git config --global credential.helper store`/`libsecret`/`manager`），先在服务器上 `git ls-remote <你的仓库URL>` 验证；
 - 或使用 SSH：在服务端配好 SSH key/agent/`known_hosts`，再用 `url.<ssh>.insteadOf` 把 https 前缀改写成 SSH；
-- devdock 不保存 token/SSH key，不把凭据写入 `doc_repos`/日志/错误；不要把 token 放进 URL（`REPO_INVALID_URL` 拒绝）；
+- sciwork 不保存 token/SSH key，不把凭据写入 `doc_repos`/日志/错误；不要把 token 放进 URL（`REPO_INVALID_URL` 拒绝）；
 - 自建 Gitea 使用 HTTPS 自签证书时，服务端 git 需信任该证书（`http.sslCAInfo` 或系统 CA）；自定义端口/反向代理前缀要体现在 `docs add` 的 URL 中；
 - **与网关 SSRF 的关系**：`docs add/sync` 访问的是用户显式给出的 GitHub/Gitea 仓库（服务端 git 出站），不受 `security.allowedUpstreamHosts`（那是网关 upstream 白名单）限制；仅 URL/文件夹校验与 git 凭据；不要把 `docs add` 暴露给不可信用户输入。
 
@@ -180,18 +180,18 @@ pnpm devdock docs remove handbook
 | `REPO_NOT_FOUND`（404）                                                  | `docs sync/remove` 的 name 不存在；`docs list` 核对名称                                                                                     |
 | `REPO_DIR_MISSING`                                                       | 检出目录缺失；用 `docs sync <name>` 重新拉取，或 `docs remove` 后重新 `docs add`                                                            |
 | `VALIDATION_ERROR`（400）                                                | 请求参数不合法（title 过长等）；按错误字段修正                                                                                              |
-| CLI「控制服务未运行…先 serve --daemon」                                  | `docs` 命令必须服务在线；启动 `pnpm devdock serve --daemon` 后重试（不会写配置/DB）                                                         |
+| CLI「控制服务未运行…先 serve --daemon」                                  | `docs` 命令必须服务在线；启动 `pnpm sciwork serve --daemon` 后重试（不会写配置/DB）                                                         |
 | `docs sync` 全量部分失败（rc=1）                                         | 汇总里 `synced`/`failed` 分别列出；失败仓库旧索引保留并显示 `syncError`；修复后单独 `docs sync <name>` 可清除                               |
-| `docs add` 后文档搜不到                                                  | 确认 `docs list` 有该仓库、`docs stats` 的 repos/errors；等索引完成或 `pnpm devdock index`；若刚自己更新上游，执行 `docs sync <name>`       |
+| `docs add` 后文档搜不到                                                  | 确认 `docs list` 有该仓库、`docs stats` 的 repos/errors；等索引完成或 `pnpm sciwork index`；若刚自己更新上游，执行 `docs sync <name>`       |
 
 排错命令：
 
 ```bash
-pnpm devdock doctor
-pnpm devdock docs list
-pnpm devdock docs list --json
-pnpm devdock docs discover <url> --json
-pnpm devdock status --json
+pnpm sciwork doctor
+pnpm sciwork docs list
+pnpm sciwork docs list --json
+pnpm sciwork docs discover <url> --json
+pnpm sciwork status --json
 curl -s http://127.0.0.1:3001/api/v1/docs/stats | python3 -m json.tool
 git -C ~/.devdock/repos/<name> status --short --branch
 git -C ~/.devdock/repos/<name> log -1 --oneline

@@ -105,19 +105,19 @@ describe('server entry point (tsx source mode)', () => {
     const health = await waitForHealth(`${control}/api/v1/health`, server);
     expect(health.status).toBe('ok');
     expect(health.name).toBe('sciwork');
-    expect(health.version).toBe('0.7.0');
+    expect(health.version).toBe('0.8.0');
     expect(typeof health.uptimeSeconds).toBe('number');
 
     // The log file (pino JSON, parent dirs auto-created) records startup, the
     // initial reindex and the structured request log for the health poll.
     await waitForCondition(
-      () => existsSync(logFile) && readFileSync(logFile, 'utf8').includes('devdock server started'),
+      () => existsSync(logFile) && readFileSync(logFile, 'utf8').includes('sciwork server started'),
       8000,
       'server started log line',
     );
     const logText = readFileSync(logFile, 'utf8');
     const logLines = parseJsonLines(logText);
-    const startedLine = logLines.find((line) => line.msg === 'devdock server started');
+    const startedLine = logLines.find((line) => line.msg === 'sciwork server started');
     expect(startedLine).toBeDefined();
     expect(String(startedLine?.controlUrl)).toBe(control);
     expect(String(startedLine?.gatewayUrl)).toBe(gateway);
@@ -309,7 +309,7 @@ describe('server entry point (tsx source mode)', () => {
     const exit = await stopChild(server, 'SIGTERM', 30_000);
     expect(exit.code).toBe(0);
     await waitForCondition(
-      () => readFileSync(logFile, 'utf8').includes('devdock server stopped'),
+      () => readFileSync(logFile, 'utf8').includes('sciwork server stopped'),
       8000,
       'server stopped log line',
     );

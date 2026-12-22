@@ -4,7 +4,7 @@ import { createRuntime, type CliDeps } from './context.js';
 import { describeError, isSilentError, type CliError } from './errors.js';
 
 export interface RunCliOptions extends CliDeps {
-  /** Override argv[0] display name (defaults to `devdock`). */
+  /** Override argv[0] display name (defaults to `sciwork`). */
   programName?: string;
 }
 

@@ -144,7 +144,7 @@ export const T0 = new Date(2026, 11, 22, 9, 0, 0).getTime();
 export const healthFixture: HealthResponse = {
   status: 'ok',
   name: 'sciwork',
-  version: '0.7.0',
+  version: '0.8.0',
   uptimeSeconds: 125,
   timestamp: T0,
 };

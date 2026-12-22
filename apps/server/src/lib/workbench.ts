@@ -4,7 +4,7 @@ import type { DevdockConfig } from '@devdock/shared';
 export const WORKBENCH_PATH_HEADER = 'x-devdock-workbench-path';
 
 export const WORKBENCH_TOKEN_REQUIRED_MESSAGE =
-  '通过网关访问工作台需要配置 server.apiToken，请运行 devdock init 生成或编辑配置；本机仍可直接访问控制台端口';
+  '通过网关访问工作台需要配置 server.apiToken，请运行 sciwork init 生成或编辑配置；本机仍可直接访问控制台端口';
 
 /** Escape text for safe interpolation into HTML text nodes and quoted attributes. */
 export function escapeHtml(value: string): string {

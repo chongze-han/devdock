@@ -174,7 +174,7 @@ async function main(): Promise<void> {
         webDistDir,
         webAvailable: existsSync(resolve(webDistDir, 'index.html')),
       },
-      'devdock server started',
+      'sciwork server started',
     );
 
     let shuttingDown = false;
@@ -186,7 +186,7 @@ async function main(): Promise<void> {
       logger?.info({ signal }, 'received shutdown signal');
       void (async () => {
         await cleanup();
-        logger?.info('devdock server stopped');
+        logger?.info('sciwork server stopped');
         process.exitCode = 0;
       })();
     };
@@ -199,14 +199,14 @@ async function main(): Promise<void> {
   } catch (error) {
     const normalizedError = error instanceof Error ? error : new Error(String(error));
     if (logger !== undefined) {
-      logger.fatal({ err: normalizedError }, 'devdock server failed to start');
+      logger.fatal({ err: normalizedError }, 'sciwork server failed to start');
     }
-    process.stderr.write(`[devdock] 启动失败: ${formatFailure(error)}\n`);
+    process.stderr.write(`[sciwork] 启动失败: ${formatFailure(error)}\n`);
     if (isAppError(error) && error.details !== undefined) {
       try {
         const detailText = JSON.stringify(error.details);
         if (detailText !== undefined && detailText.length <= 2000) {
-          process.stderr.write(`[devdock] 详情: ${detailText}\n`);
+          process.stderr.write(`[sciwork] 详情: ${detailText}\n`);
         }
       } catch {
         // details are not serialisable; the message above is enough

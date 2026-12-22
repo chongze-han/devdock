@@ -148,8 +148,8 @@ export function resolveServerLaunch(options: ResolveServerLaunchOptions): Server
   const exists = options.exists ?? fsExistsSync;
   const repoRoot = options.repoRoot;
   if (repoRoot === null || repoRoot.length === 0) {
-    throw new CliError('找不到 devdock 仓库根目录（缺少 pnpm-workspace.yaml / apps/server）。', {
-      hint: '请在 devdock 仓库内运行（例如 `pnpm devdock serve`），或确认 apps/server 已存在。',
+    throw new CliError('找不到 sciwork 仓库根目录（缺少 pnpm-workspace.yaml / apps/server）。', {
+      hint: '请在 sciwork 仓库内运行（例如 `pnpm sciwork serve`），或确认 apps/server 已存在。',
     });
   }
   const serverDir = join(repoRoot, 'apps', 'server');

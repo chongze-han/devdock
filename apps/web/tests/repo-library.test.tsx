@@ -49,7 +49,7 @@ describe('文档库仓库列表交互', () => {
 
     expect(await screen.findByRole('heading', { name: '还没有文档仓库' })).toBeTruthy();
     expect(screen.getByText(/只支持 GitHub \/ Gitea 仓库来源/)).toBeTruthy();
-    expect(screen.getByText('devdock docs add <url>')).toBeTruthy();
+    expect(screen.getByText('sciwork docs add <url>')).toBeTruthy();
     expect(screen.getByRole('button', { name: '添加仓库' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '添加第一个仓库' })).toBeTruthy();
     expect(document.querySelectorAll('.repo-card')).toHaveLength(0);

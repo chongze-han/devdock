@@ -102,12 +102,12 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
 
     // No DEVDOCK_LOG_FILE -> pino JSON goes to stdout.
     await waitForCondition(
-      () => server.getStdout().includes('devdock server started'),
+      () => server.getStdout().includes('sciwork server started'),
       8000,
       'dist started log line on stdout',
     );
     const stdoutLines = parseJsonLines(server.getStdout());
-    const started = stdoutLines.find((line) => line.msg === 'devdock server started');
+    const started = stdoutLines.find((line) => line.msg === 'sciwork server started');
     expect(started?.service).toBe('devdock-server');
     expect(String(started?.controlUrl)).toBe(control);
     expect(String(started?.portalUrl)).toBe(`${gateway}/`);
@@ -178,7 +178,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
     const exit = await stopChild(server, 'SIGTERM', 30_000);
     expect(exit.code).toBe(0);
     await waitForCondition(
-      () => server.getStdout().includes('devdock server stopped'),
+      () => server.getStdout().includes('sciwork server stopped'),
       10_000,
       'dist stopped log line',
     );
@@ -219,7 +219,7 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server.js entry', () => {
     expect(bad.getStderr()).toContain('环境变量');
     // Env validation fails before the logger exists, so the reason is on stderr.
     expect(
-      parseJsonLines(bad.getStdout()).some((line) => line.msg === 'devdock server started'),
+      parseJsonLines(bad.getStdout()).some((line) => line.msg === 'sciwork server started'),
     ).toBe(false);
   }, 180_000);
 });

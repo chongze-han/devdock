@@ -68,14 +68,14 @@ export interface ResolvePortPlanOptions {
 export interface ResolvedPortPlan {
   ports: PortMap;
   conflicts: PortSuggestion[];
-  /** Ports kept because the current devdock installation already uses them. */
+  /** Ports kept because the current sciwork installation already uses them. */
   reused: PortKey[];
   notices: string[];
 }
 
 /**
  * Probe the desired control/gateway ports and build a conflict-free plan.
- * Ports owned by the already-running devdock installation (same config) are
+ * Ports owned by the already-running sciwork installation (same config) are
  * reused instead of being reported as conflicts; everything else gets a free
  * suggestion (verified with a real bind check).
  */
@@ -120,12 +120,12 @@ export async function resolvePortPlan(options: ResolvePortPlanOptions): Promise<
     busy.delete(desired.control);
     reused.push('control');
     notices.push(
-      `检测到已有 devdock 服务在端口 ${desired.control} 运行（当前配置），沿用控制台端口。`,
+      `检测到已有 sciwork 服务在端口 ${desired.control} 运行（当前配置），沿用控制台端口。`,
     );
     if (busy.has(desired.gateway) && existing.server.gatewayPort === desired.gateway) {
       busy.delete(desired.gateway);
       reused.push('gateway');
-      notices.push(`网关端口 ${desired.gateway} 已被现有 devdock 占用，沿用该端口。`);
+      notices.push(`网关端口 ${desired.gateway} 已被现有 sciwork 占用，沿用该端口。`);
     }
   }
 

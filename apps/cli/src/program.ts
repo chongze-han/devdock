@@ -51,7 +51,7 @@ export function buildProgram(runtime: CliRuntime): Command {
 
   const program = new Command();
   program
-    .name('devdock')
+    .name('sciwork')
     .description(
       'sciwork — 本地开发坞：GitHub / Gitea 仓库文档库、中文全文搜索、网关工作台与通用热更新反向代理',
     )
@@ -90,15 +90,15 @@ export function buildProgram(runtime: CliRuntime): Command {
         '  - 仅检查 Node.js（>= 20）；git 可用性只做提示（服务端 `docs add/sync` 需要 git），不会阻止初始化。',
         '  - 默认监听：控制 API 127.0.0.1:3001（仅本机，不对外）；网关 0.0.0.0:80（服务器可直接部署，本机访问用 localhost）。工作台路径默认 /devdock（根路径 / 为网关导航门户）；已有配置中的 gatewayPort / gatewayHost / workbenchPath 会保留（不会被强制改）。',
         '  - 交互向导：数据目录 → 控制台与网关端口（冲突时建议空闲端口，已运行的本项目服务则沿用）→ 是否为工作台生成 API 令牌（confirm 默认是）→ 是否启动服务（默认是）；**不再询问/创建本地文档目录**，文档来源仅支持 GitHub/Gitea 仓库。',
-        '  - 不会自动创建任何路由：Gitea 等服务请手动 `devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web /routes 添加；不会自动生成 Gitea 路由。',
+        '  - 不会自动创建任何路由：Gitea 等服务请手动 `sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 或 Web /routes 添加；不会自动生成 Gitea 路由。',
         '  - API 令牌：交互式默认生成（选否会警告：经网关工作台 API 会被拒绝，仅静态资源/health 可用，本机 3001 直连在未配置令牌时可用）；`--yes` 在无 DEVDOCK_API_TOKEN 且无现有 token 时自动生成并**仅打印一次**“请保存”，用于 Web 右上角「API 令牌」（本机直连与网关 Web 均需填入，CLI 自动读取配置）；DEVDOCK_API_TOKEN 或现有配置 token 优先并保留（不打印完整旧值）；配置 0600。',
         '  - 不写任何 Docker / Gitea / runner / 管理员配置，也不写 docs.roots / docs.watch；v0.2 的 gitea/runner 与 v0.3 的 docs.roots/docs.watch 会被忽略并在保存后消失（其余配置与数据保留）。',
         '  - 启动时若 apps/web/dist 缺失会自动尝试 `pnpm --filter @devdock/web build`（DEVDOCK_SKIP_WEB_BUILD=1 可跳过）；daemon 默认最多等待健康检查 120 秒（DEVDOCK_SERVE_TIMEOUT_MS 可调）。',
         '  - 可用 DEVDOCK_DATA_DIR 预设数据目录；DEVDOCK_PORT / DEVDOCK_GATEWAY_PORT / DEVDOCK_HOST / DEVDOCK_GATEWAY_HOST 预设监听；DEVDOCK_WORKBENCH_PATH 预设工作台路径（如 /devdock，必须非根、无尾斜杠）；DEVDOCK_API_TOKEN 预设令牌；DEVDOCK_CONFIG 指定配置路径。',
         '示例：',
-        '  $ devdock init',
-        '  $ devdock init --yes',
-        '  $ DEVDOCK_DATA_DIR=/tmp/devdock-data devdock init --yes',
+        '  $ sciwork init',
+        '  $ sciwork init --yes',
+        '  $ DEVDOCK_DATA_DIR=/tmp/devdock-data sciwork init --yes',
       ].join('\n'),
     )
     .action(async (options: InitOptions, command: Command) => {
@@ -115,21 +115,21 @@ export function buildProgram(runtime: CliRuntime): Command {
       '--daemon',
       '后台启动：日志 <dataDir>/logs/server.log，pid <dataDir>/devdock.pid，并等待健康检查',
     )
-    .option('--stop', '停止由 pid 文件管理的 devdock 服务进程（不影响数据与配置）')
+    .option('--stop', '停止由 pid 文件管理的 sciwork 服务进程（不影响数据与配置）')
     .addHelpText(
       'after',
       [
         '',
         '说明：',
-        '  - 源码运行（pnpm devdock / tsx）优先使用 `tsx apps/server/src/server.ts`；构建产物运行优先使用 `apps/server/dist/server.js`，各自回退另一种。',
+        '  - 源码运行（pnpm sciwork / tsx）优先使用 `tsx apps/server/src/server.ts`；构建产物运行优先使用 `apps/server/dist/server.js`，各自回退另一种。',
         '  - 可用 DEVDOCK_SERVER_MODE=auto|source|dist 强制选择；serve 从任意当前目录也可用（自动定位仓库根）。',
         '  - 若服务已在运行（健康检查通过），提示并返回 0，不会重复启动。',
         '  - 后台启动默认最多等待健康检查 120 秒（/mnt/c 上依赖加载可能较慢）；可用 DEVDOCK_SERVE_TIMEOUT_MS（1000-600000 毫秒）调整，超时会终止启动中的进程并打印日志尾部。',
-        '  - 后台日志: <dataDir>/logs/server.log；停止: `devdock serve --stop`（或 kill $(cat <dataDir>/devdock.pid)）。',
+        '  - 后台日志: <dataDir>/logs/server.log；停止: `sciwork serve --stop`（或 kill $(cat <dataDir>/devdock.pid)）。',
         '示例：',
-        '  $ devdock serve --daemon',
-        '  $ devdock serve',
-        '  $ devdock serve --stop',
+        '  $ sciwork serve --daemon',
+        '  $ sciwork serve',
+        '  $ sciwork serve --stop',
       ].join('\n'),
     )
     .action(async (options: ServeOptions, command: Command) => {
@@ -152,12 +152,12 @@ export function buildProgram(runtime: CliRuntime): Command {
         '说明：',
         '  - 查询 `GET /api/v1/health`、`/api/v1/docs/stats`、`/api/v1/proxy/routes`（控制 API 带配置的 apiToken / DEVDOCK_API_TOKEN）。',
         '  - 展示控制 API 在线状态、文档仓库统计、代理路由、网关门户（根路径 /）与工作台 URL（默认 /devdock/），以及 API 令牌是否已配置（**不输出令牌值**）。',
-        '  - 控制服务未运行时给出清晰中文提示并返回 1；可用 `devdock serve --daemon` 启动。',
+        '  - 控制服务未运行时给出清晰中文提示并返回 1；可用 `sciwork serve --daemon` 启动。',
         '  - `--json` 输出 { configPath, dataDir, dbPath, serverLogFile, control:{online,url}, gateway:{url,portalUrl,workbenchUrl}, apiTokenConfigured, docs, routes:{count,items}, errors }；`gateway.url` 保持为网关根地址（兼容），`portalUrl` 为 / 门户，`workbenchUrl` 为工作台。',
-        '  - 路由不会自动创建（Gitea 等请手动 `devdock routes add`）；内置工作台不在 routes.items 中。',
+        '  - 路由不会自动创建（Gitea 等请手动 `sciwork routes add`）；内置工作台不在 routes.items 中。',
         '示例：',
-        '  $ devdock status',
-        '  $ devdock status --json',
+        '  $ sciwork status',
+        '  $ sciwork status --json',
       ].join('\n'),
     )
     .action(async (options: StatusOptions, command: Command) => {
@@ -184,11 +184,11 @@ export function buildProgram(runtime: CliRuntime): Command {
         '  - host 路由按 Host 主机名匹配（如 `app.localhost`）；prefix 按路径段边界匹配；多条 upstream 轮询并支持健康检查剔除。',
         '  - --prefix 不能占用工作台保留路径：server.workbenchPath（默认 /devdock）及其子路径（/devdock/x）会被拒绝（中文错误、exit 1、不写 DB、不发 API）；根路径 / 与 /devdock-extra 等允许。',
         '示例：',
-        '  $ devdock routes list',
-        '  $ devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
-        '  $ devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
-        '  $ devdock routes add --name api --host api.localhost --upstream http://127.0.0.1:5000 --strip-prefix',
-        '  $ devdock routes remove app',
+        '  $ sciwork routes list',
+        '  $ sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+        '  $ sciwork routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
+        '  $ sciwork routes add --name api --host api.localhost --upstream http://127.0.0.1:5000 --strip-prefix',
+        '  $ sciwork routes remove app',
       ].join('\n'),
     );
   routes.action(function routesRootAction(this: Command): void {
@@ -238,9 +238,9 @@ export function buildProgram(runtime: CliRuntime): Command {
       [
         '',
         '示例：',
-        '  $ devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
-        '  $ devdock routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
-        '  $ devdock routes add --name web --host web.localhost --upstream http://127.0.0.1:5173 --upstream http://127.0.0.1:5174 --header "X-Demo: 1"',
+        '  $ sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000',
+        '  $ sciwork routes add --name app --prefix /app --upstream http://127.0.0.1:4000',
+        '  $ sciwork routes add --name web --host web.localhost --upstream http://127.0.0.1:5173 --upstream http://127.0.0.1:5174 --header "X-Demo: 1"',
         '',
         '说明：可重复的 --upstream / --header 每次出现对应一个值；--no-health-check 关闭健康检查；--no-remove-unhealthy 保留不健康的 upstream。',
         '      upstream 若为公网地址会被 SSRF 防护拒绝（可用配置 security.allowedUpstreamHosts 加白名单）。',
@@ -261,7 +261,7 @@ export function buildProgram(runtime: CliRuntime): Command {
     .option('--json', '以 JSON 输出 {source, id, name, deleted:true}（stdout 仅 JSON）')
     .addHelpText(
       'after',
-      '\n示例：\n  $ devdock routes remove app\n  $ devdock routes remove 3f2c1a9e-...\n',
+      '\n示例：\n  $ sciwork routes remove app\n  $ sciwork routes remove 3f2c1a9e-...\n',
     )
     .action(async (target: string, options: RoutesRemoveOptions, command: Command) => {
       await invoke(command, async (ctx) => {
@@ -282,16 +282,16 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - v0.4.0 起文档来源仅支持 GitHub / Gitea 仓库：由服务端克隆/检出所选文件夹到 <dataDir>/repos/<name>、登记 doc_repos 并索引；CLI 不再本地克隆、不写配置、不直接读写数据库。',
-        '  - 所有 docs 子命令都通过控制 API：需先 `devdock serve --daemon`（或前台 `devdock serve`）；服务未运行时清晰报错并返回 1。',
-        '  - 省略 --path <folder> 时服务端自动发现/选择 docs 文件夹；多候选/0 候选时返回 REPO_FOLDER_REQUIRED 并列出候选，请用 `devdock docs discover <url>` 查看后用 --path 指定。',
+        '  - 所有 docs 子命令都通过控制 API：需先 `sciwork serve --daemon`（或前台 `sciwork serve`）；服务未运行时清晰报错并返回 1。',
+        '  - 省略 --path <folder> 时服务端自动发现/选择 docs 文件夹；多候选/0 候选时返回 REPO_FOLDER_REQUIRED 并列出候选，请用 `sciwork docs discover <url>` 查看后用 --path 指定。',
         '  - 常见错误码：REPO_FOLDER_REQUIRED（需 --path）、REPO_FOLDER_NOT_FOUND、REPO_ALREADY_EXISTS、REPO_NOT_FOUND、REPO_CLONE_FAILED/REPO_SYNC_FAILED、GIT_NOT_FOUND/GIT_TIMEOUT；中文消息来自服务端。',
         '示例：',
-        '  $ devdock docs discover https://github.com/owner/repo',
-        '  $ devdock docs add https://github.com/owner/repo',
-        '  $ devdock docs add https://github.com/owner/repo --path docs --title "团队手册"',
-        '  $ devdock docs list',
-        '  $ devdock docs sync',
-        '  $ devdock docs remove handbook',
+        '  $ sciwork docs discover https://github.com/owner/repo',
+        '  $ sciwork docs add https://github.com/owner/repo',
+        '  $ sciwork docs add https://github.com/owner/repo --path docs --title "团队手册"',
+        '  $ sciwork docs list',
+        '  $ sciwork docs sync',
+        '  $ sciwork docs remove handbook',
       ].join('\n'),
     );
   docs.action(function docsRootAction(this: Command): void {
@@ -311,11 +311,11 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - POST /api/v1/docs/repos/discover，请求体 {url, ref?}；由服务端探测仓库中的 docs 候选目录（不写入数据库、不改动配置）。',
-        '  - 输出候选表格：文件夹 path、标题、Markdown 数、是否推荐；推荐项可直接用于 `devdock docs add <url> --path <path>`。',
+        '  - 输出候选表格：文件夹 path、标题、Markdown 数、是否推荐；推荐项可直接用于 `sciwork docs add <url> --path <path>`。',
         '  - 仅接受 GitHub / Gitea 仓库链接（http/https，不含账号密码/查询串/片段）；私有仓库的凭据由服务端 git 配置处理。',
         '示例：',
-        '  $ devdock docs discover https://github.com/owner/repo',
-        '  $ devdock docs discover https://github.com/owner/repo --ref main --json',
+        '  $ sciwork docs discover https://github.com/owner/repo',
+        '  $ sciwork docs discover https://github.com/owner/repo --ref main --json',
       ].join('\n'),
     )
     .action(async (url: string, options: DocsDiscoverOptions, command: Command) => {
@@ -341,14 +341,14 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - POST /api/v1/docs/repos，请求体 {url, folder?, ref?, title?}（folder 来自 --path）；成功后返回 DocRepoView（name/title/provider/owner/repo/folder/ref/counts/folders/lastSyncedAt/syncError...）。',
-        '  - 省略 --path 时：服务端自动发现候选；若只有唯一候选或根 docs 优先则自动选择；多候选/0 候选返回 400 REPO_FOLDER_REQUIRED（details.candidates），本命令会列出候选并提示 `devdock docs add <url> --path <folder>`。',
-        '  - 同一 (cloneUrl, folder, ref) 已存在返回 409 REPO_ALREADY_EXISTS；可用 `devdock docs sync <name>` 同步或 `devdock docs remove <name>` 后重新添加。',
-        '  - 克隆/检出/索引由服务端执行，可能较慢（CLI 等待至多约 5 分钟；超时后可用 `devdock docs list` 查看是否已登记）。',
+        '  - 省略 --path 时：服务端自动发现候选；若只有唯一候选或根 docs 优先则自动选择；多候选/0 候选返回 400 REPO_FOLDER_REQUIRED（details.candidates），本命令会列出候选并提示 `sciwork docs add <url> --path <folder>`。',
+        '  - 同一 (cloneUrl, folder, ref) 已存在返回 409 REPO_ALREADY_EXISTS；可用 `sciwork docs sync <name>` 同步或 `sciwork docs remove <name>` 后重新添加。',
+        '  - 克隆/检出/索引由服务端执行，可能较慢（CLI 等待至多约 5 分钟；超时后可用 `sciwork docs list` 查看是否已登记）。',
         '  - 需要服务端环境有 git（建议 ≥ 2.25）；私有仓库用服务端 git 的 credential helper / insteadOf 配置。',
         '示例：',
-        '  $ devdock docs add https://github.com/owner/repo',
-        '  $ devdock docs add https://github.com/owner/repo --path docs --title "团队手册"',
-        '  $ devdock docs add https://gitea.example.com/owner/repo/src/branch/main/docs --json',
+        '  $ sciwork docs add https://github.com/owner/repo',
+        '  $ sciwork docs add https://github.com/owner/repo --path docs --title "团队手册"',
+        '  $ sciwork docs add https://gitea.example.com/owner/repo/src/branch/main/docs --json',
       ].join('\n'),
     )
     .action(async (url: string, options: DocsAddOptions, command: Command) => {
@@ -373,8 +373,8 @@ export function buildProgram(runtime: CliRuntime): Command {
         '  - 表格列：名称、标题、来源（provider · owner/repo）、文件夹 folder、Ref、文档数、文件夹数、最近同步、同步错误。',
         '  - --json 直接返回 {items: DocRepoView[]}，可直接用于脚本（含 folders 树、counts、lastCommit、lastSyncedAt、syncError、sourceUrl 等完整字段）。',
         '示例：',
-        '  $ devdock docs list',
-        '  $ devdock docs list --json',
+        '  $ sciwork docs list',
+        '  $ sciwork docs list --json',
       ].join('\n'),
     )
     .action(async (options: DocsListOptions, command: Command) => {
@@ -402,9 +402,9 @@ export function buildProgram(runtime: CliRuntime): Command {
         '  - --json 对单仓与全量统一输出：{synced:[{name,repo,reindex}], failed:[{name,error}], indexSource:"api"}；失败时仍输出该 JSON 并 rc=1。',
         '  - 仓库同步由服务端 fetch+reset 并重索引；本地修改会被远端覆盖；无自动定期同步。',
         '示例：',
-        '  $ devdock docs sync',
-        '  $ devdock docs sync handbook',
-        '  $ devdock docs sync --json',
+        '  $ sciwork docs sync',
+        '  $ sciwork docs sync handbook',
+        '  $ sciwork docs sync --json',
       ].join('\n'),
     )
     .action(async (name: string | undefined, options: DocsSyncOptions, command: Command) => {
@@ -424,11 +424,11 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - DELETE /api/v1/docs/repos/:name → {name, deleted:true, removedDocs}；会删除该仓库的文档、索引错误、检出目录（<dataDir>/repos/<name>）与 doc_repos 记录；不改配置文件。',
-        '  - 删除不可恢复（如仍需该仓库请重新 `devdock docs add <url>` 并等待克隆/索引）；仓库不存在时 404 REPO_NOT_FOUND + 提示 `devdock docs list`。',
-        '  - 直接执行删除（与 `devdock routes remove` 一致，不做交互确认）；脚本中请先用 `docs list --json` 确认 name。',
+        '  - 删除不可恢复（如仍需该仓库请重新 `sciwork docs add <url>` 并等待克隆/索引）；仓库不存在时 404 REPO_NOT_FOUND + 提示 `sciwork docs list`。',
+        '  - 直接执行删除（与 `sciwork routes remove` 一致，不做交互确认）；脚本中请先用 `docs list --json` 确认 name。',
         '示例：',
-        '  $ devdock docs remove handbook',
-        '  $ devdock docs remove handbook --json',
+        '  $ sciwork docs remove handbook',
+        '  $ sciwork docs remove handbook --json',
       ].join('\n'),
     )
     .action(async (name: string, options: DocsRemoveOptions, command: Command) => {
@@ -452,12 +452,12 @@ export function buildProgram(runtime: CliRuntime): Command {
         '说明：',
         '  - 默认：控制 API 可达时调用 POST /api/v1/docs/reindex；不可达时打开 <dataDir>/devdock.db 并用本地 DocIndexer 增量索引（新 indexer 只读取 DB 中的 doc_repos 仓库，不再有本地文档目录/监听）。',
         '  - API 可达性使用约 0.9 秒的快速预检（WSL 上未监听的回环端口可能被丢包，不会等待长超时）。',
-        '  - v0.4.0 起不再提供本地文件监听（watch）；仓库内容更新请用 `devdock docs sync [name]`，服务端自动增量索引由 `devdock serve` 负责。',
+        '  - v0.4.0 起不再提供本地文件监听（watch）；仓库内容更新请用 `sciwork docs sync [name]`，服务端自动增量索引由 `sciwork serve` 负责。',
         '  - 输出字段：indexed（已索引）/ unchanged（未变化）/ removed（已移除）/ errors（错误列表）/ total / durationMs。',
         '  - 单个文件解析失败不会中断整体索引；错误会列出，退出码仍为 0。',
         '示例：',
-        '  $ devdock index',
-        '  $ devdock index --json',
+        '  $ sciwork index',
+        '  $ sciwork index --json',
       ].join('\n'),
     )
     .action(async (options: IndexOptions, command: Command) => {
@@ -479,16 +479,16 @@ export function buildProgram(runtime: CliRuntime): Command {
         '',
         '说明：',
         '  - 默认打开网关工作台：http://<publicHost(gatewayHost)>[:gatewayPort]<workbenchPath>/（默认 http://localhost/devdock/；gatewayHost=0.0.0.0 用 localhost，80 端口省略；已有配置/环境变量/自定义 workbenchPath 会生效）。',
-        '  - 本机控制台直连地址 http://127.0.0.1:<server.port>/ 不再默认打开（可能未配置/未对外）；可在 `devdock status` 查看，DEVDOCK_NO_OPEN=1 时 stdout 仅输出工作台 URL。',
+        '  - 本机控制台直连地址 http://127.0.0.1:<server.port>/ 不再默认打开（可能未配置/未对外）；可在 `sciwork status` 查看，DEVDOCK_NO_OPEN=1 时 stdout 仅输出工作台 URL。',
         '  - 跨平台：Linux 使用 xdg-open，macOS 使用 open，Windows 使用 cmd /c start；服务未运行也可打印/尝试打开地址。',
-        '  - 仅支持 web（默认即网关工作台）；其他目标（如 gitea）会报用法错误（退出码 2）。Gitea 等服务请手动 `devdock routes add` 后直接访问对应前缀/域名。',
+        '  - 仅支持 web（默认即网关工作台）；其他目标（如 gitea）会报用法错误（退出码 2）。Gitea 等服务请手动 `sciwork routes add` 后直接访问对应前缀/域名。',
         '  - 若配置了 API 令牌，打开 Web 后在右上角「API 令牌」填入 server.apiToken（或 DEVDOCK_API_TOKEN）；CLI 自动读取配置。',
         '  - DEVDOCK_NO_OPEN=1：只把 URL 输出到 stdout（不启动浏览器，适合脚本/远程环境）。',
         '  - 打开失败（如缺少 xdg-open）会给出可操作提示并返回非 0。',
         '示例：',
-        '  $ devdock open',
-        '  $ devdock open web',
-        '  $ DEVDOCK_NO_OPEN=1 devdock open',
+        '  $ sciwork open',
+        '  $ sciwork open web',
+        '  $ DEVDOCK_NO_OPEN=1 sciwork open',
       ].join('\n'),
     )
     .action(
@@ -509,7 +509,7 @@ export function buildProgram(runtime: CliRuntime): Command {
     .option('--json', '以 JSON 输出自检报告（stdout 仅 JSON）')
     .addHelpText(
       'after',
-      '\n说明：只读检查，不修改任何配置或数据；发现阻塞项返回非 0，警告项不影响退出码（git 未安装仅为警告，仅影响 docs add/sync）。\n      API 令牌检查仅为鉴权提醒：未配置时警告“经网关 /devdock 的工作台 API 会被拒绝；本机控制台直连仍可用”，不输出令牌值、不改变 ok 判定。\n示例：\n  $ devdock doctor\n  $ devdock doctor --json\n',
+      '\n说明：只读检查，不修改任何配置或数据；发现阻塞项返回非 0，警告项不影响退出码（git 未安装仅为警告，仅影响 docs add/sync）。\n      API 令牌检查仅为鉴权提醒：未配置时警告“经网关 /devdock 的工作台 API 会被拒绝；本机控制台直连仍可用”，不输出令牌值、不改变 ok 判定。\n示例：\n  $ sciwork doctor\n  $ sciwork doctor --json\n',
     )
     .action(async (options: DoctorOptions, command: Command) => {
       await invoke(command, async (ctx) => {

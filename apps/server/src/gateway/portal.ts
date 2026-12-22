@@ -532,7 +532,7 @@ function renderEmptyState(workbenchPath: string): string {
   return `<div class="empty">
   <span class="empty-icon">${ICON_PLUG}</span>
   <h3>还没有手动添加的代理服务</h3>
-  <p>网关只内置了工作台，除它以外的服务都需要你手动添加。可以在 <a href="${escapeHtml(routesHref)}">${escapeHtml(wb)} 的代理路由</a> 中添加，或运行 <code>devdock routes add</code>。</p>
+  <p>网关只内置了工作台，除它以外的服务都需要你手动添加。可以在 <a href="${escapeHtml(routesHref)}">${escapeHtml(wb)} 的代理路由</a> 中添加，或运行 <code>sciwork routes add</code>。</p>
   <a class="empty-cta" href="${escapeHtml(routesHref)}">前往添加服务 ${ICON_ARROW}</a>
 </div>`;
 }
@@ -592,7 +592,7 @@ export function renderPortalHtml(input: PortalRenderInput): string {
   </section>
   <footer class="footer">
     <span>sciwork · 本地开发坞 · 服务导航</span>
-    <span>代理服务需手动添加：在 <a href="${escapeHtml(`${workbenchPath}/routes`)}">工作台 → 代理路由</a> 或终端运行 <code>devdock routes add</code>。</span>
+    <span>代理服务需手动添加：在 <a href="${escapeHtml(`${workbenchPath}/routes`)}">工作台 → 代理路由</a> 或终端运行 <code>sciwork routes add</code>。</span>
   </footer>
 </main>
 </body>

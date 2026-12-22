@@ -1,8 +1,8 @@
 # 反向代理与路由
 
-> 适用于 sciwork 0.7.x（原 devdock）。**新配置默认网关 `0.0.0.0:80`**（本机 `http://localhost/`；服务器 `http://<域名>/`），控制 API/Web 直连仍是 `127.0.0.1:3001`（内部/仅本机）；根 `/` 为导航门户、`/devdock/` 为内置工作台。已有配置显式值保留（旧 `127.0.0.1:8080` 不会强制改）。
+> 适用于 sciwork 0.8.x（原 devdock）。**新配置默认网关 `0.0.0.0:80`**（本机 `http://localhost/`；服务器 `http://<域名>/`），控制 API/Web 直连仍是 `127.0.0.1:3001`（内部/仅本机）；根 `/` 为导航门户、`/devdock/` 为内置工作台。已有配置显式值保留（旧 `127.0.0.1:8080` 不会强制改）。
 
-devdock 的网关是一个**动态、热更新**的本地反向代理：把 `Host` + 路径前缀匹配到一条路由，再从该路由的 upstream 列表中轮询选择健康目标并转发。它支持 HTTP、SSE、WebSocket，内置健康检查与 SSRF 策略。
+sciwork 的网关是一个**动态、热更新**的本地反向代理：把 `Host` + 路径前缀匹配到一条路由，再从该路由的 upstream 列表中轮询选择健康目标并转发。它支持 HTTP、SSE、WebSocket，内置健康检查与 SSRF 策略。
 
 ## 1. 它是怎么工作的
 
@@ -136,27 +136,28 @@ healthCheck:
 
 ```bash
 # Gitea 由你自行部署（常见 127.0.0.1:3000）；ROOT_URL 指向外部访问地址，如 http://<域名>/gitea/ 或 https://<域名>/gitea/
-pnpm devdock routes add --name gitea --prefix /gitea --strip-prefix \
+pnpm sciwork routes add --name gitea --prefix /gitea --strip-prefix \
   --upstream http://127.0.0.1:3000 --health-path /api/healthz
 # 添加后门户会出现 gitea；/gitea/... 转给 Gitea；Gitea 自身路由在根路径时（v0.1 实测 1.26）需 --strip-prefix
 ```
 
-- Gitea 等外部服务的**用户路由仍无 devdock 认证**（由服务自身登录/授权负责）；默认 `0.0.0.0:80` 对网络可见，请使用防火墙/TLS/前置认证；SSH/克隆地址由 Gitea 配置（Web 克隆 URL 会带 `/gitea` 前缀，SSH 端口在 Gitea 自己配置并在防火墙放行）；devdock 只代理 HTTP/WS，不代理 git SSH。
+- **Docker 部署（v0.8.0）**：compose 的 Gitea 服务名为 `gitea`，手动添加路由时 upstream 用 `http://gitea:3000`（sciwork 容器内可解析），例如在宿主机执行 `DEVDOCK_CONFIG=dockers/config/sciwork.yaml pnpm sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://gitea:3000 --health-path /api/healthz`，或 Web `/devdock/routes` 填 upstream `http://gitea:3000`；Gitea 的 `ROOT_URL` 由 compose 设为 `${SCIWORK_PUBLIC_URL}/gitea/`；详见 [`dockers/README.md`](../../dockers/README.md)。
+- Gitea 等外部服务的**用户路由仍无 sciwork 认证**（由服务自身登录/授权负责）；默认 `0.0.0.0:80` 对网络可见，请使用防火墙/TLS/前置认证；SSH/克隆地址由 Gitea 配置（Web 克隆 URL 会带 `/gitea` 前缀，SSH 端口在 Gitea 自己配置并在防火墙放行）；sciwork 只代理 HTTP/WS，不代理 git SSH。
 
 ## 6. 用 CLI 管理路由
 
 ```bash
 # 列出路由（含健康状态；服务未运行时显示数据库中的配置）
-pnpm devdock routes list
+pnpm sciwork routes list
 
 # 添加路由：把 /api 前缀转发到本机 9000
-pnpm devdock routes add \
+pnpm sciwork routes add \
   --name internal-api \
   --prefix /api \
   --upstream http://127.0.0.1:9000
 
 # 带 host 的路由；--strip-prefix 去掉 /docs 前缀
-pnpm devdock routes add \
+pnpm sciwork routes add \
   --name docs-app \
   --host docs.localhost \
   --prefix /docs \
@@ -164,10 +165,10 @@ pnpm devdock routes add \
   --upstream http://127.0.0.1:4000
 
 # 按名称或 ID 删除
-pnpm devdock routes remove internal-api
+pnpm sciwork routes remove internal-api
 ```
 
-具体 flag 以 `pnpm devdock routes add --help` 为准（例如是否支持 `--no-health-check`、`--header`、`--json`）。CLI 的写入策略：
+具体 flag 以 `pnpm sciwork routes add --help` 为准（例如是否支持 `--no-health-check`、`--header`、`--json`）。CLI 的写入策略：
 
 - **控制 API 可达**：优先走 `GET/POST/PUT/DELETE /api/v1/proxy/routes`，立即热更新；
 - **API 不可达**：直接写 `<dataDir>/devdock.db` 的 `proxy_routes` 表，并提示「服务未运行，路由已保存，启动后生效」；本地回退同样会做 SSRF 校验；

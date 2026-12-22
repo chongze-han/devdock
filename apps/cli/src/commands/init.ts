@@ -133,13 +133,13 @@ function cleanupHint(savedPath: string, config: DevdockConfig, situation: string
   return [
     situation,
     `已完成：配置文件 ${savedPath}、SQLite 数据库 ${getDevdockPaths(config).dbPath}。`,
-    '修复后重新运行 `devdock init --yes` 是幂等的（会沿用已有配置与数据）。',
-    `如不再继续，请清理：\`devdock serve --stop\`（若已启动）、删除配置 \`rm -f ${savedPath}\`；数据目录 \`${config.dataDir}\` 请确认后自行删除（含文档数据库与已导入仓库 repos/）。`,
+    '修复后重新运行 `sciwork init --yes` 是幂等的（会沿用已有配置与数据）。',
+    `如不再继续，请清理：\`sciwork serve --stop\`（若已启动）、删除配置 \`rm -f ${savedPath}\`；数据目录 \`${config.dataDir}\` 请确认后自行删除（含文档数据库与已导入仓库 repos/）。`,
   ].join('\n');
 }
 
 /**
- * `devdock init [--yes]` (v0.7.0, no Docker):
+ * `sciwork init [--yes]` (v0.7.0, no Docker):
  * check Node/git → collect answers (clack wizard or defaults: dataDir, ports,
  * workbench path, API token) → write 0600 config → init DB → optionally build
  * Web + start server daemon → summary with portal/workbench/direct URLs.
@@ -150,8 +150,8 @@ function cleanupHint(savedPath: string, config: DevdockConfig, situation: string
 export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promise<number> {
   const yes = options.yes === true;
   if (!yes && !ctx.interactive) {
-    throw new UsageError('`devdock init` 需要在交互式终端中运行，当前不是 TTY。', {
-      hint: '在脚本/CI/管道中请使用 `devdock init --yes`（使用默认答案，不进行交互；不再需要 Docker）。',
+    throw new UsageError('`sciwork init` 需要在交互式终端中运行，当前不是 TTY。', {
+      hint: '在脚本/CI/管道中请使用 `sciwork init --yes`（使用默认答案，不进行交互；不再需要 Docker）。',
     });
   }
 
@@ -170,13 +170,13 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
   const nodeMajor = Number.parseInt(process.versions.node.split('.')[0] ?? '0', 10);
   if (!Number.isInteger(nodeMajor) || nodeMajor < 20) {
     throw new CliError(`Node.js 版本过低：当前 v${process.versions.node}，需要 >= 20。`, {
-      hint: '请升级 Node.js（推荐 22 LTS 或更高），然后重新运行 `devdock init`。未写入任何文件。',
+      hint: '请升级 Node.js（推荐 22 LTS 或更高），然后重新运行 `sciwork init`。未写入任何文件。',
     });
   }
   const git = await probeGitAvailability(ctx);
   const gitLine = git.available
-    ? `git ${git.version ?? '可用'}（用于 \`devdock docs add/sync\`）`
-    : '未检测到 git（仅 `devdock docs add/sync` 需要；不影响初始化与文档服务）';
+    ? `git ${git.version ?? '可用'}（用于 \`sciwork docs add/sync\`）`
+    : '未检测到 git（仅 `sciwork docs add/sync` 需要；不影响初始化与文档服务）';
   const environmentLines = [`Node.js ${process.version}`, gitLine];
 
   // Validate the env API token early (used for the workbench API; 16-256 chars).
@@ -185,7 +185,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     const tokenError = validateApiToken(envTokenRaw);
     if (tokenError !== undefined) {
       throw new CliError(`环境变量 DEVDOCK_API_TOKEN 无效：${tokenError}。`, {
-        hint: 'API 令牌长度须为 16-256 个字符；修正该环境变量或取消它后重新运行 `devdock init`。未写入任何文件。',
+        hint: 'API 令牌长度须为 16-256 个字符；修正该环境变量或取消它后重新运行 `sciwork init`。未写入任何文件。',
       });
     }
   }
@@ -196,12 +196,12 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     ctx.ui.info(`环境：Node.js ${process.version}；${gitLine}`);
     if (!git.available) {
       ctx.ui.warn(
-        '未检测到 git：`devdock docs add/sync` 暂不可用；其余功能不受影响。安装 git 后可重试。',
+        '未检测到 git：`sciwork docs add/sync` 暂不可用；其余功能不受影响。安装 git 后可重试。',
       );
     }
     if (legacyKeys.length > 0) {
       ctx.ui.warn(
-        `检测到旧版配置中的 ${legacyKeys.join('、')} 配置：v0.4.0 已移除 Gitea/runner 部署与本地 docs.roots/watch 文档来源；保存新配置时会自动移除（其余配置与数据保留）。本地文档不再作为来源，请用 \`devdock docs add <url>\` 或 Web「添加仓库」添加 GitHub/Gitea 仓库。`,
+        `检测到旧版配置中的 ${legacyKeys.join('、')} 配置：v0.4.0 已移除 Gitea/runner 部署与本地 docs.roots/watch 文档来源；保存新配置时会自动移除（其余配置与数据保留）。本地文档不再作为来源，请用 \`sciwork docs add <url>\` 或 Web「添加仓库」添加 GitHub/Gitea 仓库。`,
       );
     }
   }
@@ -234,7 +234,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
       ) {
         const variable = conflict.key === 'control' ? 'DEVDOCK_PORT' : 'DEVDOCK_GATEWAY_PORT';
         throw new CliError(`环境变量 ${variable} 指定的端口 ${conflict.from} 被占用，无法启动。`, {
-          hint: `请释放端口 ${conflict.from}，或修改 ${variable} 后重新运行 \`devdock init --yes\`。未写入任何文件。`,
+          hint: `请释放端口 ${conflict.from}，或修改 ${variable} 后重新运行 \`sciwork init --yes\`。未写入任何文件。`,
         });
       }
       ctx.ui.info(
@@ -275,7 +275,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
       ) {
         const variable = conflict.key === 'control' ? 'DEVDOCK_PORT' : 'DEVDOCK_GATEWAY_PORT';
         throw new CliError(`环境变量 ${variable} 指定的端口 ${conflict.from} 被占用，无法启动。`, {
-          hint: `请释放端口 ${conflict.from}，或修改 ${variable} 后重新运行 \`devdock init\`。未写入任何文件。`,
+          hint: `请释放端口 ${conflict.from}，或修改 ${variable} 后重新运行 \`sciwork init\`。未写入任何文件。`,
         });
       }
     }
@@ -333,7 +333,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
     throw new CliError(
       `初始化数据库失败：${error instanceof Error ? error.message : String(error)}`,
       {
-        hint: `配置已写入 ${savedPath}，但数据库未初始化。\n检查数据目录权限：${config.dataDir}；修复后可重新运行 \`devdock init --yes\`（幂等），或清理：rm -f ${savedPath}。`,
+        hint: `配置已写入 ${savedPath}，但数据库未初始化。\n检查数据目录权限：${config.dataDir}；修复后可重新运行 \`sciwork init --yes\`（幂等），或清理：rm -f ${savedPath}。`,
         cause: error,
       },
     );
@@ -391,7 +391,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
       );
     }
     if (daemonResult.status === 'already-running') {
-      ctx.ui.info('检测到已有 devdock 控制台 / 网关在运行，已沿用（未重复启动）。');
+      ctx.ui.info('检测到已有 sciwork 控制台 / 网关在运行，已沿用（未重复启动）。');
     } else {
       ctx.ui.success(`控制台 / 网关已在后台启动（pid ${daemonResult.pid ?? '未知'}）。`);
     }
@@ -414,7 +414,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
   );
   ctx.ui.dim('  不会自动创建任何路由：Gitea 等服务请手动添加，例如：');
   ctx.ui.dim(
-    '    devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000   （或 Web /routes）',
+    '    sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000   （或 Web /routes）',
   );
 
   ctx.ui.section('配置与数据');
@@ -427,7 +427,7 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
       `${runtimeConfig.server.gatewayHost}:${runtimeConfig.server.gatewayPort}（门户 /，工作台 ${workbenchPath}/）`,
     ],
     ['API 令牌', tokenSummaryText(tokenSource)],
-    ['文档来源', 'GitHub / Gitea 仓库（启动后用 `devdock docs add <url>` 或 Web「添加仓库」添加）'],
+    ['文档来源', 'GitHub / Gitea 仓库（启动后用 `sciwork docs add <url>` 或 Web「添加仓库」添加）'],
     ['仓库检出目录', `${config.dataDir}/repos`],
   ];
   if (daemonResult !== null) {
@@ -440,31 +440,31 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
   ctx.ui.section('后续命令');
   const nextCommands: string[] = [];
   if (answers.start) {
-    nextCommands.push('`devdock status` 查看服务、文档索引、网关工作台与代理路由概况');
+    nextCommands.push('`sciwork status` 查看服务、文档索引、网关工作台与代理路由概况');
     nextCommands.push(
-      `\`devdock open\` 打开网关工作台 ${endpoints.workbenchUrl}（DEVDOCK_NO_OPEN=1 只打印 URL；本机控制台直连 ${endpoints.controlUrl}）`,
+      `\`sciwork open\` 打开网关工作台 ${endpoints.workbenchUrl}（DEVDOCK_NO_OPEN=1 只打印 URL；本机控制台直连 ${endpoints.controlUrl}）`,
     );
     nextCommands.push(
-      '`devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 手动添加反向代理路由（Gitea 等全部手动添加；不会自动创建路由）',
+      '`sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 手动添加反向代理路由（Gitea 等全部手动添加；不会自动创建路由）',
     );
     nextCommands.push(
-      '`devdock docs discover <url>` 查看候选文件夹；`devdock docs add <url> [--path <folder>]` 添加 GitHub / Gitea 文档仓库（需要服务端有 git）',
+      '`sciwork docs discover <url>` 查看候选文件夹；`sciwork docs add <url> [--path <folder>]` 添加 GitHub / Gitea 文档仓库（需要服务端有 git）',
     );
     nextCommands.push(
-      '`devdock docs list` / `devdock docs sync [name]` / `devdock docs remove <name>` 管理文档仓库；也可在 Web「添加仓库」操作',
+      '`sciwork docs list` / `sciwork docs sync [name]` / `sciwork docs remove <name>` 管理文档仓库；也可在 Web「添加仓库」操作',
     );
-    nextCommands.push('`devdock index` 重建全部仓库索引（服务端自动增量索引；不再有本地 --watch）');
+    nextCommands.push('`sciwork index` 重建全部仓库索引（服务端自动增量索引；不再有本地 --watch）');
     if (daemonResult !== null) {
       nextCommands.push(`\`tail -f ${daemonResult.logFile}\` 实时查看 server 日志`);
     }
-    nextCommands.push('`devdock serve --stop` 停止后台控制台/网关（不会删除数据与配置）');
+    nextCommands.push('`sciwork serve --stop` 停止后台控制台/网关（不会删除数据与配置）');
   } else {
-    nextCommands.push('`devdock serve --daemon` 启动控制台 / 网关（后台）');
+    nextCommands.push('`sciwork serve --daemon` 启动控制台 / 网关（后台）');
     nextCommands.push(
-      `\`devdock status\` 查看状态；\`devdock open\` 打开网关工作台 ${endpoints.workbenchUrl}`,
+      `\`sciwork status\` 查看状态；\`sciwork open\` 打开网关工作台 ${endpoints.workbenchUrl}`,
     );
     nextCommands.push(
-      '`devdock routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 手动添加路由（不会自动创建）；`devdock docs add <url>` 添加文档仓库',
+      '`sciwork routes add --name gitea --prefix /gitea --strip-prefix --upstream http://127.0.0.1:3000` 手动添加路由（不会自动创建）；`sciwork docs add <url>` 添加文档仓库',
     );
   }
   for (const command of nextCommands) {
@@ -473,10 +473,10 @@ export async function runInit(ctx: CliRuntime, options: InitOptions = {}): Promi
 
   ctx.ui.blank();
   if (answers.start) {
-    ctx.ui.success('devdock 初始化完成，服务已启动。');
+    ctx.ui.success('sciwork 初始化完成，服务已启动。');
   } else {
     ctx.ui.success(
-      'devdock 初始化完成（配置与数据库已就绪，服务尚未启动；按上方“后续命令”启动）。',
+      'sciwork 初始化完成（配置与数据库已就绪，服务尚未启动；按上方“后续命令”启动）。',
     );
   }
   return 0;

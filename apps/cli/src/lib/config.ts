@@ -80,13 +80,13 @@ export function toCliConfigError(error: unknown, configPath: string): CliError {
   if (isAppError(error)) {
     if (error.code === 'CONFIG_NOT_FOUND') {
       return new CliError(`找不到配置文件：${configPath}`, {
-        hint: '运行 `devdock init`（或 `devdock init --yes`）生成配置，或通过 `--config <path>` / `DEVDOCK_CONFIG` 指定配置文件。',
+        hint: '运行 `sciwork init`（或 `sciwork init --yes`）生成配置，或通过 `--config <path>` / `DEVDOCK_CONFIG` 指定配置文件。',
         cause: error,
       });
     }
     if (error.code === 'CONFIG_INVALID') {
       return new CliError(`配置文件无效：${error.message}`, {
-        hint: '请修正配置文件，或重新运行 `devdock init --yes` 生成新配置；也可用 `--config <path>` 指定其他配置文件。',
+        hint: '请修正配置文件，或重新运行 `sciwork init --yes` 生成新配置；也可用 `--config <path>` 指定其他配置文件。',
         cause: error,
       });
     }

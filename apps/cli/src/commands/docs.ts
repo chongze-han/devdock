@@ -70,7 +70,7 @@ export interface DocsSyncFailure {
 }
 
 /**
- * `devdock docs sync --json` output (for both single and all-repo sync):
+ * `sciwork docs sync --json` output (for both single and all-repo sync):
  * `{ synced: [{ name, repo, reindex }], failed: [{ name, error }], indexSource: 'api' }`.
  */
 export interface DocsSyncReport {
@@ -87,7 +87,7 @@ function requireUrl(url: string): string {
   const trimmed = url.trim();
   if (trimmed.length === 0) {
     throw new UsageError('请提供 GitHub / Gitea 仓库链接。', {
-      hint: '例如 `devdock docs add https://github.com/owner/repo` 或 `devdock docs discover https://gitea.example.com/owner/repo`。',
+      hint: '例如 `sciwork docs add https://github.com/owner/repo` 或 `sciwork docs discover https://gitea.example.com/owner/repo`。',
     });
   }
   return trimmed;
@@ -112,7 +112,7 @@ export function buildDocsAddRequest(url: string, options: DocsAddOptions = {}): 
   const parsed = docRepoAddRequestSchema.safeParse(raw);
   if (!parsed.success) {
     throw new UsageError(`docs add 参数无效：${formatZodError(parsed.error)}`, {
-      hint: '检查 URL、--path <folder>、--ref <ref>、--title <title>（标题 ≤80 字符）；示例：devdock docs add https://github.com/owner/repo --path docs',
+      hint: '检查 URL、--path <folder>、--ref <ref>、--title <title>（标题 ≤80 字符）；示例：sciwork docs add https://github.com/owner/repo --path docs',
     });
   }
   return parsed.data;
@@ -130,7 +130,7 @@ export function buildDocsDiscoverRequest(
   const parsed = docRepoDiscoverRequestSchema.safeParse(raw);
   if (!parsed.success) {
     throw new UsageError(`docs discover 参数无效：${formatZodError(parsed.error)}`, {
-      hint: '检查 URL 与 --ref <ref>；示例：devdock docs discover https://github.com/owner/repo --ref main',
+      hint: '检查 URL 与 --ref <ref>；示例：sciwork docs discover https://github.com/owner/repo --ref main',
     });
   }
   return parsed.data;
@@ -199,7 +199,7 @@ async function onlineClient(
     throw new CliError(
       `控制服务未运行，无法${action}：docs 命令通过控制 API 管理 GitHub/Gitea 文档仓库。`,
       {
-        hint: `先运行 \`devdock serve --daemon\` 启动服务（或 \`devdock serve\` 前台）；尚未初始化可运行 \`devdock init --yes\`。v0.4 起 docs 不再在本地克隆仓库、不写配置、不直接读写数据库。`,
+        hint: `先运行 \`sciwork serve --daemon\` 启动服务（或 \`sciwork serve\` 前台）；尚未初始化可运行 \`sciwork init --yes\`。v0.4 起 docs 不再在本地克隆仓库、不写配置、不直接读写数据库。`,
       },
     );
   }
@@ -220,36 +220,36 @@ export function docsApiError(error: unknown, action: string): CliError {
     if (error.unreachable) {
       hint =
         error.code === 'TIMEOUT'
-          ? '控制服务响应超时：git 克隆/同步或索引可能仍在进行；稍后用 `devdock docs list` 查看状态，或查看 <dataDir>/logs/server.log。'
-          : '控制服务不可达：先运行 `devdock serve --daemon` 启动服务，并检查配置中的 host/端口。';
+          ? '控制服务响应超时：git 克隆/同步或索引可能仍在进行；稍后用 `sciwork docs list` 查看状态，或查看 <dataDir>/logs/server.log。'
+          : '控制服务不可达：先运行 `sciwork serve --daemon` 启动服务，并检查配置中的 host/端口。';
     } else if (error.status === 401 || error.status === 403) {
       hint =
         '控制 API 鉴权失败：检查 server.apiToken 与 --config 是否一致（或 DEVDOCK_API_TOKEN）。';
     } else if (error.status === 404 || error.code === 'REPO_NOT_FOUND') {
-      hint = '仓库不存在：运行 `devdock docs list` 查看已添加的仓库名称。';
+      hint = '仓库不存在：运行 `sciwork docs list` 查看已添加的仓库名称。';
     } else if (error.code === 'REPO_FOLDER_REQUIRED') {
       hint =
         '未发现可自动选择的候选文件夹：请确认仓库包含 Markdown 文档，或尝试 `--ref <branch|tag>`；已知文件夹可显式传 `--path <folder>`。';
     } else if (error.code === 'REPO_INVALID_URL') {
       hint =
-        '仅接受 GitHub / Gitea 仓库链接（http/https，不含账号密码/查询串/片段）；先在浏览器中确认可访问，或运行 `devdock docs discover <url>`。';
+        '仅接受 GitHub / Gitea 仓库链接（http/https，不含账号密码/查询串/片段）；先在浏览器中确认可访问，或运行 `sciwork docs discover <url>`。';
     } else if (error.code === 'REPO_INVALID_FOLDER' || error.code === 'REPO_INVALID_REF') {
       hint =
         '检查 `--path <folder>`（仓库内相对目录，如 docs、docs/guide）与 `--ref <branch|tag>` 的格式。';
     } else if (error.code === 'REPO_ALREADY_EXISTS' || error.status === 409) {
       const existing = detailText(error.details, 'name');
-      hint = `同一来源/文件夹/分支的仓库已存在${existing !== undefined ? `（名称：${existing}）` : ''}：用 \`devdock docs list\` 查看；\`devdock docs sync <name>\` 同步，或 \`devdock docs remove <name>\` 后重新添加。`;
+      hint = `同一来源/文件夹/分支的仓库已存在${existing !== undefined ? `（名称：${existing}）` : ''}：用 \`sciwork docs list\` 查看；\`sciwork docs sync <name>\` 同步，或 \`sciwork docs remove <name>\` 后重新添加。`;
     } else if (error.code === 'REPO_DIR_MISSING') {
       hint =
-        '仓库的本地检出目录缺失（可能被手动删除）：用 `devdock docs remove <name>` 移除后重新 `devdock docs add <url>`；或检查 <dataDir>/repos/<name>。';
+        '仓库的本地检出目录缺失（可能被手动删除）：用 `sciwork docs remove <name>` 移除后重新 `sciwork docs add <url>`；或检查 <dataDir>/repos/<name>。';
     } else if (error.code === 'REPO_FOLDER_NOT_FOUND') {
       hint =
-        '所选文件夹不存在或不含 Markdown：先运行 `devdock docs discover <url>` 查看候选，再用 `--path <folder>` 指定；sync 报此错说明远端该文件夹已不存在，可移除后重新添加。';
+        '所选文件夹不存在或不含 Markdown：先运行 `sciwork docs discover <url>` 查看候选，再用 `--path <folder>` 指定；sync 报此错说明远端该文件夹已不存在，可移除后重新添加。';
     } else if (error.code === 'GIT_NOT_FOUND') {
       hint = '服务端找不到 git：请在运行 server 的环境安装 git（建议 ≥ 2.25）后重试。';
     } else if (error.code === 'REPO_INDEX_FAILED') {
       hint =
-        '仓库已处理但索引失败：查看 <dataDir>/logs/server.log 与 `devdock status`；修复后可运行 `devdock docs sync <name>` 或 `devdock index`。';
+        '仓库已处理但索引失败：查看 <dataDir>/logs/server.log 与 `sciwork status`；修复后可运行 `sciwork docs sync <name>` 或 `sciwork index`。';
     } else if (error.code === 'REPO_CLONE_FAILED' || error.code === 'REPO_SYNC_FAILED') {
       hint =
         'git 操作失败：检查链接/仓库可见性、网络代理或凭据配置（git credential helper / insteadOf）；详见服务端日志。';
@@ -293,7 +293,7 @@ function candidateHint(url: string, candidates: readonly DocRepoFolderCandidate[
   return [
     `检测到 ${candidates.length} 个候选文件夹，请用 --path 指定：`,
     table,
-    `示例：devdock docs add ${url} --path ${examplePath}`,
+    `示例：sciwork docs add ${url} --path ${examplePath}`,
   ].join('\n');
 }
 
@@ -333,7 +333,7 @@ function printReindexResult(ctx: CliRuntime, reindex: ReindexResponse): void {
       ctx.ui.warn(`  - ${item.id}: ${trimText(item.error, 300)}`);
     }
     ctx.ui.dim(
-      '  修复对应 Markdown/frontmatter 后运行 `devdock docs sync <name>` 或 `devdock index`。',
+      '  修复对应 Markdown/frontmatter 后运行 `sciwork docs sync <name>` 或 `sciwork index`。',
     );
   }
 }
@@ -349,7 +349,7 @@ function printSyncFailure(ctx: CliRuntime, name: string, error: string, hint?: s
 /* docs discover                                                               */
 /* -------------------------------------------------------------------------- */
 
-/** `devdock docs discover <url> [--ref <ref>] [--json]`. */
+/** `sciwork docs discover <url> [--ref <ref>] [--json]`. */
 export async function runDocsDiscover(
   ctx: CliRuntime,
   url: string,
@@ -379,7 +379,7 @@ export async function runDocsDiscover(
       '  可尝试用 `--ref <branch|tag>` 指定其他分支/标签，或确认仓库中确实包含 Markdown 文档。',
     );
     ctx.ui.dim(
-      '  如已知文档所在文件夹，可稍后用 `devdock docs add <url> --path <folder>` 显式指定。',
+      '  如已知文档所在文件夹，可稍后用 `sciwork docs add <url> --path <folder>` 显式指定。',
     );
     return 0;
   }
@@ -402,7 +402,7 @@ export async function runDocsDiscover(
       `推荐：${recommended.path}（${recommended.title}，${recommended.markdownCount} 篇 Markdown）`,
     );
     ctx.ui.dim(
-      `添加：devdock docs add ${request.url} --path ${recommended.path}${request.ref !== undefined ? ` --ref ${request.ref}` : ''}`,
+      `添加：sciwork docs add ${request.url} --path ${recommended.path}${request.ref !== undefined ? ` --ref ${request.ref}` : ''}`,
     );
   }
   return 0;
@@ -412,7 +412,7 @@ export async function runDocsDiscover(
 /* docs add                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/** `devdock docs add <url> [--path <folder>] [--ref <ref>] [--title <title>] [--json]`. */
+/** `sciwork docs add <url> [--path <folder>] [--ref <ref>] [--title <title>] [--json]`. */
 export async function runDocsAdd(
   ctx: CliRuntime,
   url: string,
@@ -455,12 +455,12 @@ export async function runDocsAdd(
   if (view.syncError !== null) {
     ctx.ui.warn(`仓库已登记，但同步/索引报告问题：${view.syncError}`);
     ctx.ui.dim(
-      '  服务端日志 <dataDir>/logs/server.log 可查看详情；修复后可运行 `devdock docs sync <name>` 重试。',
+      '  服务端日志 <dataDir>/logs/server.log 可查看详情；修复后可运行 `sciwork docs sync <name>` 重试。',
     );
   }
   ctx.ui.blank();
   ctx.ui.dim(
-    '  查看：devdock docs list；同步：devdock docs sync [name]；移除：devdock docs remove <name>；状态：devdock status。',
+    '  查看：sciwork docs list；同步：sciwork docs sync [name]；移除：sciwork docs remove <name>；状态：sciwork status。',
   );
   return 0;
 }
@@ -469,7 +469,7 @@ export async function runDocsAdd(
 /* docs list                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** `devdock docs list [--json]` → GET /docs/repos (raw `{items}` in JSON mode). */
+/** `sciwork docs list [--json]` → GET /docs/repos (raw `{items}` in JSON mode). */
 export async function runDocsList(ctx: CliRuntime, options: DocsListOptions = {}): Promise<number> {
   const { client } = await onlineClient(ctx, '读取文档仓库列表');
   let response: DocRepoListResponse;
@@ -486,7 +486,7 @@ export async function runDocsList(ctx: CliRuntime, options: DocsListOptions = {}
   if (response.items.length === 0) {
     ctx.ui.info('尚未添加任何文档仓库。');
     ctx.ui.dim(
-      '  添加：devdock docs add <GitHub/Gitea URL>（可先 devdock docs discover <url> 查看候选文件夹）；或在 Web 控制台点击「添加仓库」。',
+      '  添加：sciwork docs add <GitHub/Gitea URL>（可先 sciwork docs discover <url> 查看候选文件夹）；或在 Web 控制台点击「添加仓库」。',
     );
     return 0;
   }
@@ -511,7 +511,7 @@ export async function runDocsList(ctx: CliRuntime, options: DocsListOptions = {}
     ['文档总数', String(response.items.reduce((sum, view) => sum + view.counts.docs, 0))],
   ]);
   ctx.ui.dim(
-    '  同步：devdock docs sync [name]；移除：devdock docs remove <name>；完整字段：devdock docs list --json。',
+    '  同步：sciwork docs sync [name]；移除：sciwork docs remove <name>；完整字段：sciwork docs list --json。',
   );
   return 0;
 }
@@ -535,7 +535,7 @@ async function syncRepoOnce(client: ControlApiClient, name: string): Promise<Syn
         failure: {
           name,
           error: response.repo.syncError,
-          hint: `查看服务端日志 <dataDir>/logs/server.log 与 \`devdock status\`；修复后重试 \`devdock docs sync ${name}\`。`,
+          hint: `查看服务端日志 <dataDir>/logs/server.log 与 \`sciwork status\`；修复后重试 \`sciwork docs sync ${name}\`。`,
         },
       };
     }
@@ -554,7 +554,7 @@ async function syncRepoOnce(client: ControlApiClient, name: string): Promise<Syn
 }
 
 /**
- * `devdock docs sync [name] [--json]`:
+ * `sciwork docs sync [name] [--json]`:
  * - with name: POST /docs/repos/:name/sync;
  * - without name: GET /docs/repos then sync each repo sequentially, collecting
  *   successes and failures (partial failure → exit 1).
@@ -606,7 +606,7 @@ export async function runDocsSync(
     ctx.ui.section('文档同步');
     ctx.ui.info('尚未添加任何文档仓库，无需同步。');
     ctx.ui.dim(
-      '  添加仓库：devdock docs add <url>（先用 devdock docs discover <url> 查看候选文件夹）。',
+      '  添加仓库：sciwork docs add <url>（先用 sciwork docs discover <url> 查看候选文件夹）。',
     );
     return 0;
   }
@@ -681,7 +681,7 @@ export async function runDocsSync(
 /* docs remove                                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** `devdock docs remove <name> [--json]` → DELETE /docs/repos/:name. */
+/** `sciwork docs remove <name> [--json]` → DELETE /docs/repos/:name. */
 export async function runDocsRemove(
   ctx: CliRuntime,
   nameArg: string,
@@ -690,7 +690,7 @@ export async function runDocsRemove(
   const target = (nameArg ?? '').trim();
   if (target.length === 0) {
     throw new UsageError('请提供要移除的文档仓库名称。', {
-      hint: '运行 `devdock docs list` 查看已添加的仓库名称，例如 `devdock docs remove handbook`。',
+      hint: '运行 `sciwork docs list` 查看已添加的仓库名称，例如 `sciwork docs remove handbook`。',
     });
   }
   const { client } = await onlineClient(ctx, `移除仓库「${target}」`);

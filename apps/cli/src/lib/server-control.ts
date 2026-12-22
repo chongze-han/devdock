@@ -46,7 +46,7 @@ export function serverStartTimeoutMs(env: NodeJS.ProcessEnv, explicit?: number):
       throw new UsageError(
         `DEVDOCK_SERVE_TIMEOUT_MS 必须是 1000-600000 之间的整数（毫秒），收到：${raw}`,
         {
-          hint: '例如 `DEVDOCK_SERVE_TIMEOUT_MS=180000 devdock serve --daemon`。',
+          hint: '例如 `DEVDOCK_SERVE_TIMEOUT_MS=180000 sciwork serve --daemon`。',
         },
       );
     }
@@ -323,7 +323,7 @@ function checkServerPorts(config: DevdockConfig, checkPort: PortCheck): Promise<
       }
       if (!free) {
         throw new CliError(`端口 ${port} 已被占用，无法启动${label}。`, {
-          hint: `运行 \`ss -ltnp | grep ${port}\` 排查占用进程；或修改配置端口（重新运行 \`devdock init --yes\` 会自动选择空闲端口）。`,
+          hint: `运行 \`ss -ltnp | grep ${port}\` 排查占用进程；或修改配置端口（重新运行 \`sciwork init --yes\` 会自动选择空闲端口）。`,
         });
       }
     }
@@ -367,7 +367,7 @@ export interface BackgroundServerResult {
 /**
  * Start the server as a detached background process, redirecting its stdout /
  * stderr to `<dataDir>/logs/server.log` and recording `<dataDir>/devdock.pid`.
- * Polls `/api/v1/health` until ready. If a healthy devdock is already running,
+ * Polls `/api/v1/health` until ready. If a healthy sciwork is already running,
  * returns `already-running` without spawning a second process.
  */
 export async function ensureBackgroundServer(
@@ -400,9 +400,9 @@ export async function ensureBackgroundServer(
   }
   if (presence.presence === 'unresponsive') {
     throw new CliError(
-      `检测到 devdock 进程${presence.pid !== null ? `（pid ${presence.pid}）` : ''}，但健康检查未通过。`,
+      `检测到 sciwork 进程${presence.pid !== null ? `（pid ${presence.pid}）` : ''}，但健康检查未通过。`,
       {
-        hint: `查看日志 ${logFile}；可运行 \`devdock serve --stop\` 停止该进程后重试。`,
+        hint: `查看日志 ${logFile}；可运行 \`sciwork serve --stop\` 停止该进程后重试。`,
       },
     );
   }
@@ -494,7 +494,7 @@ export async function ensureBackgroundServer(
   throw new CliError(
     `等待 server 健康检查超时（${timeoutMs}ms），已终止启动中的进程（pid ${pid}）。`,
     {
-      hint: `查看日志 ${logFile}${tail.length > 0 ? `\n最近日志:\n${tail}` : ''}\n修复后可重新运行 \`devdock serve --daemon\`。`,
+      hint: `查看日志 ${logFile}${tail.length > 0 ? `\n最近日志:\n${tail}` : ''}\n修复后可重新运行 \`sciwork serve --daemon\`。`,
     },
   );
 }
@@ -559,9 +559,9 @@ export async function runForegroundServer(
   }
   if (presence.presence === 'unresponsive') {
     throw new CliError(
-      `检测到 devdock 进程${presence.pid !== null ? `（pid ${presence.pid}）` : ''}，但健康检查未通过。`,
+      `检测到 sciwork 进程${presence.pid !== null ? `（pid ${presence.pid}）` : ''}，但健康检查未通过。`,
       {
-        hint: `查看日志 ${paths.serverLogFile}；可运行 \`devdock serve --stop\` 停止该进程后重试。`,
+        hint: `查看日志 ${paths.serverLogFile}；可运行 \`sciwork serve --stop\` 停止该进程后重试。`,
       },
     );
   }
@@ -695,7 +695,7 @@ export async function stopServer(options: StopServerOptions): Promise<StopServer
       return { status: 'stale-cleaned', pid };
     }
     throw new CliError(
-      `无法停止 devdock 进程（pid ${pid}）：${error instanceof Error ? error.message : String(error)}`,
+      `无法停止 sciwork 进程（pid ${pid}）：${error instanceof Error ? error.message : String(error)}`,
       {
         hint: `可手动执行 \`kill ${pid}\` 后重试；若仍无法停止请执行 \`kill -9 ${pid}\`。`,
         cause: error,
@@ -727,7 +727,7 @@ export async function stopServer(options: StopServerOptions): Promise<StopServer
     }
   }
   if (!stopped) {
-    throw new CliError(`无法停止 devdock 进程（pid ${pid}）。`, {
+    throw new CliError(`无法停止 sciwork 进程（pid ${pid}）。`, {
       hint: `请手动执行 \`kill -9 ${pid}\` 后重试。`,
     });
   }

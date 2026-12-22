@@ -359,7 +359,7 @@ describe('serve command with injected server hooks', () => {
     const configPath = writeTestConfig(dir, config);
     const received: BackgroundServerOptions[] = [];
     const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(['node', 'devdock', 'serve', '--daemon', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'serve', '--daemon', '--config', configPath], {
       ...serveDeps(dir, { io }),
       daemon: async (options) => {
         received.push(options);
@@ -377,7 +377,7 @@ describe('serve command with injected server hooks', () => {
     expect(io.outText).toContain('门户 / 导航');
     expect(io.outText).toContain('网关工作台');
     expect(io.outText).toContain('server.log');
-    expect(io.outText).toContain('devdock serve --stop');
+    expect(io.outText).toContain('sciwork serve --stop');
   });
 
   it('serve --daemon reports already-running and exits 0', async () => {
@@ -385,7 +385,7 @@ describe('serve command with injected server hooks', () => {
     const config = makeTestConfig({ dir });
     const configPath = writeTestConfig(dir, config);
     const io = createMemoryIO({ color: false, columns: 160 });
-    const code = await runCli(['node', 'devdock', 'serve', '--daemon', '--config', configPath], {
+    const code = await runCli(['node', 'sciwork', 'serve', '--daemon', '--config', configPath], {
       ...serveDeps(dir, { io }),
       daemon: async () => daemonResult(config, 'already-running', 777),
     });
@@ -410,7 +410,7 @@ describe('serve command with injected server hooks', () => {
     ];
     for (const testCase of cases) {
       const io = createMemoryIO({ color: false, columns: 160 });
-      const code = await runCli(['node', 'devdock', 'serve', '--stop', '--config', configPath], {
+      const code = await runCli(['node', 'sciwork', 'serve', '--stop', '--config', configPath], {
         ...serveDeps(dir, { io }),
         stop: async () => testCase.result,
       });
@@ -426,7 +426,7 @@ describe('serve command with injected server hooks', () => {
     const configPath = writeTestConfig(dir, config);
     const io = createMemoryIO({ color: false });
     const code = await runCli(
-      ['node', 'devdock', 'serve', '--daemon', '--stop', '--config', configPath],
+      ['node', 'sciwork', 'serve', '--daemon', '--stop', '--config', configPath],
       serveDeps(dir, { io }),
     );
     expect(code).toBe(2);
@@ -438,7 +438,7 @@ describe('serve command with injected server hooks', () => {
     const config = makeTestConfig({ dir });
     const configPath = writeTestConfig(dir, config);
     const exitedIO = createMemoryIO({ color: false, columns: 160 });
-    const exitedCode = await runCli(['node', 'devdock', 'serve', '--config', configPath], {
+    const exitedCode = await runCli(['node', 'sciwork', 'serve', '--config', configPath], {
       ...serveDeps(dir, { io: exitedIO }),
       foreground: async () => ({ status: 'exited', exitCode: 3 }),
     });
@@ -447,7 +447,7 @@ describe('serve command with injected server hooks', () => {
     expect(exitedIO.errText).toContain('退出码 3');
 
     const runningIO = createMemoryIO({ color: false, columns: 160 });
-    const runningCode = await runCli(['node', 'devdock', 'serve', '--config', configPath], {
+    const runningCode = await runCli(['node', 'sciwork', 'serve', '--config', configPath], {
       ...serveDeps(dir, { io: runningIO }),
       foreground: async () => ({ status: 'already-running', pid: 555 }),
     });
@@ -459,11 +459,11 @@ describe('serve command with injected server hooks', () => {
     const dir = newDir();
     const io = createMemoryIO({ color: false });
     const code = await runCli(
-      ['node', 'devdock', 'serve', '--daemon', '--config', join(dir, 'nope.yaml')],
+      ['node', 'sciwork', 'serve', '--daemon', '--config', join(dir, 'nope.yaml')],
       serveDeps(dir, { io }),
     );
     expect(code).toBe(1);
-    expect(io.errText).toContain('devdock init');
+    expect(io.errText).toContain('sciwork init');
   });
 });
 
@@ -585,7 +585,7 @@ describe('daemon lifecycle with a real fake server process', () => {
     const config = makeTestConfig({ dir, server: { port, gatewayPort } });
     const paths = getDevdockPaths(config);
     mkdirSync(config.dataDir, { recursive: true });
-    // The test runner's own pid is alive and its /proc cmdline contains "vitest" (not devdock),
+    // The test runner's own pid is alive and its /proc cmdline contains "vitest" (not sciwork),
     // so write a pid file pointing at a real node child running a harmless sleep-like script.
     const repo = writeFakeRepo(dir);
     const sleeper = join(repo, 'apps', 'server', 'dist', 'server.js');

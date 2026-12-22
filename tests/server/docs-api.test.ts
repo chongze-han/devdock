@@ -79,7 +79,7 @@ describe('GET /api/v1/health', () => {
     const body = json(response);
     expect(body.status).toBe('ok');
     expect(body.name).toBe('sciwork');
-    expect(body.version).toBe('0.9.0');
+    expect(body.version).toBe('0.9.1');
     expect(typeof body.uptimeSeconds).toBe('number');
     expect(body.uptimeSeconds as number).toBeGreaterThanOrEqual(4);
     expect(typeof body.timestamp).toBe('number');

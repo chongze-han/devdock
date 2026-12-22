@@ -1,10 +1,10 @@
 # GitHub / Gitea 文档仓库导入（Web / curl / MCP）
 
-> 适用于 sciwork **0.9.x**。相关：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)；Docker 可选部署见 [`dockers/README.md`](../../dockers/README.md)。
+> 适用于 sciwork **0.9.x**。相关：[文档库、索引与搜索](./search.md)、[配置参考](./configuration.md)、[反向代理与路由](./proxy.md)、[故障排查](./troubleshooting.md)、[README](../../README.md)；Docker 可选部署见 [README Docker 章节](../../README.md#docker-部署可选v091) 与根 [`Dockerfile`](../../Dockerfile)。
 
-v0.4.0 起，sciwork 的文档来源**只有 GitHub / Gitea 仓库**：在 Web 工作台「添加仓库」、HTTP API（curl）或 MCP 工具中选择仓库里的 docs 文件夹，由**服务端**稀疏克隆到 `<dataDir>/repos/<name>/<folder>`，登记 `doc_repos` 并索引。**不再索引本地 Markdown 目录**（无 `docs.roots`/`docs.watch`）；**v0.9.0 无 CLI**——旧 CLI 文档命令 已随 CLI 删除，不再可用。
+v0.4.0 起，sciwork 的文档来源**只有 GitHub / Gitea 仓库**：在 Web 工作台「添加仓库」、HTTP API（curl）或 MCP 工具中选择仓库里的 docs 文件夹，由**服务端**稀疏克隆到 `<dataDir>/repos/<name>/<folder>`，登记 `doc_repos` 并索引。**不再索引本地 Markdown 目录**（无 `docs.roots`/`docs.watch`）；**v0.9.x 无 CLI**——旧 CLI 已删除，文档命令不再可用。
 
-> Gitea 是自行部署/托管的外部服务（sciwork 不部署 Gitea；可选 Docker Compose 部署另有 `gitea` 服务，见 `dockers/README.md`）。
+> Gitea 是自行部署/托管的外部服务（sciwork 不部署 Gitea；根 Dockerfile 镜像只运行 sciwork，Gitea 自行运行后作为外部来源/upstream）。
 >
 > **一张卡片 = 一个导入的「仓库 + 所选文件夹」**（`doc_repos` 一行）。同一仓库可多次添加不同 folder → 多张卡片。卡片保留 docs 根内**任意深度**文件夹树：`DocRepoView.folders` 树含 `name/parent/docCount/directDocs`，`rootDocs` 为顶层直接文档数；文档 ID 为 `<name>/<docs 根内相对路径>`。
 >
@@ -45,7 +45,7 @@ curl -sS -X POST -H "$AUTH" -H 'content-type: application/json' -d '{}' "$BASE/d
 curl -sS -X DELETE -H "$AUTH" "$BASE/docs/repos/<name>"
 ```
 
-### 方式 C：MCP 工具（v0.9.0）
+### 方式 C：MCP 工具（v0.9.x）
 
 `http://<host>/mcp`（Streamable HTTP；`Authorization: Bearer <token>` 或 `x-api-token`）：`list_doc_repos`（无参）、`discover_doc_repo {url,ref?}`、`add_doc_repo {url,folder?,ref?,title?,description?}`、`sync_doc_repo {name}`、`remove_doc_repo {name}`；与 HTTP API **共用同一组 service**、相同校验/SSRF/保留前缀规则。MCP 连接与 curl/Python 示例见 [README MCP 服务](../../README.md#mcp-服务)。
 
@@ -75,7 +75,7 @@ curl -sS -X DELETE -H "$AUTH" "$BASE/docs/repos/<name>"
 
 ## 4. 私有仓库与凭据
 
-- 服务端 git 使用**运行用户**的 credential helper、`.netrc`、`GIT_ASKPASS` 或 SSH key/agent；Docker 可选部署中为容器内运行用户（`git`/`openssh-client` 已装；SSH key 需按 `dockers/README.md` 挂载/配置）。
+- 服务端 git 使用**运行用户**的 credential helper、`.netrc`、`GIT_ASKPASS` 或 SSH key/agent；根 Dockerfile 镜像内已装 `git`/`openssh-client`（`ca-certificates`），容器内以 root 运行；SSH key/凭据需自行挂载/配置并注意权限。
 - **不要把 token/密码写进仓库 URL、配置、日志或 MCP 参数**；用凭据助手/SSH。私有仓库导入/同步由服务端发起出站访问，**不受网关 SSRF 白名单限制**（这是显式用户操作；不要对不可信用户开放导入 API/MCP 工具）。
 - 若 Gitea 走 `/gitea` 子路径：文档仓库 URL 可写外部地址（如 `https://example.com/gitea/owner/repo`）；服务端解析 provider/host/owner/repo 后按 git 可达地址克隆（自签证书/内网地址按运行环境配置；必要时在 URL 用 SSH 形式）。
 - `docs` 仓库导入需要 git（建议 ≥2.25）；缺失时服务启动/Web 仍可用，但 discover/add/sync 会失败并提示安装 git。
@@ -86,7 +86,7 @@ curl -sS -X DELETE -H "$AUTH" "$BASE/docs/repos/<name>"
 - 搜索/文档/统计/资产会反映最新索引；Web 不自动轮询（`/` 刷新仓库、`/index` 刷新统计）；详情见 [search.md](./search.md)。
 - 卡片/详情/资源路径：`/repos/<name>`、`/docs/<name>/<相对路径>`、`/api/v1/assets/<name>/<rel>`；经网关工作台时由 base 自动处理（文档 HTML 中 `/docs/`、`/api/v1/assets/` 加 `/devdock` 前缀；不写回 DB）。
 - 移除仓库：`DELETE`/MCP `remove_doc_repo`；本地 `repos/<name>` 删除、DB 文档/索引错误/登记清理；上游仓库与本地数据目录之外的内容不受影响。
-- 旧 v0.3 本地 roots/sidecar/`source.json` 不会自动迁移；旧 v0.4–v0.8 导入的 `doc_repos`/`repos/` 在 v0.9.0 可继续使用（配置/数据结构兼容），无需重新导入。
+- 旧 v0.3 本地 roots/sidecar/`source.json` 不会自动迁移；旧 v0.4–v0.8 导入的 `doc_repos`/`repos/` 在 v0.9.x 可继续使用（配置/数据结构兼容），无需重新导入。
 
 ## 6. 故障排查（详见 troubleshooting）
 
@@ -94,8 +94,8 @@ curl -sS -X DELETE -H "$AUTH" "$BASE/docs/repos/<name>"
 - **clone/同步失败**：检查服务端运行用户能否访问 GitHub/Gitea、git 是否安装、私有凭据/SSH 是否配置、Gitea 地址/证书/`/gitea` 前缀；看 Web `/index` 的 `index_errors`/`syncError`、`journalctl -u sciwork`；`curl` 错误 envelope 的 `code/message/requestId`。
 - **添加成功但无文档**：folder 选错/文档扩展名/`docs.ignore`/`maxFileBytes`；看 `docs/stats` repo 计数、`index_errors`；重新 discover 或移除后以正确 folder 添加（同仓库不同 folder 可多卡）。
 - **401/403**：配置 token 后需带 `x-api-token`/`Bearer`（Web 右上角填 token）；未配置 token 时控制端仅回环、经网关 `/devdock/api/*` 403 `WORKBENCH_TOKEN_REQUIRED`；不要从远程直接访问 3001。
-- **Docker 可选部署**：sciwork 容器内 git 访问 GitHub/Gitea；数据在 `dockers/data/sciwork`；Gitea 服务名 `gitea` 仅用于代理路由/内部访问；见 [`dockers/README.md`](../../dockers/README.md)。
-- 旧 CLI 报错/找不到命令：v0.9.0 CLI 已删除，不再提供；请用 Web/curl/MCP；旧 v0.8 文档仅历史。
+- **Docker 可选部署（根 Dockerfile 单应用）**：镜像内 `git` 用于文档仓库克隆/同步；配置 `/config/sciwork.yaml`、数据 `/data`（挂载宿主目录）；Gitea 等外部服务自行运行，不在本镜像中；见 [README Docker 部署](../../README.md#docker-部署可选v091)。
+- 旧 CLI 报错/找不到命令：v0.9.x 旧 CLI 已删除，不再提供；请用 Web/curl/MCP；旧 v0.8 文档仅历史。
 
 ## 7. 相关阅读
 
@@ -104,5 +104,5 @@ curl -sS -X DELETE -H "$AUTH" "$BASE/docs/repos/<name>"
 - [配置参考](./configuration.md)（`docs.ignore`/`maxFileBytes`、token）
 - [安全边界](./security.md)（仓库导入出站、token、Docker 可选）
 - [故障排查](./troubleshooting.md#文档导入搜索与索引)
-- [`dockers/README.md`](../../dockers/README.md)（可选 Docker：sciwork + Gitea）
+- [README：Docker 部署（可选，根 Dockerfile 单应用）](../../README.md#docker-部署可选v091)（挂载 `/config/sciwork.yaml`、`/data`；外部 Gitea 自行运行）
 - 回到 [README](../../README.md)

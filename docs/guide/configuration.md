@@ -2,15 +2,17 @@
 
 > 适用于 sciwork **0.9.x**。字段定义以 `src/shared/config.ts` 为准；本页与之一致，并补充行为说明。
 
-sciwork v0.9.0 是单应用、无 CLI 版本：配置由 **`node scripts/init-config.mjs`** 初始化/更新（或手工编辑），服务由 `node dist/server/index.js`（或 systemd）启动。配置只在进程**启动时读取**；修改后要重启（`systemctl restart sciwork` 或重新运行 node 进程）。
+sciwork v0.9.1 是单应用、无 CLI 版本：配置由 **`node scripts/init-config.mjs`** 初始化/更新（或手工编辑），服务由 `node dist/server/index.js`（或 systemd）启动。配置只在进程**启动时读取**；修改后要重启（`systemctl restart sciwork` 或重新运行 node 进程）。
 
-> **v0.9.0 变更**：单应用重构（`src/server`/`src/client`/`src/shared`、单 package），**CLI 删除**；新增 MCP（`/mcp`，复用 `server.apiToken`）；没有新增/变更配置字段。`init-config` 取代旧 `init` 向导；**服务端环境变量与 v0.8 相同**（仅移除 CLI 专用变量）。旧配置/旧 dataDir 兼容。
+> **v0.9.1 变更（Docker）**：Docker 改为**根 `Dockerfile` 单应用 `sciwork` 镜像**（`docker build -t sciwork:local .`；不含其它服务容器/旧多容器部署/部署脚本）；容器内配置 `/config/sciwork.yaml`（`DEVDOCK_CONFIG`）、数据 `/data`，挂载 `<config-dir>:/config`、`<data-dir>:/data`；Node/systemd 方式不变；**配置字段无变化**。旧 v0.9.0 的多容器 Docker 部署已移除（仅 CHANGELOG）。
 >
-> **v0.8.0 历史**：CLI 更名 `sciwork` + 可选 Docker Compose（`dockers/`；配置字段不变）。
+> **v0.9.0 历史基线**：单应用重构（`src/server`/`src/client`/`src/shared`、单 package），**CLI 删除**；新增 MCP（`/mcp`，复用 `server.apiToken`）；没有新增/变更配置字段。`init-config` 取代旧 `init` 向导；**服务端环境变量与 v0.8 相同**（仅移除 CLI 专用变量）。旧配置/旧 dataDir 兼容。
+>
+> **v0.8.0 历史**：CLI 更名 `sciwork`；曾引入可选多容器 Docker 部署（v0.9.1 已移除；配置字段不变）。
 >
 > **v0.7.0 历史**：新配置默认控制 `127.0.0.1:3001`、网关 `0.0.0.0:80`、`server.workbenchPath=/devdock`；`init` 当时自动生成 32 字符 `apiToken`；根 `/` 门户；`/devdock` 保留前缀。**已有配置显式值保留**。
 >
-> **v0.6.1 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0 历史**：v0.6.1 仅手动刷新；v0.6.0 配色/界面/右树；v0.5.0 KaTeX；v0.4.0 文档只来自仓库（无 `docs.roots`/`docs.watch`）；v0.3.0 移除 CLI 的 Docker/Gitea/runner 编排（旧 `gitea`/`runner` 段加载时忽略并移除）。
+> **v0.6.1 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0 历史**：v0.6.1 仅手动刷新；v0.6.0 配色/界面/右树；v0.5.0 KaTeX；v0.4.0 文档只来自仓库（无 `docs.roots`/`docs.watch`）；v0.3.0 移除 CLI 的旧 Docker 编排（旧版 Gitea 编排字段加载时忽略并移除）。
 
 ## 1. 配置文件位置与优先级
 
@@ -20,7 +22,7 @@ sciwork v0.9.0 是单应用、无 CLI 版本：配置由 **`node scripts/init-co
 
 - 默认路径：`~/.config/devdock/config.yaml`；`HOME`（Windows 为 `USERPROFILE`）决定默认路径；WSL/Linux 的 `~` 是 Linux 家目录（不是 `C:\Users\...`）。
 - `DEVDOCK_CONFIG` 对 **server 启动**与 `init-config` 都生效；`init-config` 的 `--config` 优先于它。
-- 配置是 YAML；未知字段被拒绝（旧 `gitea`/`runner`、`docs.roots`/`docs.watch` 例外：加载时自动忽略并在保存后移除）；YAML 语法/字段错误会给出中文错误与字段路径；校验失败进程不启动。
+- 配置是 YAML；未知字段被拒绝（旧版 Gitea 编排字段与 `docs.roots`/`docs.watch` 例外：加载时自动忽略并在保存后移除）；YAML 语法/字段错误会给出中文错误与字段路径；校验失败进程不启动。
 - 配置中的 `dataDir`、`server.tls.certFile/keyFile` 相对**配置文件所在目录**解析；`~` 展开；`init-config --data-dir` 的相对路径相对**当前目录**，写入时转为绝对路径。
 - `init-config` 写入：自动创建父目录（0700），临时文件 + rename 原子替换，`chmod 0600`；`config.yaml` 可能含 API token，不要提交/外传。既有 token 默认不覆盖。
 - **优先级**：进程环境变量（`DEVDOCK_*`）> `config.yaml` > 字段默认值；环境变量覆盖后会整体重新校验（端口冲突/非回环 token 等）。`DEVDOCK_API_TOKEN` 在服务端做运行时覆盖（不写回配置）；`init-config` 在**新建/补写 token/`--force`** 时也读取它作为新 token（不回显）。
@@ -140,7 +142,7 @@ security:
 - **`server.tls`**：手工 `{certFile,keyFile}`（相对配置目录解析；读取失败启动失败）；控制 API 与网关都 HTTPS，WS→`wss`；无 ACME/自动续期/热加载，续期后重启；不替代 token；HSTS 仅在 TLS 时发送；HTTPS 下客户端 URL 用 `https://`（`init-config` 不写 URL）。
 - **`server.logLevel`**：pino 级别；默认 `info`；systemd 下 stdout→journald。
 - **`gateway.*` / `security.*`**：详见 [proxy.md](./proxy.md)（SSRF/健康检查/请求体/超时）。
-- **移除的旧字段**：`docs.roots`/`docs.watch`（v0.4 起忽略并移除）；`gitea.*`/`runner.*`（v0.3 起忽略并移除）。其它未知键报错。
+- **移除的旧字段**：`docs.roots`/`docs.watch`（v0.4 起忽略并移除）；旧 v0.2 的 Gitea 编排字段（v0.3 起忽略并移除）。其它未知键报错。
 
 **校验要点**：`server.port !== server.gatewayPort`；非回环 `server.host` 必须 `apiToken`；`workbenchPath` 合法且非根；`/devdock`、`/mcp` 保留给内置端点（路由创建时校验，`ROUTE_PREFIX_RESERVED`；`/devdock-extra`、`/mcp-extra` 可用）；`docs`/`gateway`/`security` 数组/数值范围；`apiToken` 16–256；未知字段拒绝。环境变量/配置非法时启动失败（中文错误，不打印 token）。
 
@@ -161,7 +163,7 @@ security:
 | `NODE_ENV`                                      | 标准 Node 环境标识（生产可设 `production`）                                                                                                                       |
 
 - **优先级**：`DEVDOCK_*`（进程环境）> `config.yaml` > 默认值；`DEVDOCK_CONFIG` 只是选文件，不覆盖字段。systemd 用 `Environment=`/`EnvironmentFile=` 传；`.env` 不会自动加载。
-- **不再读取**（旧 CLI/旧部署）：`DEVDOCK_DATA_DIR`、`DEVDOCK_SKIP_WEB_BUILD`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_NO_OPEN`、`DEVDOCK_DEBUG`、`DEVDOCK_SERVER_MODE`、`DEVDOCK_GITEA_*`、`DEVDOCK_COMPOSE_PROJECT`。`DEVDOCK_API_TOKEN` 同时用于服务端覆盖与 `init-config` 指定新 token（见 §2/§6）。
+- **不再读取**（旧 CLI/旧部署）：`DEVDOCK_DATA_DIR`、`DEVDOCK_SKIP_WEB_BUILD`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_NO_OPEN`、`DEVDOCK_DEBUG`、`DEVDOCK_SERVER_MODE`、`DEVDOCK_GITEA_*` 等旧部署变量。`DEVDOCK_API_TOKEN` 同时用于服务端覆盖与 `init-config` 指定新 token（见 §2/§6）。
 - 示例：
 
   ```bash
@@ -205,23 +207,26 @@ server:
 - **轮换/失效**：`node scripts/init-config.mjs --force`（默认随机；或同时设 `DEVDOCK_API_TOKEN` 指定新值；或直接编辑 `server.apiToken`，或运行时 env 临时覆盖）→ 重启服务 → 所有 Web/MCP/curl 客户端更新 token；旧 token 立即失效。旧 CLI 没有、也不需要。
 - 不要把 token 写进 URL/日志/仓库；MCP 客户端配置含 token，妥善保管；`config.yaml` 0600。
 
-## 7. 从旧版升级到 v0.9.0
+## 7. 从旧版升级到 v0.9.1
 
-### 7.1 从 v0.8.x 升级到 v0.9.0
+### 7.1 从 v0.8.x 升级到 v0.9.x
 
+> 含 v0.9.0 → v0.9.1（仅 Docker 简化；Node/systemd 与配置字段不变）。
+
+- **v0.9.0 → v0.9.1（仅 Docker 变化）**：Node/systemd 方式与配置字段/数据不变；Docker 从多容器部署改为**根 `Dockerfile` 单应用**（`docker build -t sciwork:local .`；容器 `/config/sciwork.yaml`、`/data`）；旧 Docker 用户停止旧部署、备份 config/data 后按 [安装与部署 §7](./installation.md#7-docker-部署可选v091) 迁移；Gitea 改为外部自行运行并手动加 `/gitea`；旧多容器部署仅 CHANGELOG 历史。
 - **单应用/无 CLI**：代码已合并到根单 package（`src/server`、`src/client`、`src/shared`、`tests`）；没有 `apps/`、`packages/`、`apps/cli`、`@devdock/cli`、`pnpm-workspace.yaml`。旧 CLI 命令（v0.8 及更早）全部不再提供；请改用 `node scripts/init-config.mjs` + `pnpm build` + `node dist/server/index.js` + Web/API/MCP/systemd。
 - **配置/数据兼容**：配置字段不变，`~/.config/devdock/config.yaml`、`~/.devdock`、`devdock.db`、`/devdock`、`DEVDOCK_*` 沿用，无需迁移/无需重跑 init；旧显式 `gatewayPort: 8080`/`gatewayHost: 127.0.0.1` 保留；旧配置无 token 时 `init-config` 会补写（已有 token 不覆盖）。旧 CLI-only env（`DEVDOCK_DATA_DIR`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_NO_OPEN` 等）不再读取。
 - **流程替换**：旧 CLI 已删除；初始化改用 `node scripts/init-config.mjs`；进程运行/停止用 systemd 或 `node dist/server/index.js`/`Ctrl+C`；健康/日志用 `curl /api/v1/health`、`journalctl -u sciwork`；路由/文档/索引用 Web / curl / MCP。
 - **MCP 新增**：`http://<host>/mcp`；`/mcp` 保留前缀，用户路由不能占用；无 token 仅回环；17 工具见 README。
-- **Docker 可选**：`dockers/` 与 `scripts/deploy-docker.mjs` 按单应用路径更新；配置/数据仍在 `dockers/`；手动 `/gitea` 改为 Web/curl；详见 `dockers/README.md`。旧 v0.8 CLI/Docker 说明仅历史。
-- **验证**：最终实测见 [README 验证表](../../README.md#验证方法与结果)（v0.9.0：54 files / 643 tests、smoke 20/20、MCP 14 tests、Docker 镜像约 405 MB 等）。
+- **Docker 可选（v0.9.1）**：根 `Dockerfile` 单应用镜像；宿主机 `init-config --config <宿主机>/sciwork.yaml --data-dir /data --host 0.0.0.0 ...`；`docker run` 挂载 `/config`、`/data`；手动 `/gitea` 用 Web/curl（外部 Gitea 地址需容器内可达）。旧多容器 Docker 部署已移除（仅 CHANGELOG）。
+- **验证**：v0.9.1 根 Dockerfile 真实构建/短测与 v0.9.0 基线见 [README 验证表](../../README.md#验证方法与结果)（v0.9.1 镜像约 405 MB；v0.9.0：54 files / 643 tests、smoke 20/20、MCP 14 tests 等）。
 
 ### 7.2 从 v0.6.x 升级到 v0.7.0
 
 - 新默认：控制 `127.0.0.1:3001`、网关 `0.0.0.0:80`、`server.workbenchPath=/devdock`；**已有配置显式值保留**（旧 `127.0.0.1:8080` 不强制改）。`DEVDOCK_WORKBENCH_PATH` 覆盖；`/devdock` 保留前缀；根 `/` 在无根路由时为门户；手动 `/gitea`（不自动）。
 - API 令牌：v0.6 配置可能无 token；`init-config`（或旧 `init --yes`）可补写/生成 32 字符 token；已有 token 不覆盖（`--force` 才轮换）；`DEVDOCK_API_TOKEN` 可在新建/补写/`--force` 时指定新 token 或运行时覆盖；v0.7 起配置后本机与网关工作台都需 token；未配置时工作台 API 403 `WORKBENCH_TOKEN_REQUIRED`，本机直连仍可用。v0.9 用 `init-config`。
 - 旧 CLI 在 v0.9 已全部删除；v0.7 版本时的 CLI 行为仅历史。`/gitea` 手动添加用 Web/curl；Gitea `ROOT_URL` 同前。
-- v0.7 无 DB 迁移；v0.8 的 Docker 与 CLI 更名仅历史。
+- v0.7 无 DB 迁移；v0.8 的 Docker 与 CLI 更名仅历史；v0.9.0 的多容器 Docker 部署已在 v0.9.1 移除。
 
 ### 7.3 从 v0.4/0.5/0.6 的历史变更（配置侧）
 
@@ -231,7 +236,7 @@ server:
 
 ### 7.4 从 v0.2.x 升级到 v0.3.0
 
-- `gitea`/`runner` 段忽略、保存后移除；旧管理员密码/runner token/Postgres 密码不残留；旧 Docker 容器/卷/数据不自动删除（自行评估）；`up/down/restart/logs`、`open gitea`、`gitea.*`/`runner.*` 与自动 `gitea` 路由自 v0.3.0 移除；Gitea 自行部署（可选 Docker 自 v0.8.0；仍无自动路由/act_runner）。`DEVDOCK_GITEA_*`/`DEVDOCK_COMPOSE_PROJECT` 不再生效。
+- 旧版 Gitea 编排配置段忽略、保存后移除；旧管理员密码/凭据/Postgres 密码不残留；旧 Docker 容器/卷/数据不自动删除（自行评估）；`up/down/restart/logs`、`open gitea`、旧 Gitea 编排配置与自动 `gitea` 路由自 v0.3.0 移除；Gitea 自行部署；v0.9.1 的 Docker 仅根 Dockerfile 单应用，不自动建路由、不含其它服务容器。`DEVDOCK_GITEA_*` 等旧部署变量不再生效。
 
 ## 8. 修改/轮换的标准流程
 

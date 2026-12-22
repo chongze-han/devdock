@@ -1,16 +1,14 @@
 # syntax=docker/dockerfile:1
 #
 # sciwork 单应用镜像（多阶段构建）。
-# 构建上下文 = 仓库根目录；通常由 dockers/compose.yaml 或 pnpm run deploy-docker.mjs 调用：
-#   docker compose -f dockers/compose.yaml --env-file dockers/.env up -d --build
+# 构建上下文 = 仓库根目录：
+#   docker build -t sciwork:local .
 #
 # 布局：单 package（package.json + pnpm-lock.yaml + src/{server,client,shared}）；
 # 构建产物：dist/server/index.js（Node 入口）+ dist/public/（Vite 静态资源）。
 #
-# 基础镜像：默认 node:22-alpine（本环境无法拉取 node:22-bookworm-slim 时的可用方案）。
-# 若你的网络可拉取 bookworm-slim，可在 dockers/.env 设置 SCIWORK_NODE_IMAGE=node:22-bookworm-slim
-# （或 `docker build --build-arg NODE_IMAGE=node:22-bookworm-slim ...`）；Alpine/musl 下
-# better-sqlite3 可能需要源码编译，builder 已安装 python3/make/g++。
+# 基础镜像：默认 node:22-alpine；Alpine/musl 下 better-sqlite3 可能需要源码编译，
+# builder 已安装 python3/make/g++。
 ARG NODE_IMAGE=node:22-alpine
 
 # ---------------------------------------------------------------------------
@@ -36,8 +34,7 @@ WORKDIR /src
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
-# 拷贝源码与构建配置（node_modules/dist/.git/dockers 运行数据等由
-# dockers/Dockerfile.dockerignore 排除）。
+# 拷贝源码与构建配置（node_modules/dist/.git/docs/tests/scripts 等由 .dockerignore 排除）。
 COPY . .
 
 # 单 package 构建：tsup → dist/server/index.js；vite → dist/public/。
@@ -72,11 +69,14 @@ COPY --from=builder /src/dist ./dist
 COPY --from=builder /src/node_modules ./node_modules
 COPY --from=builder /src/package.json ./package.json
 
-# 宿主机通常通过 bind mount 提供 /config 与 /data；这里创建默认挂载点。
+# 宿主机通过 bind mount 提供 /config（sciwork.yaml，0600）与 /data（SQLite、repos/ 等）；
+# 这里创建默认挂载点并声明 VOLUME，未挂载时使用匿名卷持久化。
 RUN mkdir -p /config /data && chmod 755 /config /data
+VOLUME ["/config", "/data"]
 
-# 80 = 网关（门户 / 工作台 / MCP / 代理路由）；3001 = 控制 API（compose 仅绑定 127.0.0.1）。
-# 控制端口以 config 的 server.port 与 compose 的 SCIWORK_CONTROL_PORT 为准（默认 3001）。
+# 80 = 网关（门户 / 工作台 / MCP / 代理路由）；3001 = 容器内控制 API。
+# 端口以 config 的 server.gatewayPort / server.port 为准（默认 80 / 3001）；
+# 建议只把控制端口映射到宿主机 127.0.0.1，不要直接暴露公网。
 EXPOSE 80 3001
 
 CMD ["node", "dist/server/index.js"]

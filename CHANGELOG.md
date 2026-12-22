@@ -3,6 +3,76 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.9.1] - 2026-12-22
+
+### Changed
+
+- **Docker 部署简化为根目录单应用镜像**：删除 `dockers/` 整个目录与 `scripts/deploy-docker.mjs`，
+  改为仓库根 `Dockerfile` + `.dockerignore`，只构建/运行 **sciwork 单应用**（`sciwork:local`）：
+  `node:22-alpine`、pnpm 10.18.0、`pnpm install --frozen-lockfile` → `pnpm build` → 仅保留生产
+  `node_modules`；runtime 拷贝 `dist/`（含 `dist/public`）、生产依赖与 `package.json`，安装
+  `git`/`ca-certificates`/`openssh-client`/`libstdc++`；`DEVDOCK_CONFIG=/config/sciwork.yaml`、
+  `VOLUME ["/config","/data"]`、`EXPOSE 80 3001`、`CMD ["node","dist/server/index.js"]`。
+  **不再提供 Docker Compose、Gitea 容器、act_runner 或任何 runner 的 Docker 配置/脚本/文档**；
+  Gitea 等外部服务由用户自行运行，仍可通过 Web/curl/API/MCP 手动添加 `/gitea` 路由。
+- 根 `package.json` 移除 `deploy-docker.mjs` 脚本；版本号升至 **0.9.1**（`APP_VERSION`、Web 元数据、
+  健康检查/MCP `serverInfo`、测试断言）；`.gitignore` 改为忽略本地 `sciwork-config/`、
+  `sciwork-data/`、`sciwork-docker/` 运行目录，
+  `.prettierignore` 移除旧 dockers 路径。
+- README、`docs/README.md`、7 篇指南与示例 README 重写 Docker 章节：根 `Dockerfile` 单应用使用
+  说明（`docker build -t sciwork:local .`；宿主机 `node scripts/init-config.mjs --config
+<config-dir>/sciwork.yaml --data-dir /data --host 0.0.0.0 --port 3001 --gateway-host 0.0.0.0
+--gateway-port 80` → `docker run -d --name sciwork -p 80:80 -p 127.0.0.1:3001:3001 -v
+<config-dir>:/config -v <data-dir>:/data sciwork:local`）；容器内 `/config/sciwork.yaml` 与
+  `/data`、token、MCP/工作台、外部 Gitea 可达地址（`host.docker.internal`/内网 IP）、备份/升级/安全；
+  删除所有 `dockers/`、`dockers/README.md`、`pnpm run deploy-docker.mjs`、Compose/Gitea 容器/
+  runner 的当前使用说明与链接；保留旧版本历史说明。方式一 Node/systemd 仍是主部署流程。
+
+### Removed
+
+- `dockers/`（Dockerfile、Dockerfile.dockerignore、compose.yaml、README.md、.env.example、
+  config/data 占位）与 `scripts/deploy-docker.mjs`；根的 `"deploy-docker.mjs"` npm script；
+  Docker Compose / Gitea 容器 / act_runner 的配置与文档入口。
+- 源码/构建配置未改动；`apps/`、`packages/`、`pnpm-workspace.yaml`、CLI 继续不存在。
+
+### Verified
+
+- WSL（Node 26.15.1 / pnpm 10.18.0）：`pnpm install --frozen-lockfile` 通过（2s）；
+  `pnpm typecheck` **33s**；`pnpm lint` **88s，0 error / 0 warning**；`pnpm test` **233s，54 files /
+  643 tests**（server 侧 34/467：server 16/158 含 MCP 14 + init-config 8，core 17/297，shared
+  1/12；client 20/176）；`pnpm build` **12s**；Prettier 全仓通过；`check-docs` 0 error/0 warning
+  （7 篇指南、13 篇示例、163 条 README/指南本地链接）。
+- 构建产物：`dist/server/index.js` **341,239 B**；`dist/public/` 1.8M（`index.html` 1,180 B、
+  `theme-boot.js` 2,007 B、JS `index-C6Gd1TxU.js` 444,127 B、CSS `index-f_USZmj5.css` 198,007 B）。
+- **方式一真实链路 + 黑盒 smoke**：`init-config`（/tmp 配置/数据、32 字符 token、0600）→
+  `DEVDOCK_CONFIG=... node dist/server/index.js`；`/api/v1/health` → `name=sciwork,
+version=0.9.1`；`/devdock/` 200、`/mcp` 无 token 401 / Bearer 200；**All 20 smoke checks passed**
+  （`health=ok v0.9.1 | repo=handbook docs=13`）；临时目录/端口清理。
+- **根 Dockerfile 真实构建/短测**：`docker build -t sciwork:local .` 成功；镜像
+  **404,807,326 B（约 405 MB）**；容器 `/app/package.json` version 0.9.1；生产 `node_modules`
+  无 vite/tsup/typescript/vitest/react；`better-sqlite3` 原生可用；以独立临时配置/数据、端口
+  18080/13001 启动后：`/api/v1/health` 200 v0.9.1、`/` 200、`/devdock/` 200（`<base
+href="/devdock/">`）、`/devdock/api/v1/docs/stats` 无 token 401 / 带 token 200、`/mcp` POST
+  ping 无 token/错 token 401 / Bearer 或 `x-api-token` 200、initialize 200（serverInfo
+  sciwork/0.9.1）、GET `/mcp` 405；控制端 13001 直连 401/200；`docker rm -f` 清理、临时
+  config/data 删除、端口释放；现有 `devdock-gitea-1`/`devdock-runner-1` 与端口
+  80/3001/3000/2223 未被触碰。仓库根 Docker 相关文件仅 `Dockerfile`、`.dockerignore`；
+  `Dockerfile`/`.dockerignore`/`scripts/` 中无 gitea/runner/dockers/deploy-docker/compose 引用。
+- 环境限制：默认 `node:22-alpine`（本机 bookworm-slim 拉取超时）；WSL `/mnt/c` 不保留 0600/属主，
+  `/tmp` 与真实 Linux ext4 上 0600 生效。
+
+### Migration
+
+- **Node/systemd 用户**：无需改动；配置/数据/环境变量/API/MCP 行为与 v0.9.0 相同，仅版本号变化。
+- **Docker 用户**：旧 `dockers/` Compose 部署（v0.8–v0.9.0）已移除。备份旧 config/data 后，改用根
+  `Dockerfile` 单应用：`docker build -t sciwork:local .`；宿主机
+  `node scripts/init-config.mjs --config <config-dir>/sciwork.yaml --data-dir /data --host
+0.0.0.0 --port 3001 --gateway-host 0.0.0.0 --gateway-port 80`；`docker run -d --name sciwork
+-p 80:80 -p 127.0.0.1:3001:3001 -v <config-dir>:/config -v <data-dir>:/data sciwork:local`。
+  旧 `dataDir: /data` 的 `devdock.db`/`repos` 可复制到新 `<data-dir>`；Gitea 等需自行运行（不再由
+  本项目提供容器/runner），通过容器内可达地址（`host.docker.internal` 或内网 IP）添加 `/gitea` 路由。
+  `docker run --rm --entrypoint node sciwork:local` 可查看容器内版本；重建镜像后数据和配置保留。
+
 ## [0.9.0] - 2026-12-22
 
 ### Added

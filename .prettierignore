@@ -4,6 +4,3 @@ coverage
 pnpm-lock.yaml
 *.tsbuildinfo
 src/server/core/drizzle
-dockers/data
-dockers/config/sciwork.yaml
-dockers/.env

@@ -4,15 +4,17 @@
 
 sciwork 是一个单进程、单 package 的 Node.js 应用：把 GitHub / Gitea 仓库里的 Markdown 文档克隆到本机并索引成可搜索的文档库，提供一个反向代理网关与静态导航门户，同时通过 **HTTP API / Web 工作台 / MCP（Streamable HTTP）** 管理文档、仓库与代理路由。数据、检出副本、索引与配置都在自己的机器上。
 
-> **v0.9.0 单应用重构（当前）**：代码合并为根单 package（无 pnpm workspace、无 `apps/` / `packages/` / `apps/cli`）；构建产物为 `dist/server/index.js` + `dist/public`；**CLI 已删除，不再提供**（旧 v0.8 及更早的命令入口已全部删除）。主部署方式为 **方式一 Node**：`pnpm install --frozen-lockfile` → `node scripts/init-config.mjs` → `pnpm build` → `node dist/server/index.js`。新增 **MCP 服务**（`http://<host>/mcp`，17 个工具）；`/mcp` 与工作台 `/devdock` 同为保留前缀。Docker 部署改为**可选**（`dockers/` + `pnpm run deploy-docker.mjs`，见 [Docker 部署（可选）](#docker-部署可选v090)）；配置/数据格式与旧版本兼容。
+> **v0.9.1 Docker 简化（当前）**：Docker 改为**根目录 `Dockerfile` 的单应用 `sciwork` 镜像**（`docker build -t sciwork:local .`；只运行 sciwork，不含其它服务容器、部署脚本或旧的多容器 Docker 部署）；挂载 `<config-dir>:/config`（容器内 `/config/sciwork.yaml`）与 `<data-dir>:/data`，控制口仅映射到宿主回环。主部署方式仍是 **方式一 Node**：`pnpm install --frozen-lockfile` → `node scripts/init-config.mjs` → `pnpm build` → `node dist/server/index.js`（systemd 见下）。当前版本/health **0.9.1**；配置/数据格式与旧版本兼容。详见 [Docker 部署（可选）](#docker-部署可选v091)。
+>
+> **v0.9.0 单应用重构（历史基线）**：代码合并为根单 package（无 pnpm workspace、无 `apps/` / `packages/` / `apps/cli`）；构建产物 `dist/server/index.js` + `dist/public`；**CLI 已删除，不再提供**（v0.8 及更早命令已全部删除）；新增 **MCP 服务**（`/mcp`，17 工具，与 `/devdock` 同为保留前缀）。v0.9.0 当时的多容器 Docker 部署已在 v0.9.1 移除（仅 CHANGELOG 历史）；其余配置/数据/API/MCP 行为见下方与 [验证基线](#验证方法与结果)。
 >
 > **兼容标识**：`DEVDOCK_*` 环境变量、`~/.config/devdock/config.yaml`、`~/.devdock`、`/devdock` 工作台路径、`devdock.db`、`x-devdock-workbench-path` 等仍保留（旧配置/旧 dataDir 无需迁移）；`devdock` 是产品旧名与历史标识，`@devdock/*` 旧包作用域已不存在（仅历史/文档提及）。**产品与仓库名已是 sciwork**。
 >
-> **v0.8.0 历史**：CLI 命令由 `devdock` 更名为 `sciwork`；新增可选的 Docker Compose 部署（sciwork + Gitea）；v0.8.0 仍有 `apps/cli`（v0.9.0 已整体删除）。详见 [从 v0.8.x 升级](docs/guide/configuration.md#71-从-v08x-升级到-v090) 与 CHANGELOG。
+> **v0.8.0 历史**：CLI 命令由 `devdock` 更名为 `sciwork`；曾引入可选的多容器 Docker 部署（v0.9.1 已移除，仅 CHANGELOG 历史）；v0.8.0 仍有 `apps/cli`（v0.9.0 已整体删除）。详见 [从 v0.8.x 升级](docs/guide/configuration.md#71-从-v08x-升级到-v09x) 与 CHANGELOG。
 >
 > **v0.7.0 历史**：新配置网关默认 `0.0.0.0:80`、控制 API `127.0.0.1:3001`（仅本机）、工作台 `server.workbenchPath=/devdock`；根路径 `/` 在无根路由时为静态导航门户；`init`（当时的 CLI）自动生成 32 字符 API 令牌；`open` 默认打开工作台；`routes` 不能占用 `/devdock` 子树；手动添加 `/gitea` 路由（不会自动创建）。
 >
-> **v0.6.1 / v0.6.0 / v0.5.0 / v0.4.0 / v0.3.0 历史**：v0.6.1 取消 Web 自动轮询（仅手动刷新）；v0.6.0 使用 Atom One Light/Dark + Gitea 式简洁界面、仓库详情右树、主题按钮只显示「浅色 / 深色 / 系统」；v0.5.0 支持 KaTeX 行内/块级数学公式（本地打包、无 CDN）；v0.4.0 文档来源改为仅 GitHub/Gitea 仓库并采用仓库卡片；v0.3.0 移除 CLI 的 Docker/Gitea/runner 编排（`up/down/restart/logs`、自动 `gitea` 路由、`/services` 等）。
+> **v0.6.1 / v0.6.0 / v0.5.0 / v0.4.0 / v0.3.0 历史**：v0.6.1 取消 Web 自动轮询（仅手动刷新）；v0.6.0 使用 Atom One Light/Dark + Gitea 式简洁界面、仓库详情右树、主题按钮只显示「浅色 / 深色 / 系统」；v0.5.0 支持 KaTeX 行内/块级数学公式（本地打包、无 CDN）；v0.4.0 文档来源改为仅 GitHub/Gitea 仓库并采用仓库卡片；v0.3.0 移除 CLI 的旧 Docker 编排（`up/down/restart/logs` 等）与自动 `gitea` 路由。
 
 **文档入口**：[用户指南](docs/README.md) · [示例文档库](docs/sample/README.md) · [安装与部署](docs/guide/installation.md) · [配置参考](docs/guide/configuration.md) · [反向代理与网关](docs/guide/proxy.md) · [MCP 服务](#mcp-服务) · [文档库与搜索](docs/guide/search.md) · [GitHub/Gitea 导入](docs/guide/docs-import.md) · [故障排查](docs/guide/troubleshooting.md) · [安全边界](docs/guide/security.md)
 
@@ -32,7 +34,7 @@ sciwork 是一个单进程、单 package 的 Node.js 应用：把 GitHub / Gitea
 - [数据目录与数据库](#数据目录与数据库)
 - [文档库、索引与搜索](#文档库索引与搜索)
 - [GitHub / Gitea 文档仓库导入（Web / curl）](#github--gitea-文档仓库导入web--curl)
-- [Docker 部署（可选，v0.9.0）](#docker-部署可选v090)
+- [Docker 部署（可选，v0.9.1）](#docker-部署可选v091)
 - [安全边界](#安全边界)
 - [已知限制与历史升级](#已知限制与历史升级)
 - [开发与测试](#开发与测试)
@@ -45,10 +47,10 @@ sciwork 是一个单进程、单 package 的 Node.js 应用：把 GitHub / Gitea
 - **中文全文搜索与 KaTeX**：SQLite FTS5 trigram（短 token 回退 LIKE）；标题/标签/路径/正文加权与摘要；行内 `$...$` 与块级 `$$...$$` 数学公式由 KaTeX 0.16.47 同步渲染为 HTML+MathML，CSS/字体本地打包、无 CDN。
 - **Web 网关工作台**：同一 `dist/public` 构建同时支持控制端 `/` 与网关 `/devdock/`（Vite `base: './'`、按请求注入 `<base href>`、SPA 深链、文档链接/资源前缀）；Atom One Light/Dark、Gitea 式简洁界面、三态主题；**Web 不自动轮询**（仅首屏与点击刷新）。
 - **通用热更新反向代理**：host/prefix 路由、每路由 1–8 upstream 轮询、健康状态机、SSE/WebSocket、SSRF 策略、请求头/请求体限制；CRUD 热生效；`/` 在无根路由时为静态导航门户（列出工作台与启用路由/健康摘要，不展示 upstream URL）。
-- **MCP 服务（v0.9.0）**：`http://<host>/mcp` 提供官方 MCP SDK 的 **Streamable HTTP** 服务，17 个工具覆盖文档/搜索、文档仓库、代理路由与系统状态；与 HTTP API **共用同一组 service 实例**；支持 `Authorization: Bearer` 与 `x-api-token`。
+- **MCP 服务（v0.9.0 引入）**：`http://<host>/mcp` 提供官方 MCP SDK 的 **Streamable HTTP** 服务，17 个工具覆盖文档/搜索、文档仓库、代理路由与系统状态；与 HTTP API **共用同一组 service 实例**；支持 `Authorization: Bearer` 与 `x-api-token`。
 - **安全默认**：控制 API/Web 默认 `127.0.0.1:3001`（仅本机）；网关默认 `0.0.0.0:80`（服务器可直接部署，对网络可见）；`apiToken` 默认自动生成；配置后除 `/api/v1/health` 外的管理 API（含 `/devdock/api/*`、`/mcp`）都需令牌；未配置时仅回环可用（经网关的工作台 API 返回 403 `WORKBENCH_TOKEN_REQUIRED`）。
-- **单应用 / 无 CLI / 可选 Docker**：根单 package（pnpm 10.18.0，无 workspace）；`src/server`、`src/client`、`src/shared`；`scripts/init-config.mjs` 只做配置/令牌初始化；`pnpm dev` / `pnpm dev:web` / `pnpm build` / `pnpm test`；Docker Compose 仅作可选部署方式。
-- **可核验的工程性**：严格 TypeScript（`@server/*` / `@shared/*` / `@client/*` 别名，server/client 独立 tsconfig）、Vitest 三 project（server / shared / client）、ESLint、Prettier、文档自检 `scripts/check-docs.mjs`；真实 smoke 与 MCP 协议验证（v0.9.0 最终数字见 [验证](#验证方法与结果)）。
+- **单应用 / 无 CLI / 可选 Docker**：根单 package（pnpm 10.18.0，无 workspace）；`src/server`、`src/client`、`src/shared`；`scripts/init-config.mjs` 只做配置/令牌初始化；`pnpm dev` / `pnpm dev:web` / `pnpm build` / `pnpm test`；**Docker 仅可选的根 `Dockerfile` 单应用镜像**（不含其它服务容器，见 [Docker 部署](#docker-部署可选v091)）。
+- **可核验的工程性**：严格 TypeScript（`@server/*` / `@shared/*` / `@client/*` 别名，server/client 独立 tsconfig）、Vitest 三 project（server / shared / client）、ESLint、Prettier、文档自检 `scripts/check-docs.mjs`；真实 smoke 与 MCP 协议验证（v0.9.1 根 Dockerfile 实测与 v0.9.0 基线数字见 [验证](#验证方法与结果)；最终全量数字见下方验证表）。
 
 ## 架构与目录
 
@@ -76,7 +78,7 @@ flowchart LR
 │  │  ├─ config/              #   env.ts（DEVDOCK_* 覆盖与校验）
 │  │  ├─ core/                #   config、db、indexing、markdown、proxy、repos、search（核心逻辑）
 │  │  ├─ modules/             #   docs / proxy 等 feature 模块（service/repository/controller/routes/schema）
-│  │  ├─ mcp/                 #   v0.9.0 Streamable HTTP、鉴权、tools/{docs,proxy,system}.ts
+│  │  ├─ mcp/                 #   MCP：Streamable HTTP、鉴权、tools/{docs,proxy,system}.ts
 │  │  ├─ gateway/             #   网关、门户、工作台内置代理、WebSocket
 │  │  ├─ lib/ middlewares/ types/
 │  │  └─ index.ts             #   生产入口：dist/server/index.js
@@ -85,15 +87,14 @@ flowchart LR
 ├─ tests/                     # Vitest：server（含 core/shared）、client、e2e
 ├─ scripts/
 │  ├─ init-config.mjs         # 方式一配置/令牌初始化（唯一“init”入口）
-│  ├─ deploy-docker.mjs       # 可选 Docker Compose 部署脚本（init/up/down/restart/logs/ps/help）
 │  └─ check-docs.mjs          # 文档自检
-├─ dockers/                   # 可选 Docker 部署：Dockerfile、compose.yaml、.env.example、config/、data/、README.md
 ├─ docs/                      # 用户指南（7 篇）+ 13 篇示例文档 + assets
 ├─ dist/                      # 构建产物：dist/server/index.js、dist/public/
 ├─ package.json               # 根单 package（无 workspace）
 ├─ pnpm-lock.yaml
 ├─ tsconfig.base.json / tsconfig.server.json / tsconfig.client.json / tsconfig.json
 ├─ tsup.config.ts / vite.config.ts / vitest.config.ts
+├─ Dockerfile / .dockerignore # 可选根 Dockerfile 单应用镜像（sciwork:local；仅 sciwork）
 ├─ eslint.config.js / .prettierrc / .env.example
 └─ CHANGELOG.md
 ```
@@ -116,29 +117,29 @@ flowchart LR
 
 ## 前置条件与端口
 
-| 依赖            | 要求                                                | 说明                                                                                                                                                          |
-| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js         | **≥ 20，推荐 22 LTS**                               | `engines.node >=20`；tsup `node20`；请使用 WSL/Linux/macOS 的 Node；systemd 示例中的 `/usr/bin/node` 按 `command -v node` 调整                                |
-| pnpm            | **10.18.0**（`packageManager`；`engines.pnpm >=9`） | 单 package、无 workspace；`corepack enable && corepack prepare pnpm@10.18.0 --activate`；`pnpm install --frozen-lockfile`；原生依赖见 `onlyBuiltDependencies` |
-| git（可选）     | 建议 ≥ 2.25                                         | 仅 `docs` 仓库导入/同步（服务端克隆）需要；缺失只影响导入，不影响服务启动                                                                                     |
-| 浏览器          | 现代浏览器                                          | 工作台 `http://localhost/devdock/`；导航门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/`                                                           |
-| systemd（可选） | Linux systemd                                       | 服务器常驻推荐；见 [systemd 服务](#systemd-服务linux-服务器)；也可用其它 supervisor 或前台运行                                                                |
-| Docker（可选）  | Docker Engine + Compose v2                          | 仅可选 Docker Compose 部署（`dockers/`）；主方式一不依赖 Docker                                                                                               |
+| 依赖            | 要求                                                                                                                                                                                             | 说明                                                                                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js         | **≥ 20，推荐 22 LTS**                                                                                                                                                                            | `engines.node >=20`；tsup `node20`；请使用 WSL/Linux/macOS 的 Node；systemd 示例中的 `/usr/bin/node` 按 `command -v node` 调整                                |
+| pnpm            | **10.18.0**（`packageManager`；`engines.pnpm >=9`）                                                                                                                                              | 单 package、无 workspace；`corepack enable && corepack prepare pnpm@10.18.0 --activate`；`pnpm install --frozen-lockfile`；原生依赖见 `onlyBuiltDependencies` |
+| git（可选）     | 建议 ≥ 2.25                                                                                                                                                                                      | 仅 `docs` 仓库导入/同步（服务端克隆）需要；缺失只影响导入，不影响服务启动                                                                                     |
+| 浏览器          | 现代浏览器                                                                                                                                                                                       | 工作台 `http://localhost/devdock/`；导航门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/`                                                           |
+| systemd（可选） | Linux systemd                                                                                                                                                                                    | 服务器常驻推荐；见 [systemd 服务](#systemd-服务linux-服务器)；也可用其它 supervisor 或前台运行                                                                |
+| Docker（可选）  | 根 `Dockerfile`：`docker build -t sciwork:local .`；宿主机 `init-config` 生成 `<config-dir>/sciwork.yaml`；`docker run` 挂载 `/config`、`/data`；无部署脚本（见 [Docker](#docker-部署可选v091)） |
 
 - **CLI 已删除**：v0.9.0 不再提供旧 CLI 命令行/入口（v0.8 及更早的全部子命令已删除）。旧 CLI 的功能改由 `node scripts/init-config.mjs`（仅配置初始化）＋ `node dist/server/index.js`（运行）＋ Web/HTTP API/MCP（管理）＋ 系统进程管理（systemd 等）承担。旧 v0.8 文档中的 CLI 命令均为历史。
 - **端口/入口默认值**（新配置；已有配置显式值保留）：
 
-| 用途                         | 默认                                         | 说明                                                                                                               |
-| ---------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 控制 API / Web / MCP（直连） | `127.0.0.1:3001`                             | 仅本机；**不直接对外**；`server.host`/`server.port` 可改                                                           |
-| 网关                         | `0.0.0.0:80`                                 | 服务器可直接部署；本机用 `localhost`（80 省略端口）；80 需 root 或 `CAP_NET_BIND_SERVICE`                          |
-| 导航门户                     | `http://<域名>/`（本机 `http://localhost/`） | 网关根路径；无匹配根路由时显示；根路由可覆盖                                                                       |
-| 内置工作台                   | `http://<域名>/devdock/`                     | `server.workbenchPath` 默认 `/devdock`；`/devdock` → 308 `/devdock/`                                               |
-| MCP 端点                     | `http://<域名>/mcp`                          | Streamable HTTP（无状态、JSON 响应）；**只挂载在网关**；`/mcp` 与 `/mcp/*` 为保留前缀；本机 `http://localhost/mcp` |
-| 用户路由（示例 Gitea）       | `/gitea` → 常见 `127.0.0.1:3000`             | **手动**添加（Web 或 curl）；Gitea 端口示例，由你自管；不会自动创建                                                |
-| HTTPS（可选）                | 443                                          | 建议 Caddy/Nginx 前置 → 网关，或 `server.tls`；未默认启用证书                                                      |
-| Vite 开发服务器              | 5173                                         | 仅开发：`pnpm dev:web`；`/api` 代理到 3001                                                                         |
-| Docker 可选                  | 80 / 3001 / 3000 / 2223                      | 仅 `dockers/` 可选部署（sciwork 网关/控制、Gitea HTTP/SSH）；以 `dockers/README.md` 为准                           |
+| 用途                         | 默认                                                           | 说明                                                                                                               |
+| ---------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 控制 API / Web / MCP（直连） | `127.0.0.1:3001`                                               | 仅本机；**不直接对外**；`server.host`/`server.port` 可改                                                           |
+| 网关                         | `0.0.0.0:80`                                                   | 服务器可直接部署；本机用 `localhost`（80 省略端口）；80 需 root 或 `CAP_NET_BIND_SERVICE`                          |
+| 导航门户                     | `http://<域名>/`（本机 `http://localhost/`）                   | 网关根路径；无匹配根路由时显示；根路由可覆盖                                                                       |
+| 内置工作台                   | `http://<域名>/devdock/`                                       | `server.workbenchPath` 默认 `/devdock`；`/devdock` → 308 `/devdock/`                                               |
+| MCP 端点                     | `http://<域名>/mcp`                                            | Streamable HTTP（无状态、JSON 响应）；**只挂载在网关**；`/mcp` 与 `/mcp/*` 为保留前缀；本机 `http://localhost/mcp` |
+| 用户路由（示例 Gitea）       | `/gitea` → 常见 `127.0.0.1:3000`                               | **手动**添加（Web 或 curl）；Gitea 端口示例，由你自管；不会自动创建                                                |
+| HTTPS（可选）                | 443                                                            | 建议 Caddy/Nginx 前置 → 网关，或 `server.tls`；未默认启用证书                                                      |
+| Vite 开发服务器              | 5173                                                           | 仅开发：`pnpm dev:web`；`/api` 代理到 3001                                                                         |
+| Docker 可选                  | 容器内 80 / 3001（宿主映射 `-p 80:80 -p 127.0.0.1:3001:3001`） | 根 `Dockerfile` 单应用；容器内配置 `/config/sciwork.yaml`、数据 `/data`；Gitea 等外部服务自行运行                  |
 
 ## 快速开始（方式一：Node 直接部署，主推）
 
@@ -164,7 +165,7 @@ node dist/server/index.js
 - 首次在右上角「**API 令牌**」填入 `init-config` 输出的 token（只打印一次，请立即保存）；
 - 在 Web 首页点「添加仓库」，或按下方 [GitHub / Gitea 导入](#github--gitea-文档仓库导入web--curl) 用 HTTP API 添加一个 GitHub/Gitea 文档仓库（`docs/sample` 只是示例文件，**不会自动索引**）；
 - 根 `/` 是导航门户；**除内置工作台 `/devdock/`、门户与 MCP `/mcp` 外，不会自动创建任何用户路由**——Gitea 等请用 Web `/routes` 或 curl 手动添加 `/gitea`；
-- 健康检查（免 token）：`curl -s http://127.0.0.1:3001/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.9.0",...}`；经网关：`curl -s http://localhost/devdock/api/v1/health`（MCP 详情见下）。
+- 健康检查（免 token）：`curl -s http://127.0.0.1:3001/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.9.1",...}`；经网关：`curl -s http://localhost/devdock/api/v1/health`（MCP 详情见下）。
 
 > **端口说明**：网关默认 `0.0.0.0:80`；80 被占用/无权限或只想本机使用时可 `node scripts/init-config.mjs --gateway-host 127.0.0.1 --gateway-port 18480`（新配置），或编辑已有配置后重启。**已有配置的显式值保留**（旧 `127.0.0.1:8080` 等不会强制改）；`/devdock` 工作台路径、token 也不变。`init-config` **不会**启动服务、不会构建前端；它只写配置。
 >
@@ -194,7 +195,7 @@ pnpm dev:web
 
 ## 配置初始化：`scripts/init-config.mjs`
 
-这是 v0.9.0 **唯一**的“init”入口（替代旧 CLI 的初始化/状态/诊断/打开等子命令；旧 CLI 已删除）；只生成/更新 `config.yaml` 与 API token，**不启动服务、不构建、不打印帮助之外的运维信息**。
+这是当前（v0.9.x）**唯一**的“init”入口（替代旧 CLI 的初始化/状态/诊断/打开等子命令；旧 CLI 已删除）；只生成/更新 `config.yaml` 与 API token，**不启动服务、不构建、不打印帮助之外的运维信息**。
 
 ```bash
 node scripts/init-config.mjs [选项]
@@ -311,7 +312,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now sciwork
 sudo systemctl status sciwork --no-pager
 journalctl -u sciwork -f                 # 实时日志（pino JSON；systemd 下默认 stdout → journald）
-curl -s http://127.0.0.1:3001/api/v1/health   # {"status":"ok","name":"sciwork","version":"0.9.0",...}
+curl -s http://127.0.0.1:3001/api/v1/health   # {"status":"ok","name":"sciwork","version":"0.9.1",...}
 sudo systemctl restart sciwork           # 改配置/换 token/更新代码后重启
 ```
 
@@ -350,7 +351,7 @@ sudo systemctl restart sciwork           # 改配置/换 token/更新代码后�
 
    - Gitea 的 `ROOT_URL` 必须与外部访问地址一致（如 `https://example.com/gitea/`）；Gitea 1.26 在 `ROOT_URL` 带子路径时 HTTP 路由仍在自身根路径，所以路由需 `stripPrefix: true`；健康检查路径是 upstream 自身路径（`/api/healthz`，不是 `/gitea/api/healthz`）。
    - 添加后立即热生效；`/` 门户出现 `gitea` 卡片（门户每次请求读取 registry 实时路由）；`GET /api/v1/proxy/routes` 可看健康状态。若 Gitea 在公网/其它主机，需加入 `security.allowedUpstreamHosts`（默认只允许本机/内网；SSRF 策略详见 [proxy.md](docs/guide/proxy.md)）。
-   - **Docker 可选部署**中，sciwork 容器内可解析 compose 服务名 `gitea`，此时 upstream 用 `http://gitea:3000`（不是宿主 `127.0.0.1:3000`）；详情见 [Docker 部署](#docker-部署可选v090) / `dockers/README.md`。
+   - **Docker 可选部署（根 Dockerfile 单应用）**时，upstream 必须是**容器内可达的 Gitea 地址**：Gitea 在宿主机可用 `http://host.docker.internal:3000`（必要时 `docker run --add-host=host.docker.internal:host-gateway`）或宿主机内网 IP；不要写宿主 `127.0.0.1` 或其它容器服务名。详情见 [Docker 部署](#docker-部署可选v091)。
    - SSH/克隆地址：Gitea 的 SSH 域名/端口由 Gitea 自身与防火墙配置；sciwork 只代理 HTTP/WS，不代理 git SSH。
 
 6. **保留前缀（v0.9.0 起含 `/mcp`）**：用户路由 `prefix` 不能等于或位于 **`server.workbenchPath`**（默认 `/devdock`）或 **`/mcp`** 之下——`/devdock`、`/devdock/x`、`/mcp`、`/mcp/x` 等被拒绝，API 返回 400 `ROUTE_PREFIX_RESERVED`（中文错误说明保留前缀）；`/gitea`、`/devdock-extra`、`/mcp-extra`、`/`（根/host 路由，可覆盖门户）允许。`GET /mcp` 等内置端点优先于用户动态路由；工作台 `/devdock/` 与 `/mcp` 都不在 `proxy_routes` 表里。
@@ -359,10 +360,10 @@ sudo systemctl restart sciwork           # 改配置/换 token/更新代码后�
 
 ## MCP 服务
 
-sciwork v0.9.0 在**网关根路径 `/mcp`**（以及 `/mcp/`）提供 **MCP（Model Context Protocol）Streamable HTTP** 服务（官方 `@modelcontextprotocol/sdk` 1.32.3；`GET` 等非 POST 返回 405 JSON-RPC 错误）。**MCP 只挂载在网关**，控制端 `127.0.0.1:3001` 没有 `/mcp`；本机用 `http://localhost/mcp`（若网关端口非 80，用 `http://localhost:<gatewayPort>/mcp`），服务器用 `http://<域名>/mcp` / `https://<域名>/mcp`。
+sciwork v0.9.1 在**网关根路径 `/mcp`**（以及 `/mcp/`）提供 **MCP（Model Context Protocol）Streamable HTTP** 服务（官方 `@modelcontextprotocol/sdk` 1.32.3；`GET` 等非 POST 返回 405 JSON-RPC 错误）。**MCP 只挂载在网关**，控制端 `127.0.0.1:3001` 没有 `/mcp`；本机用 `http://localhost/mcp`（若网关端口非 80，用 `http://localhost:<gatewayPort>/mcp`），服务器用 `http://<域名>/mcp` / `https://<域名>/mcp`。
 
 - **无状态、JSON 响应模式**：每个 POST 独立创建官方 `Server` + `StreamableHTTPServerTransport`（`sessionIdGenerator: undefined`、`enableJsonResponse: true`）；**不返回/不要求 `Mcp-Session-Id`**，响应为 JSON（不是 SSE），客户端无需保持会话；按协议可先 `initialize`，客户端 SDK 通常自动完成；`notifications/initialized` 可发但无会话状态；`tools/list`/`tools/call`/`ping` 可用。请求体 ≤1 MiB。
-- 协议：`initialize`、`notifications/initialized`、`tools/list`、`tools/call`、`ping`；独立读取/解析 JSON body（不影响普通代理/网关转发），每个请求直接调用与 HTTP API 相同的 feature services（同一数据库、仓库管理器、索引器与代理 registry，不经内部 HTTP）。服务名 `sciwork`、版本 **0.9.0**。
+- 协议：`initialize`、`notifications/initialized`、`tools/list`、`tools/call`、`ping`；独立读取/解析 JSON body（不影响普通代理/网关转发），每个请求直接调用与 HTTP API 相同的 feature services（同一数据库、仓库管理器、索引器与代理 registry，不经内部 HTTP）。服务名 `sciwork`、版本 **0.9.1**。
 - 工具失败/未知工具/参数校验失败/业务错误都以普通 MCP 结果 **`isError: true`** 返回（`content[0].text` 为安全中文错误，**不含堆栈/token/内部路径**）；成功时 `content[0].text` 为 JSON 文本，对象结果同时带 `structuredContent`。协议级错误（鉴权/方法/解析/过大）返回 JSON-RPC error（HTTP 4xx）。
 
 ### 连接与鉴权
@@ -397,7 +398,7 @@ sciwork v0.9.0 在**网关根路径 `/mcp`**（以及 `/mcp/`）提供 **MCP（M
   远程用 `https://<域名>/mcp`；token 存在客户端配置中，不要提交到仓库/日志。客户端只要 Streamable HTTP 支持；无 session、JSON 响应，兼容常见 MCP SDK/客户端。
 
 - **保留前缀**：`/mcp` 与 `/mcp/*` 是内置保留路径；用户路由不能等于/位于其下（HTTP 400 `ROUTE_PREFIX_RESERVED`，中文错误 `路由前缀 /mcp 是 MCP 保留路径（/mcp）…`；MCP `create/update_proxy_route` 同样 `isError`）；`/mcp-extra` 等不保留；`/devdock`（或自定义 `workbenchPath`）及其子树同样保留。`/mcp` 不在 `proxy_routes` 表/门户卡片里。
-- **Docker 可选部署**同样只暴露网关 `http://<host>/mcp`；token 在 `dockers/config/sciwork.yaml`（或服务端 env `DEVDOCK_API_TOKEN`）；无需额外配置；控制端仅宿主 `127.0.0.1`。见 [Docker 部署](#docker-部署可选v090)。
+- **Docker 可选部署（根 Dockerfile 单应用）**同样只暴露网关 `http://<host>/mcp`；token 在挂载的 `/config/sciwork.yaml`（或容器 env `DEVDOCK_API_TOKEN`）；控制端仅映射到宿主 `127.0.0.1`。见 [Docker 部署](#docker-部署可选v091)。
 - **无 CLI**：MCP 不依赖 CLI；旧的 `sciwork` 命令已删除；客户端直接连 HTTP `/mcp`，不需要 stdio 启动器或本地安装 CLI。
 
 ### 17 个工具（精确名称）
@@ -422,7 +423,7 @@ sciwork v0.9.0 在**网关根路径 `/mcp`**（以及 `/mcp/`）提供 **MCP（M
 | 代理           | `update_proxy_route`  | **`{ id, route }`**，`route` 是完整的 `proxyRouteUpdateSchema`（与 HTTP PUT body 相同）                               | 更新并热生效；同样校验                                                                                                                                |
 | 代理           | `delete_proxy_route`  | `{ id }`                                                                                                              | 删除并热生效，`{ id, deleted: true }`                                                                                                                 |
 | 代理           | `get_proxy_whitelist` | 无/`{}`                                                                                                               | `ProxyWhitelist`（SSRF 默认/额外允许范围）                                                                                                            |
-| 系统（1）      | `get_status`          | 无/`{}`                                                                                                               | `{ status:'ok', name:'sciwork', version:'0.9.0', uptimeSeconds, timestamp, docs: DocStats, proxy: { gateway: { host, port, baseUrl }, routeCount } }` |
+| 系统（1）      | `get_status`          | 无/`{}`                                                                                                               | `{ status:'ok', name:'sciwork', version:'0.9.1', uptimeSeconds, timestamp, docs: DocStats, proxy: { gateway: { host, port, baseUrl }, routeCount } }` |
 
 - 写操作（`add_doc_repo`、`sync_doc_repo`、`remove_doc_repo`、`reindex_docs`、`create_proxy_route`、`update_proxy_route`、`delete_proxy_route`）与 HTTP 对应 API 行为一致：真实修改 SQLite/仓库/代理 registry；无干跑；无自动路由（Gitea 仍需手动创建 `/gitea`）。
 - `update_proxy_route` 不是 `{id, ...fields}`，而是 `{ "id": "<routeId>", "route": { ...完整更新对象 } }`；`create_proxy_route` 直接传路由字段。
@@ -529,15 +530,15 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 
 **CLI 已删除**：v0.9.0 **不再提供**旧 CLI（v0.8 及更早的命令、`apps/cli`、`@devdock/cli` 均已删除）。请使用：
 
-| 用途            | 方式                                                                                                                                      |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 配置/令牌初始化 | `node scripts/init-config.mjs [选项]`（见 [上文](#配置初始化scriptsinit-configmjs)）                                                      |
-| 构建            | `pnpm build`（= `pnpm build:server && pnpm build:client`）                                                                                |
-| 启动/停止       | `node dist/server/index.js` 或 `pnpm start`；systemd 用 `systemctl start/stop/restart sciwork`（见 [systemd](#systemd-服务linux-服务器)） |
-| 开发            | `pnpm dev`（server 热重载）；`pnpm dev:web`（Vite 5173）                                                                                  |
-| 质量检查        | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm format:check`；`pnpm check` = typecheck+lint+test                                       |
-| 文档自检        | `node scripts/check-docs.mjs`                                                                                                             |
-| Docker（可选）  | `pnpm run deploy-docker.mjs init                                                                                                          | up  | down | restart | logs [service] | ps  | help`（见 [Docker](#docker-部署可选v090)） |
+| 用途            | 方式                                                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 配置/令牌初始化 | `node scripts/init-config.mjs [选项]`（见 [上文](#配置初始化scriptsinit-configmjs)）                                                                                                             |
+| 构建            | `pnpm build`（= `pnpm build:server && pnpm build:client`）                                                                                                                                       |
+| 启动/停止       | `node dist/server/index.js` 或 `pnpm start`；systemd 用 `systemctl start/stop/restart sciwork`（见 [systemd](#systemd-服务linux-服务器)）                                                        |
+| 开发            | `pnpm dev`（server 热重载）；`pnpm dev:web`（Vite 5173）                                                                                                                                         |
+| 质量检查        | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm format:check`；`pnpm check` = typecheck+lint+test                                                                                              |
+| 文档自检        | `node scripts/check-docs.mjs`                                                                                                                                                                    |
+| Docker（可选）  | 根 `Dockerfile`：`docker build -t sciwork:local .`；宿主机 `init-config` 生成 `<config-dir>/sciwork.yaml`；`docker run` 挂载 `/config`、`/data`；无部署脚本（见 [Docker](#docker-部署可选v091)） |
 
 **package.json 脚本**：
 
@@ -554,7 +555,6 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 | `test`                    | `vitest run`                                                                   | server / shared / client 三 project                        |
 | `format` / `format:check` | `prettier --write .` / `prettier --check .`                                    | 格式化                                                     |
 | `check`                   | `pnpm typecheck && pnpm lint && pnpm test`                                     | 本地质量门                                                 |
-| `deploy-docker.mjs`       | `node scripts/deploy-docker.mjs`                                               | 可选 Docker 部署脚本（无 CLI）                             |
 
 **退出码/信号**：`init-config` 成功 0 / 校验或 IO 错误 1；server 启动失败退出码 1，SIGINT/SIGTERM 优雅清理后退出；`pnpm` 脚本透传子进程退出码。`scripts/init-config.mjs` 不写 stdout 以外的日志文件。
 
@@ -579,9 +579,9 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 | `gateway.upstreamTimeoutMs` / `gateway.maxBodyBytes` | `30000` / `10485760`                                           | 上游超时/请求体上限（100–600000 / 1024–1GiB）                                                                                                                                                              |
 | `security.allowedUpstreamHosts`                      | `[]`                                                           | SSRF 额外允许的精确主机/`*.suffix`/IP/CIDR；最多 100 条                                                                                                                                                    |
 
-**环境变量（服务端，`src/server/config/env.ts`）**：`DEVDOCK_CONFIG`、`DEVDOCK_HOST`、`DEVDOCK_PORT`、`DEVDOCK_GATEWAY_HOST`、`DEVDOCK_GATEWAY_PORT`、`DEVDOCK_WORKBENCH_PATH`、`DEVDOCK_LOG_LEVEL`、`DEVDOCK_API_TOKEN`（运行时覆盖；`init-config` 新建/补写/`--force` 时也读取它作为新 token，不回显）、`DEVDOCK_WEB_DIST_DIR`（默认 `dist/public`）、`DEVDOCK_LOG_FILE`（设置后日志写文件、不再 stdout）、`NODE_ENV`。未知 `DEVDOCK_*` 被忽略；空字符串按未设置处理；覆盖后重新整体校验；`DEVDOCK_API_TOKEN` 仅运行时覆盖，不写回配置。`DEVDOCK_DATA_DIR`、`DEVDOCK_SKIP_WEB_BUILD`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_NO_OPEN`、`DEVDOCK_DEBUG`、`DEVDOCK_SERVER_MODE`、`DEVDOCK_GITEA_*`、`DEVDOCK_COMPOSE_PROJECT` 等旧 CLI/旧部署变量**不再读取**。
+**环境变量（服务端，`src/server/config/env.ts`）**：`DEVDOCK_CONFIG`、`DEVDOCK_HOST`、`DEVDOCK_PORT`、`DEVDOCK_GATEWAY_HOST`、`DEVDOCK_GATEWAY_PORT`、`DEVDOCK_WORKBENCH_PATH`、`DEVDOCK_LOG_LEVEL`、`DEVDOCK_API_TOKEN`（运行时覆盖；`init-config` 新建/补写/`--force` 时也读取它作为新 token，不回显）、`DEVDOCK_WEB_DIST_DIR`（默认 `dist/public`）、`DEVDOCK_LOG_FILE`（设置后日志写文件、不再 stdout）、`NODE_ENV`。未知 `DEVDOCK_*` 被忽略；空字符串按未设置处理；覆盖后重新整体校验；`DEVDOCK_API_TOKEN` 仅运行时覆盖，不写回配置。`DEVDOCK_DATA_DIR`、`DEVDOCK_SKIP_WEB_BUILD`、`DEVDOCK_SERVE_TIMEOUT_MS`、`DEVDOCK_NO_OPEN`、`DEVDOCK_DEBUG`、`DEVDOCK_SERVER_MODE`、`DEVDOCK_GITEA_*` 等旧 CLI/旧编排部署变量**不再读取**。
 
-**校验要点**：`server.port !== server.gatewayPort`；非回环 `server.host` 必须有 `apiToken`；`workbenchPath` 合法；路由前缀不能与 `workbenchPath`/`/mcp` 冲突；`docs`/`gateway`/`security` 各字段范围；配置未知字段拒绝（旧 `gitea`/`runner`/`docs.roots`/`docs.watch` 加载时忽略并移除）。非法 `DEVDOCK_*`/配置启动失败（中文错误，不输出 token 明文）。TLS 注意：`devdock status` 已随 CLI 删除；HTTPS 下请使用 `https://` URL；`DEVDOCK_WEB_DIST_DIR` 建议绝对路径。
+**校验要点**：`server.port !== server.gatewayPort`；非回环 `server.host` 必须有 `apiToken`；`workbenchPath` 合法；路由前缀不能与 `workbenchPath`/`/mcp` 冲突；`docs`/`gateway`/`security` 各字段范围；配置未知字段拒绝（旧版已移除的配置段——v0.2 的 Gitea 编排字段与 v0.3 的 `docs.roots`/`docs.watch`——加载时忽略并移除）。非法 `DEVDOCK_*`/配置启动失败（中文错误，不输出 token 明文）。TLS 注意：`devdock status` 已随 CLI 删除；HTTPS 下请使用 `https://` URL；`DEVDOCK_WEB_DIST_DIR` 建议绝对路径。
 
 ## 数据目录与数据库
 
@@ -593,10 +593,10 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
   logs/                         # 仅当设置 DEVDOCK_LOG_FILE（如 logs/server.log）时
 ```
 
-- 启动时自动打开/迁移 SQLite（v0.9.0 不改变 DB schema；旧 `devdock.db` 可继续使用）；`dataDir` 不存在会自动创建；运行用户需可写；`repos/` 由 `docs` 仓库 API/工具维护（sparse clone）。
+- 启动时自动打开/迁移 SQLite（v0.9.1 未改变 DB schema；v0.9.0 亦然；旧 `devdock.db` 可继续使用）；`dataDir` 不存在会自动创建；运行用户需可写；`repos/` 由 `docs` 仓库 API/工具维护（sparse clone）。
 - 文档/索引/路由/仓库登记都在 DB；**删除 DB 不会删你的上游仓库**，但会丢失导入登记/路由/索引，需要重新添加仓库与路由；`repos/` 是服务端检出副本。
 - 备份：停止服务后复制 `dataDir`（SQLite/WAL 一致性）与 `config.yaml`；或 SQLite online backup；**不要把 `config.yaml`/DB/`.env`/`repos/` 提交到 Git**。升级前建议备份；旧版本数据/配置无需迁移（技术标识保留）。
-- 重置：`systemctl stop sciwork` → 确认路径后删除 `dataDir`（如 `~/.devdock` 或 `/var/lib/sciwork`）与配置（如 `~/.config/devdock/config.yaml`），按 [方式一](#快速开始方式一node-直接部署主推) 重新初始化/启动；不要动上游仓库或旧 `local-workbench-*`/`dockers/data`（Docker 可选部署独立维护）。
+- 重置：`systemctl stop sciwork` → 确认路径后删除 `dataDir`（如 `~/.devdock` 或 `/var/lib/sciwork`）与配置（如 `~/.config/devdock/config.yaml`），按 [方式一](#快速开始方式一node-直接部署主推) 重新初始化/启动；不要动上游仓库或旧 `local-workbench-*`；Docker 可选部署的数据在宿主 `<data-dir>`（挂载 `/data`），清理前确认路径并按 [Docker 部署](#docker-部署可选v091) 处理。
 
 ## 文档库、索引与搜索
 
@@ -647,29 +647,59 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 - Web：`/` →「添加仓库」→ 输入 URL → 自动发现/选择 folder → 添加；仓库卡片有同步/移除；`/index` 可重建索引。
 - **无 CLI**：旧 CLI 的文档命令已删除，不再提供；请用 Web 或上述 curl；MCP 工具 `list_doc_repos`/`discover_doc_repo`/`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo` 等价可用。
 - 私有仓库凭据：服务端 git 使用运行用户/系统的 credential helper 或 SSH；不要把 token 写进仓库 URL；`docs add`/sync 的出站访问不受网关 SSRF 白名单限制（属显式用户操作）。
-- Docker 可选部署：在 Web 或容器网络内调用同样的 API；数据/仓库在 `dockers/data/sciwork`；详见 [Docker 部署](#docker-部署可选v090)。
+- Docker 可选部署（根 Dockerfile 单应用）：Web/curl 调用同样的 API；数据/仓库在挂载的 `/data`；详见 [Docker 部署](#docker-部署可选v091)。
 
-## Docker 部署（可选，v0.9.0）
+## Docker 部署（可选，v0.9.1）
 
-> **主推仍是方式一 Node**（上文）；Docker 仅是**可选**的 sciwork + Gitea 自包含部署方式，不改变业务逻辑、不自动创建任何用户路由、不含 act_runner。v0.9.0 的 Docker 文件已按单应用更新（pnpm 10.18.0、`pnpm build` → `dist/server/index.js` + `dist/public`、无 CLI、无 workspace/旧包路径；`pnpm run deploy-docker.mjs`）；**完整命令/变量/迁移以 [`dockers/README.md`](dockers/README.md) 为准**（该文件 §0 也给出方式一主推流程）。
+> **主推仍是方式一 Node**（上文）；Docker 仅是一个**可选的单应用 `sciwork` 镜像**（根 `Dockerfile`），不改变业务逻辑、不自动创建任何用户路由；**镜像只包含 sciwork**，不包含其它服务容器、自动路由或部署脚本，也没有单独的 Docker 配置目录。Gitea 等外部服务由你自行运行，再通过手动 `/gitea` 路由接入（见下）。镜像内只运行 sciwork：文档库/搜索、Web 工作台、网关/门户、MCP、通用代理。
 
-- 文件：`dockers/Dockerfile`（多阶段构建 `sciwork:local`；builder `pnpm install --frozen-lockfile` → `pnpm build`，runtime 仅 `dist/` + 生产依赖 + git/ssh 工具；`node dist/server/index.js`）、`dockers/compose.yaml`（`sciwork` + `gitea/gitea:1.26`）、`dockers/.env.example`、`dockers/config/sciwork.yaml`、`dockers/data/{sciwork,gitea}`、`dockers/README.md`；`pnpm run deploy-docker.mjs`（`scripts/deploy-docker.mjs`）提供 `init`/`up`/`down`/`restart`/`logs [service]`/`ps`/`help`，`up` 默认、缺配置自动 init、不自动建路由；`down` 不加 `-v` 保留数据。
-- 典型流程：`pnpm run deploy-docker.mjs init` → 按需编辑 `dockers/.env`（`SCIWORK_PUBLIC_URL=http://47.95.1.184`、`SCIWORK_PUBLIC_HOST=47.95.1.184`；域名/HTTPS 改成 `https://henize.icu`/`henize.icu` 且必须与实际访问一致）→ `pnpm run deploy-docker.mjs up` → 浏览器 `http://<Public>/devdock/` 填 token → **手动**添加 `/gitea` 路由（Web `/routes` 或 curl；**不要用 CLI**）。
-- Gitea `ROOT_URL=${SCIWORK_PUBLIC_URL}/gitea/`（**带 `/gitea/` 关键**，避免裸页/资源 404）、`DOMAIN`/`SSH_DOMAIN=${SCIWORK_PUBLIC_HOST}`；Gitea HTTP/SSH 默认仅绑 `127.0.0.1:3000`/`2223`（外网 SSH 克隆需 `GITEA_SSH_BIND=0.0.0.0`）；sciwork 网关 80、控制口仅宿主 `127.0.0.1:3001`。首次安装访问 `http://<Public>/gitea/`（SQLite → `dockers/data/gitea`）；旧 `docker run` Gitea 数据迁移（停旧容器、备份、复制 `/data` → `dockers/data/gitea`、`chown -R 1000:1000`、勿覆盖）与域名/ICP 限制见 `dockers/README.md`。
-- **Docker 内手动 `/gitea` 路由 curl**（apiToken 在 `dockers/config/sciwork.yaml`；upstream 用 compose 服务名 `gitea:3000`）：
+**镜像内容**（`Dockerfile` 在仓库根；多阶段构建，默认 `node:22-alpine`）：builder 用 pnpm **10.18.0** 执行 `pnpm install --frozen-lockfile` → `pnpm build`（`dist/server/index.js` + `dist/public/`），再只保留生产 `node_modules`；runtime 含 `dist/`、生产依赖、`git`/`ca-certificates`/`openssh-client`/`libstdc++`，入口 `node dist/server/index.js`，`EXPOSE 80 3001`，`ENV NODE_ENV=production DEVDOCK_CONFIG=/config/sciwork.yaml`，`VOLUME ["/config","/data"]`。`scripts/`、`docs/`、`tests/` 不进入镜像。
+
+```bash
+# ① 构建镜像（仓库根；构建上下文 = 根目录；.dockerignore 已排除 node_modules/dist/docs/tests/scripts 等）
+docker build -t sciwork:local .
+
+# ② 在宿主机生成配置（在镜像外执行；镜像内没有 scripts/；需 Node ≥20 且仓库依赖已安装）
+mkdir -p ./sciwork-config ./sciwork-data
+node scripts/init-config.mjs \
+  --config ./sciwork-config/sciwork.yaml \
+  --data-dir /data \
+  --host 0.0.0.0 --port 3001 \
+  --gateway-host 0.0.0.0 --gateway-port 80
+# 首次会打印 32 字符 API 令牌（仅本次，立即保存）；配置写入 ./sciwork-config/sciwork.yaml（0600）。
+# dataDir 写为容器内路径 /data（不是宿主机路径）；config 的 host/gatewayHost 为 0.0.0.0 以便容器端口映射。
+
+# ③ 启动（配置目录 → /config，数据目录 → /data；控制口只映射到宿主回环）
+docker run -d --name sciwork \
+  -p 80:80 -p 127.0.0.1:3001:3001 \
+  -v "$PWD/sciwork-config:/config" \
+  -v "$PWD/sciwork-data:/data" \
+  sciwork:local
+
+# ④ 健康检查 / 日志
+curl -s http://127.0.0.1:3001/api/v1/health       # {"status":"ok","name":"sciwork","version":"0.9.1",...}
+curl -s http://localhost/devdock/api/v1/health     # 经网关工作台 API；health 免 token
+docker logs -f sciwork
+```
+
+- **容器内路径**：配置文件固定为 **`/config/sciwork.yaml`**（镜像 `ENV DEVDOCK_CONFIG=/config/sciwork.yaml`；宿主 `<config-dir>` 挂载到 `/config`，所以宿主机 `./sciwork-config/sciwork.yaml` 对应容器 `/config/sciwork.yaml`）；数据目录 **`/data`**（配置 `dataDir: /data`；宿主 `<data-dir>` 挂载到 `/data`，SQLite `devdock.db`、`repos/` 都在这里）。如不用 `sciwork.yaml` 这个名字，需要自行传 `-e DEVDOCK_CONFIG=/config/<文件名>`；推荐按上述命令用 `sciwork.yaml`。
+- **为什么 `init-config` 在宿主机执行**：`scripts/` 被 `.dockerignore` 排除，镜像内没有 `init-config`；它在宿主机只写配置/令牌（不启动服务），不会创建 `/data`。`--config` 用宿主机路径（如 `./sciwork-config/sciwork.yaml`），`--data-dir /data` 是**容器内路径**；宿主数据目录通过 `-v "$PWD/sciwork-data:/data"` 提供。
+- **令牌**：`init-config` 首次生成并只打印一次（若配置已存在且有 token，默认不覆盖/不重印；`--force` 轮换后需 `docker restart sciwork` 并更新所有客户端）；查看 `<config-dir>/sciwork.yaml` 的 `server.apiToken`（0600，勿外传）。Web 工作台右上角「API 令牌」填入；MCP 用 `Authorization: Bearer <token>` 或 `x-api-token`；`/api/v1/health` 与 `/devdock/api/v1/health` 免 token。**没有 CLI 读取/打印 token**。
+- **访问入口（与方式一相同）**：`http://localhost/` 门户；`http://localhost/devdock/` 工作台；`http://localhost/mcp` MCP（无状态 JSON Streamable HTTP，17 工具，仅网关）；`http://127.0.0.1:3001/` 控制端直连（仅宿主回环）；`/devdock` 与 `/mcp` 为保留前缀。80 被占用可改映射 `-p 18080:80`，访问 `http://localhost:18080/devdock/` 与 `http://localhost:18080/mcp`（容器内仍 80）。
+- **手动 `/gitea` 路由（无 CLI；不自动）**：Gitea 由你自行运行，不在本镜像/本仓库中。用 Web `/routes` 或宿主机 curl 调控制端（token 来自 `<config-dir>/sciwork.yaml`）：
 
   ```bash
-  TOKEN="$(grep -E '^\s*apiToken:' dockers/config/sciwork.yaml | head -1 | sed -E "s/.*apiToken:[[:space:]]*'?([^'#]+).*/\1/")"
-  # 控制口默认 3001；若改过 SCIWORK_CONTROL_PORT，请把 URL 端口同步改掉
-  curl -sS -X POST "http://127.0.0.1:${SCIWORK_CONTROL_PORT:-3001}/api/v1/proxy/routes" \
+  TOKEN='<sciwork-config/sciwork.yaml 的 server.apiToken>'
+  curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
     -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
-    -d '{"name":"gitea","prefix":"/gitea","stripPrefix":true,"upstreams":["http://gitea:3000"],"healthCheck":{"path":"/api/healthz"}}'
+    -d '{"name":"gitea","prefix":"/gitea","stripPrefix":true,"upstreams":["http://host.docker.internal:3000"],"healthCheck":{"path":"/api/healthz"}}'
   ```
 
-  也可在 `http://<Public>/devdock/routes` 填 upstream `http://gitea:3000`、勾选 strip prefix、健康路径 `/api/healthz`。`/devdock` 与 `/mcp` 保留前缀拒绝；不要把 upstream 写成宿主 `127.0.0.1:3000`。
+  `upstreams` 必须是**容器内可达的 Gitea 地址**（不是其它容器服务名；本镜像不运行 Gitea）：Gitea 在宿主机时可用 `http://host.docker.internal:3000`（Linux 建议 `docker run` 加 `--add-host=host.docker.internal:host-gateway`，Docker Desktop/WSL 通常已可解析）或宿主机内网 IP；Gitea 在其它主机用其地址。Gitea 的 `ROOT_URL` 与外部访问地址一致；`ROOT_URL` 带子路径（如 `https://example.com/gitea/`）时 Gitea 1.26 的 HTTP 路由仍在自身根路径，路由用 `stripPrefix: true`；健康路径是 `/api/healthz`。加路由后 `/gitea/` 200、门户出现 gitea 卡片；`/devdock`、`/mcp` 保留前缀拒绝。Gitea 的登录/授权、SSH、域名/HTTPS 由 Gitea 自身与你的网络配置负责（sciwork 只代理 HTTP/WS）。
 
-- **域名/HTTPS/ICP**：`henize.icu` 根域名当前无 A/AAAA，`www.henize.icu` → `47.95.1.184` 被阿里云 ICP 403 拦截；Compose 不解决 DNS/备案；就绪前用 `http://47.95.1.184` 或本机地址，就绪后改 `SCIWORK_PUBLIC_URL=https://henize.icu` 并重建 Gitea 容器。Docker 部署不自动改服务器 DNS/防火墙；80/443 权限与防火墙同 [反向代理](#反向代理域名与-https)。
-- 完整 Docker 部署/令牌/Gitea 安装/迁移/端口冲突/备份/升级/安全/故障排查：见 [`dockers/README.md`](dockers/README.md)。Docker 部署的验证行见 [验证](#验证方法与结果)（v0.9.0 Docker 单应用实测已补全；v0.8.0 Docker 基线仅历史）。旧 v0.8 CLI 的 routes 命令已不适用；请用 Web/curl 或 MCP。
+- **配置/数据/备份**：修改 `<config-dir>/sciwork.yaml` 或重新 `node scripts/init-config.mjs --config ./sciwork-config/sciwork.yaml ...`（已有 token 默认不覆盖；`--force` 轮换）后 `docker restart sciwork`；`server.apiToken` 变更要同步客户端。数据在宿主 `<data-dir>`（`devdock.db`、`repos/`）；备份/迁移直接备份/移动这两个宿主目录；`docker rm -f sciwork` 不会删除 bind mount 数据；重建镜像 `docker build -t sciwork:local .` 后重新 `docker run`（数据保留）。旧版多容器 Docker 部署（v0.8–v0.9.0）已在 v0.9.1 移除，仅历史/CHANGELOG；如仍在使用，请备份数据后改为本根 Dockerfile 或方式一 Node；配置/数据目录兼容（旧部署中 `dataDir: /data` 的 `devdock.db`/`repos` 可复制到新 `<data-dir>`，旧 Gitea 数据不由本项目管理）。
+- **安全**：容器内以 root 运行（可绑定 80/读写挂载）；只把网关 80 对所需网络暴露，控制端 `127.0.0.1:3001` 仅映射到宿主回环；**不要**把 3001 映射到 `0.0.0.0`；`config`/`data` 目录 0600/仅运行用户可读、备份加密，`docker inspect`/`docker cp` 可能暴露 token；**用户路由（Gitea 等）无 sciwork 认证**，由外部服务自身认证 + 防火墙/TLS/前置认证；工作台 API 与 `/mcp` 由 token 保护；镜像 tag/基础镜像/系统包更新与漏洞巡检由你负责；不挂载 Docker socket。HTTPS 建议 Caddy/Nginx 终止 TLS 后反代到宿主 80（`/mcp`、`/devdock`、`/gitea` 路径与 Authorization 头透传），或前端直接终止；可参考 [反向代理、域名与 HTTPS](#反向代理域名与-https)。不含 Gitea 等其它服务容器、自动路由或部署脚本；Docker 是可选方案，方式一（Node/systemd）仍为主推。
+- **Docker 验证（v0.9.1，已通过）**：根 Dockerfile 真实构建成功，镜像约 **405 MB**（404,807,326 B）；隔离容器短测：health v0.9.1、`/` 门户 200、`/devdock/` base、token 401/200、`/mcp` 鉴权/initialize/ping/GET 405、控制端直连 401/200、清理/端口释放均通过。详见 [验证方法与结果](#验证方法与结果)。
 
 ## 安全边界
 
@@ -682,16 +712,17 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 - **MCP**：端点 `http://<host>/mcp` 与 HTTP 共用 token 语义；未配置 token 仅回环；工具直接调用 service（同权限边界）；错误 `isError`/JSON 错误不泄漏堆栈、token、内部路径；`/mcp` 请求体独立解析，不影响普通代理；客户端配置里的 token 不要提交到仓库/日志。
 - **SSRF**：网关默认只允许本机/内网/`localhost`/`*.localhost`；拒绝公网、链路本地（云元数据 `169.254.169.254`）、CGNAT、`0.0.0.0`、组播等；`security.allowedUpstreamHosts` 可追加精确主机/`*.suffix`/IP/CIDR（命中即信任）；每次连接/探测前校验；逐跳头剥离、请求体上限、超时；错误不泄露堆栈。文档仓库导入是显式出站 git 访问，不经过网关 SSRF 白名单。
 - **Web/Markdown**：sanitize-html 白名单、外链 `rel="noopener noreferrer"`、CSP/helmet、assets realpath/扩展名白名单、SVG 沙箱 CSP；KaTeX 输出在 sanitize 后注入、`trust:false`；图片用带 token 的 fetch→blob；CORS 仅 `server.corsOrigins`；HSTS 仅在 TLS 时。
-- **文件/凭据**：`config.yaml` 0600、父目录 0700；`.env`/`dockers/data`/config 不要提交；备份加密；共享浏览器清除 localStorage `devdock.apiToken`；`DEVDOCK_LOG_FILE` 权限由运行用户控制；systemd 加固（`NoNewPrivileges`/`ProtectSystem=strict`/`ReadWritePaths`/`PrivateTmp`）；Docker `.env`/`dockers/config`/`dockers/data` 权限与 Gitea 管理员/SSH 暴露面由部署者负责。
-- **明确不做**：多用户/OIDC/RBAC/审计；运行时 CLI/容器编排 API（仅可选 Docker 文件与部署脚本）；act_runner/Postgres 管理；网关用户路由认证/WAF/限流/DDoS；ACME/自动续期；语义/向量搜索/LLM 问答（MCP 只是工具接口）；Windows 服务/systemd 自动安装；对自行部署 Gitea 等服务的漏洞修复；Git 镜像同步等。详见 [security.md](docs/guide/security.md)。
+- **文件/凭据**：`config.yaml` 0600、父目录 0700；`.env`/config 不要提交；备份加密；共享浏览器清除 localStorage `devdock.apiToken`；`DEVDOCK_LOG_FILE` 权限由运行用户控制；systemd 加固（`NoNewPrivileges`/`ProtectSystem=strict`/`ReadWritePaths`/`PrivateTmp`）；Docker 时挂载的 `<config-dir>`（含 `/config/sciwork.yaml`）与 `<data-dir>`（`/data`）权限、token、外部 Gitea 认证/SSH 暴露面由部署者负责；
+- **明确不做**：多用户/OIDC/RBAC/审计；运行时 CLI/容器编排 API（Docker 仅可选的根 Dockerfile 单应用镜像，无其它服务容器/部署脚本）；网关用户路由认证/WAF/限流/DDoS；ACME/自动续期；语义/向量搜索/LLM 问答（MCP 只是工具接口）；Windows 服务/systemd 自动安装；对自行部署 Gitea 等服务的漏洞修复；Git 镜像同步等。详见 [security.md](docs/guide/security.md)。
 
 ## 已知限制与历史升级
 
 - **单应用/无 CLI**：v0.9.0 已删除旧 CLI 与 `apps/cli`/`@devdock/cli`/`apps/`/`packages/`/`pnpm-workspace.yaml`；请用 `node scripts/init-config.mjs` + `node dist/server/index.js` + Web/HTTP/MCP/systemd。旧 CLI 的全部命令均不再提供（历史文档命令仅作迁移参考）。
-- **v0.8.x → v0.9.0 迁移**：配置字段/数据格式不变；`~/.config/devdock/config.yaml`、`~/.devdock`、`devdock.db`、`/devdock`、`DEVDOCK_*` 沿用，旧配置/旧 dataDir 免迁移；旧 `gatewayPort: 8080`/`gatewayHost: 127.0.0.1` 等显式值保留；旧 CLI-only env 不再读取。重新按方式一构建/启动；如旧配置无 token 可 `node scripts/init-config.mjs` 补写 token（或 `--force` 轮换）后重启；旧 Docker 用户按 `dockers/README.md` 新单应用路径重建镜像/更新（`/gitea` 改为 Web/curl 手动添加）。
-- **Docker 可选**：不改变方式一；不自动建路由、不含 act_runner；Gitea `ROOT_URL` 必须带 `/gitea/` 且公开地址一致；域名/HTTPS 受 DNS/ICP 约束；迁移旧 Gitea 数据需备份/复制/`chown`；镜像 tag/基础镜像升级由部署者负责。
+- **v0.8.x → v0.9.0 迁移**：配置字段/数据格式不变；`~/.config/devdock/config.yaml`、`~/.devdock`、`devdock.db`、`/devdock`、`DEVDOCK_*` 沿用，旧配置/旧 dataDir 免迁移；旧 `gatewayPort: 8080`/`gatewayHost: 127.0.0.1` 等显式值保留；旧 CLI-only env 不再读取。重新按方式一构建/启动；如旧配置无 token 可 `node scripts/init-config.mjs` 补写 token（或 `--force` 轮换）后重启；旧 Docker 用户请停止旧部署、备份 config/data 后改用根 `Dockerfile` 单应用镜像（[Docker 部署](#docker-部署可选v091)）；Gitea 改为外部自行运行并通过 Web/curl 手动添加 `/gitea`。
+- **Docker 可选**：根 `Dockerfile` 单应用镜像，不改变方式一；不自动建路由；容器内 `/config/sciwork.yaml`、`/data`；Gitea 等外部服务自行运行并用手动 `/gitea` 路由（容器内可达地址）；旧 v0.9.0 及更早的多容器 Docker 部署已移除，迁移前备份数据/配置；镜像 tag/基础镜像升级由部署者负责。
 - **运行环境**：Node ≥20；pnpm 10.18.0；80 需 root/`CAP_NET_BIND_SERVICE`；WSL `/mnt/c` 可能不保留 chmod/chown（生产用 ext4/Linux 并 `stat` 核对）；无 `systemd` 单元安装器（示例需手工）；无自动 TLS/证书续期；无多机/HA；无内置进程守护（用 systemd/supervisor/容器）；Web 不自动轮询；无 MCP 资源订阅/prompt/采样等其它协议能力（仅 initialize/initialized/tools/list/tools/call/ping）。
-- **历史（详见 CHANGELOG）**：v0.8.0 CLI 更名 sciwork + 可选 Docker（sciwork + Gitea、`ROOT_URL` 修复、`deploy-docker.mjs` Node ESM）；v0.7.0 网关 80/0.0.0.0、`/devdock` 工作台、根门户、API token、保留前缀、`open`/`status`（当时 CLI）；v0.6.1 仅手动刷新；v0.6.0 One Light/Dark + 右树；v0.5.0 KaTeX；v0.4.0 仓库化文档库；v0.3.0 移除 Docker/Gitea/runner 编排。
+- **历史（详见 CHANGELOG）**：v0.9.1 Docker 简化为根 Dockerfile 单应用（移除多容器 Docker 部署与旧部署脚本）；v0.9.0 单应用重构+MCP；v0.8.0 CLI 更名 sciwork + 曾引入可选多容器 Docker 部署（已移除）；v0.7.0 网关 80/0.0.0.0、`/devdock` 工作台、根门户、API token、保留前缀、`open`/`status`（当时 CLI）；v0.6.1 仅手动刷新；v0.6.0 One Light/Dark + 右树；v0.5.0 KaTeX；v0.4.0 仓库化文档库；v0.3.0 移除旧 Docker 编排。
+- **升级步骤（v0.9.0 → v0.9.1，Docker 用户）**：Node/systemd 方式无需改动；Docker 用户停止旧多容器部署并备份 config/data 后，改用根 `Dockerfile` 单应用镜像（`docker build -t sciwork:local .`；`init-config --config <宿主机>/sciwork.yaml --data-dir /data ...`；`docker run` 挂载 `/config`、`/data`），Gitea 改为自行运行并手动加 `/gitea` 路由；配置/数据字段兼容，旧 Gitea 数据不由本项目接管。
 - **升级步骤（v0.8 → v0.9）**：备份配置/dataDir → 停旧 CLI/服务 → 更新代码 → `pnpm install --frozen-lockfile` → `node scripts/init-config.mjs`（已有 token 默认不动；如需新 token `--force`）→ `pnpm build` → `node dist/server/index.js` 或 systemd 重启 → 验证 health/Web/MCP/手动路由；无需迁移 DB 或旧 config（兼容）。旧 v0.8 的 systemd 若曾用 `serve --daemon` 请改为 `node dist/server/index.js`。
 
 ## 开发与测试
@@ -707,31 +738,31 @@ pnpm build               # dist/server/index.js + dist/public
 pnpm format:check        # prettier --check .
 pnpm check               # typecheck + lint + test
 node scripts/check-docs.mjs
-pnpm run deploy-docker.mjs help   # 可选 Docker 脚本帮助
+docker build -t sciwork:local .    # 可选：根 Dockerfile 单应用镜像（无其它服务容器/部署脚本）
 ```
 
-- **测试目录**：`tests/server/**`（API/网关/安全/工作台/MCP 等；`tests/server/core/**` 为核心逻辑测试；`tests/server/shared/**` 为 shared 测试）、`tests/client/**`（jsdom + Testing Library）、`tests/e2e/**`（黑盒 smoke/MCP/部署脚本等；按需实际执行）。Vitest config 的 project 名 `server` / `shared` / `client`。
+- **测试目录**：`tests/server/**`（API/网关/安全/工作台/MCP 等；`tests/server/core/**` 为核心逻辑测试；`tests/server/shared/**` 为 shared 测试）、`tests/client/**`（jsdom + Testing Library）、`tests/e2e/**`（黑盒 smoke/MCP 等；按需实际执行）。Vitest config 的 project 名 `server` / `shared` / `client`。
 - **MCP 测试**：initialize/tools/list/tools/call/ping、鉴权（token/无 token 回环/错误）、保留前缀/路由冲突、错误 `isError` 不泄漏、与 HTTP service 共用（以最终 `tests/server/mcp*` 为准）。
-- **开发约定**：使用 TS 别名 `@server/*`、`@shared/*`、`@client/*`；server/client tsconfig 分开；不要恢复 `apps/`/`packages/`/`pnpm-workspace.yaml`/CLI；`pnpm.onlyBuiltDependencies` 保留 `better-sqlite3`/`esbuild`；不要提交 `dist`/`node_modules`/`dockers/data`/真实 token（按 `.gitignore`）。
+- **开发约定**：使用 TS 别名 `@server/*`、`@shared/*`、`@client/*`；server/client tsconfig 分开；不要恢复 `apps/`/`packages/`/`pnpm-workspace.yaml`/CLI；`pnpm.onlyBuiltDependencies` 保留 `better-sqlite3`/`esbuild`；不要提交 `dist`/`node_modules`/真实 token/挂载的 config 与 data（按 `.gitignore`）。
 - 文档自检：`node scripts/check-docs.mjs` 检查 13 篇示例、frontmatter、相对链接/图片与 README/指南本地链接（7 篇 guide）；改文档后运行并保持 0 errors/0 warnings；`pnpm exec prettier --check README.md docs`。
 
 ## 验证方法与结果
 
-> **v0.9.0 为当前单应用重构最终验收**（2026-12-22，WSL：Node 26.15.1 / pnpm 10.18.0；`@modelcontextprotocol/sdk` 1.32.3）。以下 v0.9.0 行为本轮最终代码/构建实测；v0.8.0 全量验收基线保留在下方作为历史对照；v0.6.x 及更早的详细视觉/e2e 记录见 CHANGELOG 与历史文档版本。
+> **v0.9.1 最终验收**：根 `Dockerfile` 单应用镜像（无其它服务容器/部署脚本）；Node/systemd 方式不变；v0.9.0 的单应用重构、MCP、init-config 等行为沿用。下表 v0.9.1 行为本轮最终代码/构建实测（2026-12-22，WSL：Node 26.15.1 / pnpm 10.18.0；`@modelcontextprotocol/sdk` 1.32.3），包含全量 typecheck/lint/test/build、方式一 smoke、init-config、MCP 与根 Dockerfile 真实构建/短测；v0.9.0 的行为基线详见 CHANGELOG，v0.8.0 及更早为历史对照。
 
-| 验证项                                    | 方法                                                                                                                                                                                                      | 结果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 单应用类型 / 安装 / Lint / 构建（v0.9.0） | `pnpm install --frozen-lockfile`；`pnpm typecheck`；`pnpm lint`；`pnpm build`                                                                                                                             | **通过**：frozen install 2s（已完成，无需改动）；typecheck **31s**；lint **81s，0 error / 0 warning**；build **12s**（TSup + Vite）；产物 `dist/server/index.js` **341,239 B**（gzip 86,129 B）+ `dist/public/` **1.8M**（`index.html` 1,180 B、`theme-boot.js` 2,007 B、JS `index-CuG1EVPB.js` **444,127 B**、CSS `index-f_USZmj5.css` **198,007 B**）；无 `apps/`/`packages/`/CLI 构建                                                                                                                                                                                                                                                                                                                                                                   |
-| 单应用测试（v0.9.0）                      | `pnpm test`（Vitest projects: server / shared / client）                                                                                                                                                  | **rc=0，215s，54 files / 643 tests 全通过**：server 侧 **34 files / 467 tests**（server 16 files/158：原 134 + MCP 14 + init-config 8；core 17/297；shared 1/12），client **20 files / 176**；新增 MCP 14、init-config 8、shared +2、proxy-api +2；原 CLI 9 files/166 随 CLI 删除（未删除其它测试绕过失败）。                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 方式一真实部署 / 黑盒 smoke（v0.9.0）     | `node scripts/init-config.mjs --config /tmp/... --data-dir /tmp/... --host 127.0.0.1 --port 13401 --gateway-host 127.0.0.1 --gateway-port 18080` → `DEVDOCK_CONFIG=... node dist/server/index.js` → smoke | **通过**：init-config 输出 32 字符 token（仅本次）、config 0600（/tmp ext4）、dataDir 指向 /tmp；服务启动后 `/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.9.0",...}`；`/` 门户 200、`/devdock/` 200（`<base href="/devdock/">`）、`/mcp` 无 token **401** / Bearer token **200**；**smoke All 20 checks passed**（新增 MCP initialize/tools-list/tools-call/get_status；portal/workbench/token/仓库/数学/代理/SSE/WS/SSRF 等原 19 项保留）；`health=ok v0.9.0 · repo=handbook docs=13`；测试端口/临时目录已清理。                                                                                                                                                                                                                       |
-| `init-config` 实测（v0.9.0）              | `tests/server/init-config.test.ts`（8 tests）+ 手工验证：默认/全参数/`--force`/幂等/已有 token/已有无 token/非法参数/损坏 YAML/`DEVDOCK_CONFIG`/`DEVDOCK_API_TOKEN`                                       | **8/8 tests 通过**；默认生成 `~/.config/devdock/config.yaml`（/tmp 下 0600）、32 字符随机 token 只打印一次、`dataDir=~/.devdock`、`127.0.0.1:3001`、`0.0.0.0:80`、`/devdock`；全参数（config/data-dir/host/port/gateway-host/gateway-port/workbench-path）与 `DEVDOCK_CONFIG` 生效；已有 token 默认不覆盖/不重印；`--force` 只改 token（保留其它字段）；已有无 token 补写并保留字段；非法端口/相等端口/非法 workbench/未知参数/缺值 exit 1 且不写坏文件；WSL DrvFs 警告实际权限、/tmp 真实 0600。                                                                                                                                                                                                                                                          |
-| MCP 协议实测（v0.9.0）                    | 官方 `@modelcontextprotocol/sdk` 1.32.3；`tests/server/mcp.test.ts`（14 tests）+ 真实 dist 隔离实例 curl/Python 实测                                                                                      | **通过**：网关 `POST /mcp`（及 `/mcp/`）stateless Streamable HTTP + JSON 响应（无 session）；initialize → `serverInfo={name:"sciwork",version:"0.9.0"}`；`tools/list` 17 个工具（10 docs + 6 proxy + 1 system）；tools/call 的 search_docs/list_doc_repos/get_status/create_proxy_route 等均成功，`update_proxy_route` 入参 `{id, route}`；配置 token 时缺/错 token **401**（-32001 + WWW-Authenticate）、无 token 配置仅回环（远程 403 -32003，由 auth 单测覆盖）；非 POST **405**；坏 JSON/空 body 400；>1MiB 413；错误 `isError:true` 脱敏（不泄漏堆栈/token/路径）；`/mcp`、`/mcp/*` 用户路由创建被拒 **400 ROUTE_PREFIX_RESERVED**，root 用户路由也不截获 `/mcp`；MCP 与 HTTP 共享同一组 service 实例（双向可见）；GET 等非 POST 不进入代理。         |
-| Docker 可选部署（v0.9.0）                 | 单应用 `dockers/` + `pnpm run deploy-docker.mjs`（init/up/down/ps/logs/restart/help）；真实 `docker build` + `compose up`（独立项目 `sciwork-single-verify`、端口 18080/13001/13000/12223）               | **通过**：builder pnpm 10.18.0 → `pnpm install --frozen-lockfile` → `pnpm build` → 生产依赖安装；镜像 `sciwork:local` **404,806,107 B（约 405 MB，node:22-alpine，含原生 better-sqlite3 + git/ssh）**；`up` 后 sciwork/gitea 均 healthy，health v0.9.0；`/`、`/devdock/` 200 且 base 正确；无 token `/devdock/api/v1/docs/stats` 401 / 带 token 200；`/mcp` GET 405（端点存在）；手动 `POST /api/v1/proxy/routes` 创建 `/gitea`（upstream `http://gitea:3000`、stripPrefix、health `/api/healthz`）→ `/gitea/` 200、`/gitea/api/healthz` 200、路由 healthy、门户出现卡片；Gitea `ROOT_URL`/`PUBLIC_URL_DETECTION=never` 保持；`down` 后容器/网络无残留、运行时 .env/config/data 清理；未触碰旧 `devdock-gitea-1`/`devdock-runner-1` 与 80/3001/3000/2223。 |
-| 文档自检 / 格式（v0.9.0）                 | `node scripts/check-docs.mjs`；`pnpm exec prettier --check .`；`pnpm lint`                                                                                                                                | docs/guide **7 篇**；示例 **13 篇**/88 `.md` 链接/4 图片/2 SVG；README/指南本地链接 **161**；**0 errors / 0 warnings**；Prettier 全仓通过；ESLint 0 error/0 warning。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| **v0.8.0 全量验收基线（历史）**           | 2026-12-22 WSL，Node 26.15.1 / pnpm 12.30.1；`pnpm -r typecheck/lint/test/build`；CLI/Docker/smoke                                                                                                        | 安装通过；typecheck 37s；lint 111s（0 err/0 warn）；**61 files / 783 tests**（shared 1/10、core 17/297、server 14/134、**cli 9/166**、web 20/176）；build 9s；server 317,720 B（gzip 80,243 B）；CLI 43,296 B + 48 dist 文件（v0.8 有 CLI，v0.9 已删除）；web JS 444,095 B / CSS 198,007 B；smoke **19/19**；Docker 镜像 `sciwork:local` **396,263,482 B**（约 396 MB，node:22-alpine）；Docker 短测/`/gitea` 路由/ROOT_URL/门户卡片通过                                                                                                                                                                                                                                                                                                                   |
-| v0.7.0 / v0.6.x 历史基线                  | 见 CHANGELOG 对应版本                                                                                                                                                                                     | v0.6.1: 54 files/718 tests；v0.6.0: 36 张截图/主题 40 测试；v0.7.0: 61 files/783 tests、19 smoke、门户/工作台 base 等（v0.8 延续）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 验证项                                    | 方法                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 结果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 单应用类型 / 安装 / Lint / 构建（v0.9.1） | `pnpm install --frozen-lockfile`；`pnpm typecheck`；`pnpm lint`；`pnpm build`                                                                                                                                                                                                                                                                                                                                                                                                                   | **通过**：frozen install 2s（已完成，无需改动）；typecheck **33s**；lint **88s，0 error / 0 warning**；build **12s**（TSup + Vite）；产物 `dist/server/index.js` **341,239 B**（gzip 86,129 B）+ `dist/public/` **1.8M**（`index.html` 1,180 B、`theme-boot.js` 2,007 B、JS `index-C6Gd1TxU.js` **444,127 B**、CSS `index-f_USZmj5.css` **198,007 B**）；无 `apps/`/`packages/`/CLI 构建                                                                                                                                                                                                                                                                                                                                                           |
+| 单应用测试（v0.9.1）                      | `pnpm test`（Vitest projects: server / shared / client）                                                                                                                                                                                                                                                                                                                                                                                                                                        | **rc=0，233s，54 files / 643 tests 全通过**：server 侧 **34 files / 467 tests**（server 16 files/158：原 134 + MCP 14 + init-config 8；core 17/297；shared 1/12），client **20 files / 176**；新增 MCP 14、init-config 8、shared +2、proxy-api +2；原 CLI 9 files/166 随 CLI 删除（未删除其它测试绕过失败）。                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 方式一真实部署 / 黑盒 smoke（v0.9.1）     | `node scripts/init-config.mjs --config /tmp/... --data-dir /tmp/... --host 127.0.0.1 --port 13401 --gateway-host 127.0.0.1 --gateway-port 18080` → `DEVDOCK_CONFIG=... node dist/server/index.js` → smoke                                                                                                                                                                                                                                                                                       | **通过**：init-config 输出 32 字符 token（仅本次）、config 0600（/tmp ext4）、dataDir 指向 /tmp；服务启动后 `/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.9.1",...}`；`/` 门户 200、`/devdock/` 200（`<base href="/devdock/">`）、`/mcp` 无 token **401** / Bearer token **200**；**smoke All 20 checks passed**（新增 MCP initialize/tools-list/tools-call/get_status；portal/workbench/token/仓库/数学/代理/SSE/WS/SSRF 等原 19 项保留）；`health=ok v0.9.1 · repo=handbook docs=13`；测试端口/临时目录已清理。                                                                                                                                                                                                               |
+| `init-config` 实测（v0.9.1）              | `tests/server/init-config.test.ts`（8 tests）+ 手工验证：默认/全参数/`--force`/幂等/已有 token/已有无 token/非法参数/损坏 YAML/`DEVDOCK_CONFIG`/`DEVDOCK_API_TOKEN`                                                                                                                                                                                                                                                                                                                             | **8/8 tests 通过**；默认生成 `~/.config/devdock/config.yaml`（/tmp 下 0600）、32 字符随机 token 只打印一次、`dataDir=~/.devdock`、`127.0.0.1:3001`、`0.0.0.0:80`、`/devdock`；全参数（config/data-dir/host/port/gateway-host/gateway-port/workbench-path）与 `DEVDOCK_CONFIG` 生效；已有 token 默认不覆盖/不重印；`--force` 只改 token（保留其它字段）；已有无 token 补写并保留字段；非法端口/相等端口/非法 workbench/未知参数/缺值 exit 1 且不写坏文件；WSL DrvFs 警告实际权限、/tmp 真实 0600。                                                                                                                                                                                                                                                  |
+| MCP 协议实测（v0.9.1）                    | 官方 `@modelcontextprotocol/sdk` 1.32.3；`tests/server/mcp.test.ts`（14 tests）+ 真实 dist 隔离实例 curl/Python 实测                                                                                                                                                                                                                                                                                                                                                                            | **通过**：网关 `POST /mcp`（及 `/mcp/`）stateless Streamable HTTP + JSON 响应（无 session）；initialize → `serverInfo={name:"sciwork",version:"0.9.1"}`；`tools/list` 17 个工具（10 docs + 6 proxy + 1 system）；tools/call 的 search_docs/list_doc_repos/get_status/create_proxy_route 等均成功，`update_proxy_route` 入参 `{id, route}`；配置 token 时缺/错 token **401**（-32001 + WWW-Authenticate）、无 token 配置仅回环（远程 403 -32003，由 auth 单测覆盖）；非 POST **405**；坏 JSON/空 body 400；>1MiB 413；错误 `isError:true` 脱敏（不泄漏堆栈/token/路径）；`/mcp`、`/mcp/*` 用户路由创建被拒 **400 ROUTE_PREFIX_RESERVED**，root 用户路由也不截获 `/mcp`；MCP 与 HTTP 共享同一组 service 实例（双向可见）；GET 等非 POST 不进入代理。 |
+| 根 Dockerfile 单应用（v0.9.1）            | 根 `Dockerfile`（node:22-alpine、pnpm 10.18.0、`pnpm install --frozen-lockfile` → `pnpm build` → 生产依赖；runtime git/ssh；`DEVDOCK_CONFIG=/config/sciwork.yaml`；CMD `node dist/server/index.js`）；`docker build -t sciwork:local .`；宿主机 `init-config --config <宿主机>/sciwork.yaml --data-dir /data --host 0.0.0.0 --port 13001 --gateway-host 0.0.0.0 --gateway-port 80`；`docker run -p 18080:80 -p 127.0.0.1:13001:13001 -v <config-dir>:/config -v <data-dir>:/data sciwork:local` | **通过（真实构建/短测）**：`docker build` 成功，镜像 **404,807,326 B（约 405 MB）**；容器 `/app/package.json` version **0.9.1**；生产 `node_modules` 无 vite/tsup/typescript/vitest/react，better-sqlite3 原生可用；`/api/v1/health` 200 v0.9.1；`/` 200；`/devdock/` 200 且 base `/devdock/`；无 token `/devdock/api/v1/docs/stats` 401、带 token 200；`/mcp` POST ping 无 token/错 token 401（-32001）、Bearer 或 x-api-token 200、initialize 200（serverInfo sciwork/0.9.1）、GET 405；控制端 13001 直连同样 401/200；`docker rm -f` 清理、临时 config/data 删除、端口释放；旧容器/端口未动                                                                                                                                                     |
+| 文档自检 / 格式（v0.9.1）                 | `node scripts/check-docs.mjs`；`pnpm exec prettier --check README.md docs`                                                                                                                                                                                                                                                                                                                                                                                                                      | docs/guide **7 篇**；示例 **13 篇**/88 `.md` 链接/4 图片/2 SVG；README/指南本地链接 **163**；**0 errors / 0 warnings**；文档 Prettier 通过；全仓 `pnpm exec prettier --check .`、`pnpm lint`（0 error/0 warning）通过                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **v0.8.0 全量验收基线（历史）**           | 2026-12-22 WSL，Node 26.15.1 / pnpm 12.30.1；`pnpm -r typecheck/lint/test/build`；CLI/Docker/smoke                                                                                                                                                                                                                                                                                                                                                                                              | 安装通过；typecheck 37s；lint 111s（0 err/0 warn）；**61 files / 783 tests**（shared 1/10、core 17/297、server 14/134、**cli 9/166**、web 20/176）；build 9s；server 317,720 B（gzip 80,243 B）；CLI 43,296 B + 48 dist 文件（v0.8 有 CLI，v0.9 已删除）；web JS 444,095 B / CSS 198,007 B；smoke **19/19**；Docker 镜像 `sciwork:local` **396,263,482 B**（约 396 MB，node:22-alpine）；Docker 短测/`/gitea` 路由/ROOT_URL/门户卡片通过                                                                                                                                                                                                                                                                                                           |
+| v0.7.0 / v0.6.x 历史基线                  | 见 CHANGELOG 对应版本                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | v0.6.1: 54 files/718 tests；v0.6.0: 36 张截图/主题 40 测试；v0.7.0: 61 files/783 tests、19 smoke、门户/工作台 base 等（v0.8 延续）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-> **说明**：v0.9.0 删除 CLI（`apps/cli`、`@devdock/cli`）并合并为单应用；上表 v0.8.0 的 CLI 数字/构建路径/命令仅为历史基线，**不再作为 v0.9.0 使用方式**。v0.9.0 行为本轮最终实测；v0.3.0 及更早 Docker/Postgres e2e 仅保留 CHANGELOG 历史。
+> **说明**：v0.9.1 仅将 Docker 改为根 `Dockerfile` 单应用（移除多容器/旧部署脚本）并更新版本；核心代码、API、MCP、配置与数据行为与 v0.9.0 相同。上表 v0.9.1 均为本轮最终实测；v0.9.0/v0.8.0 及更早的 CLI/Docker 方案仅 CHANGELOG 历史。
 
 ## 相关文档
 
@@ -743,9 +774,9 @@ pnpm run deploy-docker.mjs help   # 可选 Docker 脚本帮助
 - [GitHub / Gitea 文档仓库导入（Web / curl）](docs/guide/docs-import.md)
 - [故障排查（方式一 / systemd / 工作台 / MCP / 旧 CLI 迁移）](docs/guide/troubleshooting.md)
 - [安全边界（token/MCP/SSRF/Docker/加固）](docs/guide/security.md)
-- [Docker 部署说明（可选，sciwork + Gitea）](dockers/README.md)
+- [Docker 部署（可选，根 Dockerfile 单应用）](#docker-部署可选v091)、[`Dockerfile`](Dockerfile)、[`.dockerignore`](.dockerignore)
 - [示例文档库导览](docs/sample/README.md)
-- [`scripts/init-config.mjs`](scripts/init-config.mjs)、[`scripts/check-docs.mjs`](scripts/check-docs.mjs)、[`scripts/deploy-docker.mjs`](scripts/deploy-docker.mjs)
+- [`scripts/init-config.mjs`](scripts/init-config.mjs)、[`scripts/check-docs.mjs`](scripts/check-docs.mjs)
 - [`.env.example`](.env.example)、[`CHANGELOG.md`](CHANGELOG.md)
 
 > 仓库当前未附带 `LICENSE` 文件；在维护者明确许可证之前，请勿默认其可对外再分发。问题反馈时请先脱敏（不要贴 `config.yaml`、token、MCP 配置或未脱敏日志）。

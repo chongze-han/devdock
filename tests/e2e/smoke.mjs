@@ -334,7 +334,7 @@ try {
     });
     assert.equal(initialized.response.status, 200, initialized.text);
     assert.equal(initialized.json?.result?.serverInfo?.name, 'sciwork');
-    assert.equal(initialized.json?.result?.serverInfo?.version, '0.9.0');
+    assert.equal(initialized.json?.result?.serverInfo?.version, '0.9.1');
     assert.equal(initialized.response.headers.get('mcp-session-id'), null, 'stateless MCP');
 
     const ping = await mcpRpc('ping');
@@ -369,7 +369,7 @@ try {
     const statusPayload = JSON.parse(status.json?.result?.content?.[0]?.text ?? 'null');
     assert.equal(statusPayload?.status, 'ok');
     assert.equal(statusPayload?.name, 'sciwork');
-    assert.equal(statusPayload?.version, '0.9.0');
+    assert.equal(statusPayload?.version, '0.9.1');
   });
 
   let repoCard;

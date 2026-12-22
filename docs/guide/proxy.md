@@ -149,8 +149,8 @@ curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
 # 等价 Web：/routes → 名称 gitea、前缀 /gitea、上游 http://127.0.0.1:3000、勾选去掉前缀、健康 /api/healthz
 ```
 
-- 添加后：`/gitea/` 200（或安装向导）；门户 `/` 立即出现 `gitea` 卡片；`curl -I http://127.0.0.1/gitea/`（按实际网关端口）；`GET /api/v1/proxy/routes` 看健康/`lastError`。Gitea 首次安装访问 `http://<域名>/gitea/` 完成向导（SQLite；数据由 Gitea 管理；Docker 可选部署落 `dockers/data/gitea`）。
-- **Docker 可选部署**：sciwork 容器内用 compose 服务名 `gitea`，upstream 用 **`http://gitea:3000`**（不是宿主 `127.0.0.1:3000`）；健康路径仍 `/api/healthz`；用 Web `/routes` 或 curl 手动添加（不可用旧 CLI）。Gitea HTTP/SSH 默认仅绑宿主 `127.0.0.1:3000`/`2223`；外网 SSH 克隆需 `GITEA_SSH_BIND=0.0.0.0` 并放行防火墙。Gitea `ROOT_URL=${SCIWORK_PUBLIC_URL}/gitea/`、`DOMAIN`/`SSH_DOMAIN=${SCIWORK_PUBLIC_HOST}`（`dockers/compose.yaml` 已设，`PUBLIC_URL_DETECTION=never` 防止被网关 Host 带偏）；完整见 [`dockers/README.md`](../../dockers/README.md)。
+- 添加后：`/gitea/` 200（或安装向导）；门户 `/` 立即出现 `gitea` 卡片；`curl -I http://127.0.0.1/gitea/`（按实际网关端口）；`GET /api/v1/proxy/routes` 看健康/`lastError`。Gitea 首次安装访问 `http://<域名>/gitea/` 完成向导（SQLite；数据由 Gitea 自身管理）。
+- **Docker 可选部署（根 Dockerfile 单应用）**：Gitea 等外部服务自行运行；sciwork 镜像只含 sciwork。容器内可达的 Gitea 地址才可作为 upstream（Gitea 在宿主机可用 `http://host.docker.internal:3000`，必要时 `docker run --add-host=host.docker.internal:host-gateway`；或宿主机内网 IP/其它地址）；不要写宿主 `127.0.0.1` 或其它容器服务名。健康路径 `/api/healthz`；Web `/routes` 或宿主机 curl 手动添加。Gitea `ROOT_URL` 与外部访问一致（带子路径时用 `stripPrefix: true`）；Gitea 的 HTTP/SSH/认证/防火墙由 Gitea 自身配置。详见 [README Docker 部署](../../README.md#docker-部署可选v091)。
 - **SSH/克隆**：Web 克隆 URL 带 `/gitea` 前缀（由 Gitea `ROOT_URL` 决定）；SSH 地址/端口由 Gitea 配置并在防火墙放行；sciwork 只代理 HTTP/WS，不代理 git SSH。
 - 根路由示例（兼容 host/root 路由；会覆盖根门户）：`{"name":"root-site","host":"app.localhost","prefix":"/","upstreams":["http://127.0.0.1:9000"]}`；无 host 的 `/` 同样覆盖根门户。想恢复门户删除该根路由即可。
 - Gitea 等**用户路由没有 sciwork 认证**（默认网关 0.0.0.0:80 对网络可见）；请用 Gitea 自身登录/授权、TLS、防火墙/前置认证；不要依赖 sciwork token 保护用户路由。
@@ -170,10 +170,12 @@ curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
     allowedUpstreamHosts: ['gitea.example.com', '*.internal.example.com', '10.0.0.0/8']
   ```
 
-## 10. Docker 可选部署的路由注意
+## 10. Docker 可选部署的路由注意（根 Dockerfile 单应用，v0.9.1）
 
-- 无 CLI：Docker 下同样在 Web `/routes` 或 server 本机 curl（`http://127.0.0.1:${SCIWORK_CONTROL_PORT:-3001}/api/v1/proxy/routes`，token 在 `dockers/config/sciwork.yaml`）添加 `/gitea`，upstream 用 `http://gitea:3000`、`stripPrefix: true`、健康 `/api/healthz`。
-- 数据/配置在 `dockers/data`、`dockers/config`；`/devdock`、`/mcp` 保留前缀同样生效；Gitea `ROOT_URL`/`PUBLIC_URL`/SSH 与迁移说明见 [`dockers/README.md`](../../dockers/README.md)。Docker 不自动创建路由；不含 act_runner。
+- Docker 仅可选的**根 `Dockerfile` 单应用 `sciwork` 镜像**（无其它服务容器/旧多容器部署）；Gitea 等外部服务自行运行。`/devdock`、`/mcp` 保留前缀与方式一相同；Docker 不自动创建路由；方式一（Node/systemd）仍为主推。
+- 用 Web `/routes` 或宿主机 curl 调控制端（`http://127.0.0.1:3001/api/v1/proxy/routes`；控制口只映射宿主回环；token 在 `<config-dir>/sciwork.yaml`）添加 `/gitea`。
+- upstream 必须是**容器内可达的 Gitea 地址**：例如 `http://host.docker.internal:3000`（Linux 可加 `--add-host=host.docker.internal:host-gateway`）或宿主机内网 IP/其它可达地址；**不要**写宿主 `127.0.0.1` 或任何其它容器服务名。`stripPrefix: true`、健康 `/api/healthz` 与方式一相同（Gitea ROOT_URL 带子路径时）；Gitea 的 ROOT_URL/SSH/登录由外部 Gitea 负责。
+- 容器内配置 `/config/sciwork.yaml`（`DEVDOCK_CONFIG`）、数据 `/data`（挂载 `<config-dir>:/config`、`<data-dir>:/data`）；网关 80 对所需网络暴露，控制端 3001 仅宿主回环；完整构建/运行/挂载见 [README Docker 部署](../../README.md#docker-部署可选v091) 与 [installation §7](./installation.md#7-docker-部署可选v091)。
 
 ## 11. 相关阅读
 
@@ -182,4 +184,4 @@ curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
 - [配置参考](./configuration.md)（`gateway.*`、`security.allowedUpstreamHosts`、TLS、`workbenchPath`）
 - [安全边界](./security.md)（SSRF、网关认证、保留前缀）
 - [故障排查](./troubleshooting.md)（502/504/403/404/503、Gitea 裸页/ROOT_URL、`/mcp` 保留前缀）
-- [`dockers/README.md`](../../dockers/README.md)（可选 Docker：手动 `/gitea`、Gitea 安装/迁移）
+- [README：Docker 部署（可选，根 Dockerfile 单应用）](../../README.md#docker-部署可选v091)（挂载 `/config/sciwork.yaml`、`/data`；外部 Gitea 手动 `/gitea`）

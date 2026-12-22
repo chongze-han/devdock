@@ -1,8 +1,8 @@
 # 文档库、索引与搜索
 
-> 适用于 sciwork **0.9.x**。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub/Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)；Docker 可选部署见 [`dockers/README.md`](../../dockers/README.md)。
+> 适用于 sciwork **0.9.x**。示例文档见 [docs/sample/](../sample/README.md)；导入 GitHub/Gitea 仓库见 [docs-import.md](./docs-import.md)；代理见 [proxy.md](./proxy.md)；Docker 可选部署见 [README Docker 章节](../../README.md#docker-部署可选v091) 与根 [`Dockerfile`](../../Dockerfile)（单应用 sciwork 镜像，无其它服务容器）。
 
-sciwork 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机并索引进 SQLite，提供中文可用的全文搜索与 KaTeX 数学渲染。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher；**v0.9.0 无 CLI**——用 Web 工作台、HTTP API 或 MCP 工具管理文档仓库与索引。
+sciwork 把 **GitHub / Gitea 文档仓库**中选定的文件夹检出到本机并索引进 SQLite，提供中文可用的全文搜索与 KaTeX 数学渲染。**索引与搜索全部在本机完成**，不调用外部搜索服务，也不会上传文档。v0.4.0 起文档来源只有仓库，不再索引本地 Markdown 目录、没有 `docs.roots`/`docs.watch`、没有文件 watcher；**v0.9.x 无 CLI**——用 Web 工作台、HTTP API 或 MCP 工具管理文档仓库与索引。
 
 ## 1. 数据流与入口
 

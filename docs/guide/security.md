@@ -2,7 +2,7 @@
 
 > 适用于 sciwork **0.9.x**。相关：[README](../../README.md) · [配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README MCP 章节](../../README.md#mcp-服务)。
 
-sciwork 是一个**单用户、本地优先、也可直接服务器部署**的文档与代理工具，不是面向公网的多租户平台。**v0.9.0 为单应用、无 CLI 版本**；MCP（`/mcp`）与 HTTP 管理 API 复用同一 `server.apiToken` 与同一组 feature services。v0.7.0 起新配置默认网关 `0.0.0.0:80`（对网络可见）、控制 API/Web/MCP 仍只监听 `127.0.0.1:3001`（仅本机）；已有配置的显式值保留。
+sciwork 是一个**单用户、本地优先、也可直接服务器部署**的文档与代理工具，不是面向公网的多租户平台。**v0.9.1 为单应用、无 CLI 版本**（v0.9.0 单应用重构基线；Docker 在 v0.9.1 为根 Dockerfile 单应用）；MCP（`/mcp`）与 HTTP 管理 API 复用同一 `server.apiToken` 与同一组 feature services。v0.7.0 起新配置默认网关 `0.0.0.0:80`（对网络可见）、控制 API/Web/MCP 仍只监听 `127.0.0.1:3001`（仅本机）；已有配置的显式值保留。
 
 ## 1. 默认信任模型
 
@@ -13,7 +13,7 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 - **网关上的用户路由（Gitea、应用等）没有 sciwork 认证**：能访问网关端口并匹配路由的人即可访问；由各服务自身认证负责。工作台 API 与 `/mcp` 由 `apiToken` 保护；根 `/` 门户公开但只展示服务名称/前缀/host/健康摘要（不展示 upstream URL）。
 - 数据/配置/检出副本受操作系统文件权限保护；只信任你导入的仓库、文档内容与配置的 upstream URL。
 
-**默认不假设**：多用户隔离、不可信租户、公网级防护、不可信的网关 upstream/用户路由、不可信 Git 仓库/文档内容、对 Docker 主机或 Gitea 管理员凭据的保护。旧 v0.3.0 起 CLI 不再编排/管理 Docker/Gitea/runner；v0.8.0 起可选的 Docker Compose 部署（`dockers/`）由部署者管理；v0.9.0 的 Docker 同样可选。
+**默认不假设**：多用户隔离、不可信租户、公网级防护、不可信的网关 upstream/用户路由、不可信 Git 仓库/文档内容、对 Docker 主机或外部 Gitea 管理员凭据的保护。旧 v0.3.0 起 CLI 不再编排/管理 Docker；v0.9.1 的 Docker 仅可选的根 Dockerfile 单应用（无其它服务容器/旧多容器部署），由部署者管理。
 
 ## 2. 控制 API / Web / MCP 的访问控制
 
@@ -53,7 +53,7 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 
 ### 4.1 用户路由没有 sciwork 认证（默认对网络可见）
 
-- v0.9.0 新配置网关默认 `0.0.0.0:80`；任何能访问网关端口并匹配用户路由的人都能使用（包括你挂的 Gitea/内部服务）。只想本机使用请 `gatewayHost: 127.0.0.1`（并自选端口）；服务器请用防火墙/安全组、TLS、前置认证。
+- 新配置（v0.7.0 起，v0.9.x 沿用）网关默认 `0.0.0.0:80`；任何能访问网关端口并匹配用户路由的人都能使用（包括你挂的 Gitea/内部服务）。只想本机使用请 `gatewayHost: 127.0.0.1`（并自选端口）；服务器请用防火墙/安全组、TLS、前置认证。
 - **内置工作台 API/`/mcp` 有 token**（见 §2）；工作台静态/根门户本身无认证；`/devdock`、`/mcp` 为保留前缀；根路由可覆盖门户（由你配置）。Gitea 登录/授权/2FA、SSH 访问控制由 Gitea 自身负责。
 - 对公网建议 Caddy/Nginx 在 443 终止 TLS → 网关（或 `server.tls`）；控制 API 3001 不直接暴露；仅放行必需端口；不要在网关后挂无认证的敏感内部服务。
 
@@ -63,38 +63,39 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 - 请求头：剥离逐跳头；`X-Forwarded-*` 明确边界；自定义头不能覆盖保留头；`x-request-id` 校验；请求体上限 `gateway.maxBodyBytes`（默认 10MiB，413）；超时 `upstreamTimeoutMs`；错误不泄露堆栈/内部细节；WS 与 HTTP 同一套策略，`permessage-deflate` 不协商；SSE 不缓冲。
 - 边界：不是通用出口防火墙；upstream 自身发起的请求不由网关策略覆盖；文档仓库导入/MCP 仓库工具是显式 git 出站（不受 SSRF 白名单限制）；不要把 API/MCP/仓库导入暴露给不可信输入。
 
-### 4.3 可选 Docker Compose 部署（`dockers/`）
+### 4.3 可选 Docker 部署（根 Dockerfile 单应用，v0.9.1）
 
-- Docker 是可选方式（`pnpm run deploy-docker.mjs`，sciwork + Gitea；**无 CLI**）；主推方式一 Node。Docker `.env`/`config/sciwork.yaml`（0600，含 token）/`data/{sciwork,gitea}` 由部署脚本/部署者管理；不要提交或外传；备份加密。
-- 默认暴露：sciwork 网关 80 对网络可见；控制 API 仅绑宿主 `127.0.0.1`；Gitea HTTP/SSH 默认仅 `127.0.0.1:3000`/`2223`（外网 SSH 克隆需 `GITEA_SSH_BIND=0.0.0.0` 并防火墙保护）；Gitea 管理员在首次安装向导设置、由 Gitea 自身认证；无 act_runner。
-- Gitea `ROOT_URL=${SCIWORK_PUBLIC_URL}/gitea/`、`DOMAIN`/`SSH_DOMAIN=${SCIWORK_PUBLIC_HOST}`，`PUBLIC_URL_DETECTION=never`；`SCIWORK_PUBLIC_URL/HOST` 必须与实际访问一致；HTTPS 建议 Caddy/Nginx 终止 TLS 或自行配置；Compose 不解决 DNS/ICP 备案（`henize.icu` 当前根无解析、`www` 被阿里云 ICP 403）。
-- 手动 `/gitea` 路由（Web `/routes` 或 curl；`upstream http://gitea:3000`、stripPrefix、`/api/healthz`）；**不会自动创建任何用户路由**；旧 Gitea 数据迁移前备份、复制 `/data` → `dockers/data/gitea`、`chown -R 1000:1000`、不要覆盖已有数据；完整见 [`dockers/README.md`](../../dockers/README.md)。
+- Docker 是**可选**的根 `Dockerfile` 单应用镜像（`docker build -t sciwork:local .`）：只运行 sciwork（文档库/搜索/工作台/网关/MCP/代理）；**不包含其它服务容器、多容器部署或部署脚本**；主推方式一 Node/systemd。Gitea 等由你自行运行，sciwork 通过手动 `/gitea` 路由接入（不自动创建）。
+- **挂载与权限**：宿主 `<config-dir>:/config`（容器内 `/config/sciwork.yaml`，`DEVDOCK_CONFIG`，0600、含 `server.apiToken`）与 `<data-dir>:/data`（`devdock.db`、`repos/`）；权限/属主/备份由部署者负责，不要提交/外传或放进公开备份；`docker inspect`/`docker cp` 可能暴露 token；备份加密。可把 config 目录以只读方式挂载（启动时只读即可），data 目录必须可写。
+- **暴露面**：容器内以 root 运行（可绑定 80/读写挂载）；只把网关 `80` 暴露给所需网络；控制端 `-p 127.0.0.1:3001:3001` 仅宿主回环，**不要**映射到 `0.0.0.0`，也不要暴露 Docker socket。工作台 API（`/devdock/api/*`，health 豁免）与 `/mcp` 由 `server.apiToken` 保护；`/devdock`、`/mcp` 保留前缀；**用户路由（Gitea 等）无 sciwork 认证**，由外部服务自身认证 + 防火墙/TLS/前置认证；门户公开信息同方式一（不显示 upstream URL）。
+- **Gitea/外部服务**：Gitea 不在本镜像/本仓库中运行；upstream 必须是**容器内可达的 Gitea 地址**（Gitea 在宿主机可用 `http://host.docker.internal:3000`，Linux 可加 `--add-host=host.docker.internal:host-gateway`；或宿主机内网 IP/其它地址）；Gitea `ROOT_URL`/登录/SSH/管理员凭据/SSH 端口与防火墙由 Gitea 自行负责；带子路径时 sciwork 路由用 `stripPrefix: true`、健康 `/api/healthz`；手动 `/gitea` 用 Web 或 curl。
+- **HTTPS/域名**：建议 Caddy/Nginx 在 443 终止 TLS 后反代到宿主 80（`/mcp`、`/devdock`、`/gitea` 路径与 `Authorization`/`x-api-token` 头透传），或自行在前端终止；DNS/ICP 备案/证书由部署者解决。镜像/基础镜像/系统包/tag 的更新与漏洞巡检由部署者负责；不要挂载 Docker socket；容器内以 root 运行是默认行为（非 root 运行需自行调整端口/挂载权限）。
+- **验证（v0.9.1，已通过）**：根 Dockerfile 真实 `docker build` 成功，镜像 **404,807,326 B（约 405 MB）**；容器内 `/app/package.json` version **0.9.1**；隔离挂载 `/config`、`/data` 后 health 0.9.1、`/` 门户 200、`/devdock/` base、无 token stats 401/带 token 200、`/mcp` 401/initialize/ping/GET 405、控制端直连 401/200、清理/端口释放均通过（详见 [README 验证表](../../README.md#验证方法与结果)）。
 
 ## 5. TLS、网络与部署加固
 
 - 默认不启用 TLS（网关 80 明文 HTTP）。公网/服务器建议 **443 HTTPS**：Caddy/Nginx 终止 TLS → 网关 `127.0.0.1:80`，或 `server.tls`（手工证书；控制端与网关同时 HTTPS；WS `wss`；无 ACME/自动续期/热加载；续期后重启）；HSTS 仅 TLS 时发送；TLS 不替代 token/CORS/网络隔离；网关→upstream 默认 HTTP。
-- 防火墙/安全组只放行必需端口（通常 80/443，SSH 按需）；**不要直接暴露控制端 3001**；80 非 root 用 `CAP_NET_BIND_SERVICE`（systemd `AmbientCapabilities`）或前置代理。DNS 解析/ICP 备案/证书需自行解决，Compose/示例不代办。
+- 防火墙/安全组只放行必需端口（通常 80/443，SSH 按需）；**不要直接暴露控制端 3001**；80 非 root 用 `CAP_NET_BIND_SERVICE`（systemd `AmbientCapabilities`）或前置代理。DNS 解析/ICP 备案/证书需自行解决，Docker/示例不代办。
 - **systemd 加固**（主题：运行用户最小权限、NoNewPrivileges、PrivateTmp、ProtectHome、ProtectSystem=strict、ProtectKernel*/ControlGroups、RestrictSUIDSGID、LockPersonality、ReadWritePaths=dataDir）：示例见 [installation.md §5](./installation.md#5-systemd-服务linux-服务器)；务必让 `ReadWritePaths` 仅包含 dataDir（和可选日志目录），`config.yaml` 0600 属主=运行用户、只读；不要以 root 前台跑（除非必要，如 80 无 capability 方案）。
 - `DEVDOCK_LOG_FILE` 写文件时设 0600/运行用户可写；journald 日志按系统配置保留/脱敏；日志不含 token（服务端 logger 脱敏）；不要在日志/错误里打印完整配置/token。
-- 共享机器：数据/检出副本权限、备份加密、退出登录/停止服务；共享浏览器清 `localStorage['devdock.apiToken']`；`.env`/`config.yaml`/`dockers/data` 不进 Git。
+- 共享机器：数据/检出副本权限、备份加密、退出登录/停止服务；共享浏览器清 `localStorage['devdock.apiToken']`；`.env`/`config.yaml` 与 Docker 挂载的 config/data 不进 Git。
 - 旧 `devdock.pid`/旧 CLI 的 daemon/pid 机制已删除；进程管理交给 systemd/supervisor；不要恢复旧 CLI 脚本绕过权限/日志。
 
 ## 6. 凭据与敏感文件
 
-| 项                                                               | 说明                                                                                                                                      |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `~/.config/devdock/config.yaml`（或 `/etc/sciwork/config.yaml`） | YAML 配置；可能含 `apiToken`、TLS 路径、upstream 白名单；`init-config` 写 0600、父目录 0700；不要提交/外传；编辑后保持 0600 属主=运行用户 |
-| `~/.devdock` / `/var/lib/sciwork`                                | `devdock.db`（WAL）、`repos/` 文档检出副本、可选 logs；按运行用户权限；备份加密；删除前确认路径                                           |
-| `.env.example` / `.env`                                          | 服务端 env 示例/本地覆盖；不含默认密钥但可能含 `DEVDOCK_API_TOKEN`；不自动加载；`.env` 不提交                                             |
-| 浏览器 `devdock.apiToken`                                        | Web/MCP 客户端 token；共享浏览器清除；轮换 token 后所有客户端更新                                                                         |
-| Gitea 管理员/数据库/SSH 密钥（Docker 可选）                      | 由 Gitea 安装向导/部署者管理；`dockers/data/gitea` 备份加密；不要放到 Git/公开日志                                                        |
-| Git 凭据（私有仓库）                                             | 用系统 credential helper/SSH；不要写入仓库 URL/日志；`docs` 仓库导入是显式出站，不经过 SSRF 白名单                                        |
-| Docker `.env`、`dockers/config/sciwork.yaml`、`dockers/data`     | 含公开地址/端口/token/数据；不要提交；权限/属主/备份由部署者负责                                                                          |
+| 项                                                                             | 说明                                                                                                                                      |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `~/.config/devdock/config.yaml`（或 `/etc/sciwork/config.yaml`）               | YAML 配置；可能含 `apiToken`、TLS 路径、upstream 白名单；`init-config` 写 0600、父目录 0700；不要提交/外传；编辑后保持 0600 属主=运行用户 |
+| `~/.devdock` / `/var/lib/sciwork`                                              | `devdock.db`（WAL）、`repos/` 文档检出副本、可选 logs；按运行用户权限；备份加密；删除前确认路径                                           |
+| `.env.example` / `.env`                                                        | 服务端 env 示例/本地覆盖；不含默认密钥但可能含 `DEVDOCK_API_TOKEN`；不自动加载；`.env` 不提交                                             |
+| 浏览器 `devdock.apiToken`                                                      | Web/MCP 客户端 token；共享浏览器清除；轮换 token 后所有客户端更新                                                                         |
+| Git 凭据（私有仓库）                                                           | 用系统 credential helper/SSH；不要写入仓库 URL/日志；`docs` 仓库导入是显式出站，不经过 SSRF 白名单                                        |
+| Docker 挂载 `<config-dir>`（`/config/sciwork.yaml`）与 `<data-dir>`（`/data`） | 含 token/数据库/仓库；权限/属主/备份由部署者负责；不要提交/外传；`docker inspect` 可能暴露 token；外部 Gitea 管理员/SSH 由 Gitea 自行管理 |
 
 ## 7. 明确不做（非目标）
 
 - 多用户账户、OIDC/LDAP/OAuth 登录、RBAC/细粒度权限、团队/多租户隔离、审计/计费；
-- 运行时 CLI（v0.9 已删除）与容器编排 API（无 `up/down/restart/logs` 命令；可选 Docker 只提供部署文件/脚本）；act_runner/Postgres 管理；Git 镜像同步；
+- 运行时 CLI（v0.9 已删除）与容器编排 API；Docker 仅可选的根 Dockerfile 单应用镜像（无其它服务容器/部署脚本/自动路由）；其它数据库/服务托管；Git 镜像同步；
 - 公网级 WAF、速率限制、IP 黑名单、DDoS、网关用户路由认证、MCP 工具级权限/配额/审计（MCP 与 HTTP 同 token 权限；不做每工具授权）；
 - Kubernetes/Helm/多机高可用/副本复制/自动故障切换；
 - ACME/Let's Encrypt 自动签发/续期/热加载（手工证书或前置反代）；
@@ -112,17 +113,17 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 - [ ] 服务器优先 Caddy/Nginx 443 TLS → 网关，或 `server.tls`；用户路由（Gitea 等）自身登录/授权/2FA、SSH 访问控制；能加前置认证就加。
 - [ ] 不暴露 `/api/docs`、`/api/v1`、`/mcp` 到不可信网络；MCP 只给可信客户端；共享机器禁用/清除浏览器 token；检查 Swagger 可打开但调用仍要 token。
 - [ ] `security.allowedUpstreamHosts` 最小化（避免通配/过宽 CIDR）；不把内部无认证服务挂公网网关；SSRF 显式白名单是信任决策。
-- [ ] `config.yaml` 0600、属主=运行用户；`.env`/`dockers/data`/`dockers/config` 不进 Git；备份加密；`dataDir` 可写；`DEVDOCK_LOG_FILE` 权限/脱敏。
+- [ ] `config.yaml` 0600、属主=运行用户；`.env`、Docker 挂载的 `<config-dir>`/`<data-dir>` 不进 Git；备份加密；`dataDir` 可写；`DEVDOCK_LOG_FILE` 权限/脱敏。
 - [ ] systemd 加固项（NoNewPrivileges/ProtectSystem=strict/PrivateTmp/ReadWritePaths/限制 capability）；非 root 80 用 `CAP_NET_BIND_SERVICE`；定期更新 Node/pnpm/依赖/镜像/Gitea。
-- [ ] Docker 可选：`.env`/config/data 权限、Gitea 管理员强密码/2FA、SSH 仅按需 `GITEA_SSH_BIND=0.0.0.0`、`SCIWORK_PUBLIC_URL` 正确；旧 Gitea 迁移先备份不覆盖；不要把 `.env`/token 提交。
-- [ ] 私有仓库用 credential helper/SSH；定期检查旧 v0.2 config/compose 残余凭据；旧 Docker 容器/卷由你处理。
-- [ ] 清理前确认绝对路径；`rm -rf` 不可恢复；旧 Docker 容器/卷由你评估；不要动不属于你的 `devdock-gitea-1`/`devdock-runner-1` 等参考容器。
+- [ ] Docker 可选（根 Dockerfile 单应用）：`<config-dir>/sciwork.yaml` 0600、`<data-dir>` 权限/备份；仅映射网关 80 与宿主回环控制 3001；不挂 Docker socket；外部 Gitea 自行负责强密码/2FA/SSH 防火墙；不要把 token/config/data 提交或放进公开镜像/备份。
+- [ ] 私有仓库用 credential helper/SSH；定期检查旧 v0.2 配置残余凭据；旧 Docker 容器/卷由你处理。
+- [ ] 清理前确认绝对路径；`rm -rf` 不可恢复；旧 Docker 容器/卷/挂载目录由你评估；不要动不属于你的旧容器。
 
 ## 9. 相关阅读
 
 - [README：安全边界与已知限制](../../README.md#安全边界)
 - [README：MCP 服务](../../README.md#mcp-服务)
 - [配置参考](./configuration.md)（token、TLS、`workbenchPath`、env）
-- [反向代理](./proxy.md)（SSRF、保留前缀、手动 `/gitea`、Docker upstream）
+- [反向代理](./proxy.md)（SSRF、保留前缀、手动 `/gitea`、Docker upstream 可达地址）
 - [故障排查](./troubleshooting.md)（401/403/令牌/MCP/证书/旧 CLI 迁移）
-- [`dockers/README.md`](../../dockers/README.md)（可选 Docker 安全/备份/迁移）
+- [README：Docker 部署（可选，根 Dockerfile 单应用）](../../README.md#docker-部署可选v091)（挂载/权限/外部 Gitea 可达地址）

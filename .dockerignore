@@ -1,7 +1,6 @@
-# BuildKit Dockerfile-specific ignore list for dockers/Dockerfile.
-# Build context is the repository root; keep only the single-package sources +
+# Build context = repository root. Keep only the single-package sources and
 # lockfile needed for `pnpm install --frozen-lockfile` and `pnpm build`
-# (tsup -> dist/server, vite -> dist/public).
+# (tsup -> dist/server, vite -> dist/public); Dockerfile is never ignored.
 
 # VCS / editor / CI / local agent state
 .git
@@ -17,21 +16,22 @@
 .DS_Store
 Thumbs.db
 
-# Documentation, tests, deploy scripts and runtime data not needed to build the image
+# Documentation, tests, helper scripts and local deployment data not needed to build
 docs
 tests
 scripts
-dockers
-README.md
-CHANGELOG.md
 *.md
+CHANGELOG.md
+sciwork-config
+sciwork-data
+sciwork-docker
 .env
 .env.*
 
 # Installed dependencies and build outputs (rebuilt inside the builder stage)
-**/node_modules
-**/dist
-**/coverage
-**/*.tsbuildinfo
+node_modules
+dist
+coverage
+*.tsbuildinfo
 *.log
 tmp

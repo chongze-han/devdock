@@ -1,0 +1,23 @@
+{
+  "name": "@devdock/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared zod contracts, DTO types and constants for devdock",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "build": "node -e \"console.log('@devdock/shared is consumed from source')\""
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

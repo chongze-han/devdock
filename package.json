@@ -1,0 +1,36 @@
+{
+  "name": "devdock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地开发坞：Docker 服务编排、Markdown 文档库、中文全文搜索与热更新反向代理",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  },
+  "scripts": {
+    "devdock": "tsx apps/cli/src/index.ts",
+    "dev:server": "tsx watch apps/server/src/server.ts",
+    "dev:web": "pnpm --filter @devdock/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.8",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.5.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "ws": "^8.23.4"
+  }
+}

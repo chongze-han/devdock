@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import {
+  categoryFromPath,
+  decodeDocId,
+  devdockConfigSchema,
+  docIdSchema,
+  docListQuerySchema,
+  docSummarySchema,
+  encodeDocId,
+  normalizeCategory,
+  proxyHealthCheckSchema,
+  proxyRouteCreateSchema,
+  searchQuerySchema,
+  upstreamUrlSchema,
+} from '../src/index.js';
+
+describe('document helpers', () => {
+  it('encodes and decodes ids with unicode and slashes', () => {
+    const id = 'sample/research/科研 项目.md';
+    const encoded = encodeDocId(id);
+    expect(encoded).toBe('sample/research/%E7%A7%91%E7%A0%94%20%E9%A1%B9%E7%9B%AE.md');
+    expect(decodeDocId(encoded)).toBe(id);
+  });
+
+  it('validates doc ids and rejects traversal', () => {
+    expect(docIdSchema.safeParse('sample/a/b.md').success).toBe(true);
+    for (const bad of [
+      'sample/../a.md',
+      '/sample/a.md',
+      'sample\\a.md',
+      'onlyroot',
+      'sample//a.md',
+    ]) {
+      expect(docIdSchema.safeParse(bad).success, bad).toBe(false);
+    }
+  });
+
+  it('infers categories from path segments and frontmatter aliases', () => {
+    expect(categoryFromPath('research/project-alpha/README.md')).toBe('research');
+    expect(categoryFromPath('courses/ml/lecture.md')).toBe('course');
+    expect(categoryFromPath('literature/attention.md')).toBe('literature');
+    expect(categoryFromPath('books/ddia/ch1.md')).toBe('book');
+    expect(categoryFromPath('misc/note.md')).toBe('other');
+    expect(normalizeCategory('科研项目')).toBe('research');
+    expect(normalizeCategory('RESEARCH')).toBe('research');
+    expect(normalizeCategory('unknown')).toBeUndefined();
+  });
+
+  it('applies list query defaults and rejects unknown filters', () => {
+    expect(docListQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
+    expect(docListQuerySchema.parse({ page: '2', pageSize: '5', category: 'book' })).toMatchObject({
+      page: 2,
+      pageSize: 5,
+      category: 'book',
+    });
+    expect(docListQuerySchema.safeParse({ page: '0' }).success).toBe(false);
+    expect(docListQuerySchema.safeParse({ pageSize: '101' }).success).toBe(false);
+    expect(docListQuerySchema.safeParse({ directory: '../x' }).success).toBe(false);
+    expect(docListQuerySchema.safeParse({ evil: '1' }).success).toBe(false);
+  });
+
+  it('validates search queries and summary shape', () => {
+    expect(searchQuerySchema.parse({})).toEqual({ q: '', page: 1, pageSize: 20 });
+    expect(searchQuerySchema.parse({ q: '全文检索', tag: '项目' }).q).toBe('全文检索');
+    expect(searchQuerySchema.safeParse({ q: 'x'.repeat(201) }).success).toBe(false);
+    const summary = docSummarySchema.parse({
+      id: 'sample/research/a.md',
+      root: 'sample',
+      path: 'research/a.md',
+      directory: 'sample/research',
+      title: '标题',
+      category: 'research',
+      tags: ['项目'],
+      date: null,
+      description: null,
+      excerpt: '摘要',
+      size: 10,
+      mtimeMs: 1,
+      indexedAt: 1,
+    });
+    expect(summary.category).toBe('research');
+  });
+});
+
+describe('proxy schemas', () => {
+  it('normalizes route inputs and health defaults', () => {
+    const route = proxyRouteCreateSchema.parse({
+      name: 'Gitea',
+      host: 'Gitea.LocalHost',
+      prefix: '/gitea/',
+      upstreams: ['http://127.0.0.1:3000/'],
+      headers: { 'X-Custom': 'yes' },
+    });
+    expect(route).toMatchObject({
+      name: 'Gitea',
+      host: 'gitea.localhost',
+      prefix: '/gitea',
+      upstreams: ['http://127.0.0.1:3000'],
+      stripPrefix: false,
+      headers: { 'x-custom': 'yes' },
+      enabled: true,
+    });
+    const hc = proxyHealthCheckSchema.parse({ enabled: false });
+    expect(hc).toMatchObject({ enabled: false, path: '/', intervalMs: 15000, timeoutMs: 3000 });
+  });
+
+  it('rejects reserved headers, bad upstreams, and traversal prefixes', () => {
+    const base = { name: 'a', upstreams: ['http://127.0.0.1:8080'] };
+    expect(
+      proxyRouteCreateSchema.safeParse({ ...base, headers: { Connection: 'x' } }).success,
+    ).toBe(false);
+    expect(
+      proxyRouteCreateSchema.safeParse({ ...base, headers: { 'X-Test': 'a\r\nb' } }).success,
+    ).toBe(false);
+    expect(proxyRouteCreateSchema.safeParse({ ...base, prefix: '/a/../b' }).success).toBe(false);
+    expect(
+      proxyRouteCreateSchema.safeParse({ ...base, upstreams: ['ftp://127.0.0.1'] }).success,
+    ).toBe(false);
+    expect(upstreamUrlSchema.safeParse('http://user:pass@localhost:3000').success).toBe(false);
+    expect(upstreamUrlSchema.safeParse('http://localhost:3000/api?x=1').success).toBe(false);
+    expect(upstreamUrlSchema.safeParse('https://internal.example/base').success).toBe(true);
+  });
+});
+
+describe('config schema', () => {
+  const minimal = {
+    dataDir: '/tmp/devdock',
+    docs: { roots: [{ name: 'notes', path: '/tmp/docs' }] },
+  };
+
+  it('fills defaults for server/gateway/security/gitea/runner', () => {
+    const config = devdockConfigSchema.parse(minimal);
+    expect(config.version).toBe(1);
+    expect(config.server).toMatchObject({ host: '127.0.0.1', port: 3001, gatewayPort: 8080 });
+    expect(config.gateway.maxBodyBytes).toBe(10 * 1024 * 1024);
+    expect(config.gitea.exposure).toEqual({ mode: 'path', pathPrefix: '/gitea' });
+    expect(config.runner.deploy).toBe(false);
+  });
+
+  it('enforces port, duplicate-root, runner and non-loopback token constraints', () => {
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        docs: {
+          roots: [
+            { name: 'a', path: '/a' },
+            { name: 'A', path: '/b' },
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        server: { host: '127.0.0.1', port: 8080, gatewayPort: 8080 },
+      }).success,
+    ).toBe(false);
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        runner: { deploy: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        gitea: {
+          deploy: true,
+          admin: { username: 'admin', email: 'admin@example.com', password: 'password123' },
+        },
+        runner: { deploy: true, autoGenerateToken: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        server: { host: '0.0.0.0' },
+      }).success,
+    ).toBe(false);
+    expect(
+      devdockConfigSchema.safeParse({
+        ...minimal,
+        server: { host: '0.0.0.0', apiToken: 'a-very-long-api-token' },
+      }).success,
+    ).toBe(true);
+  });
+});

@@ -368,7 +368,7 @@ describe('WebSocket upgrade proxy', () => {
     expect(record?.headers['x-forwarded-for']).toBe('203.0.113.5, 127.0.0.1');
     expect(record?.headers['x-forwarded-proto']).toBe('http');
     expect(record?.headers['x-forwarded-host']).toBe(`127.0.0.1:${port}`);
-    expect(record?.headers.host).toBe(upstream.host);
+    expect(record?.headers.host).toBe(`127.0.0.1:${port}`);
     expect(record?.headers.authorization).toBe('Bearer abc');
 
     // Client-initiated close code/reason reaches the upstream.

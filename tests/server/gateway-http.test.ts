@@ -200,8 +200,8 @@ describe('gateway HTTP forwarding', () => {
     // The spoofed X-Forwarded-Proto is replaced by the real socket protocol.
     expect(headers['x-forwarded-proto']).toBe('http');
     expect(headers['x-forwarded-host']).toBe(`127.0.0.1:${port}`);
-    // Host is rewritten to the upstream authority, not the gateway's.
-    expect(headers.host).toBe(upstream.host);
+    // Host is preserved so upstreams validate Origin/Host against the public authority.
+    expect(headers.host).toBe(`127.0.0.1:${port}`);
     // Hop-by-hop headers and headers named in Connection are not forwarded.
     expect(headers['x-secret-hop']).toBeUndefined();
     expect(headers['keep-alive']).toBeUndefined();
@@ -878,7 +878,7 @@ describe('gateway dynamic routing and health', () => {
     expect(viaHostBody.upstream).toBe('specific');
     expect(viaHostBody.headers['x-forwarded-host']).toBe('echo.localhost:9999');
     expect(viaHostBody.headers['x-specific']).toBe('1');
-    expect(viaHostBody.headers.host).toBe(specific.host);
+    expect(viaHostBody.headers.host).toBe('echo.localhost:9999');
 
     const viaOther = await rawHttpRequest(base, { path: '/x' });
     expect((JSON.parse(viaOther.text) as { upstream: string }).upstream).toBe('generic');

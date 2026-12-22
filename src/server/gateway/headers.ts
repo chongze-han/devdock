@@ -76,10 +76,13 @@ export interface ForwardRequestHeaderInput {
 
 /**
  * Build the headers sent upstream. `headers` comes from reply-from with
- * hop-by-hop headers already removed and `host` already set to the upstream
- * host; we keep that host and add route headers plus forwarding metadata.
- * Mandatory forwarding headers (x-request-id / X-Forwarded-*) win over custom
- * route headers with the same name so tracing stays trustworthy.
+ * hop-by-hop headers already removed; the client's original `Host` is
+ * preserved so upstreams that build absolute URLs or validate Origin against
+ * Host (e.g. Gitea CSRF checks) see the public authority. Falls back to the
+ * upstream host only when the client sent no Host. Adds route headers plus
+ * forwarding metadata; mandatory forwarding headers (x-request-id /
+ * X-Forwarded-*) win over custom route headers with the same name so tracing
+ * stays trustworthy.
  */
 export function applyForwardedRequestHeaders(
   input: ForwardRequestHeaderInput,
@@ -101,11 +104,12 @@ export function applyForwardedRequestHeaders(
   const originalHost = headerString(request.headers.host);
   if (originalHost !== undefined) {
     out['x-forwarded-host'] = originalHost;
+    out.host = originalHost;
   }
   out['x-request-id'] = String(request.id);
 
-  // reply-from sets `host` to the upstream host; keep it. Guard the fallback in
-  // case the header was lost so Node does not send the gateway's own host.
+  // Fall back to the upstream authority only when the client sent no Host so
+  // Node never forwards the gateway's own host.
   if (out.host === undefined) {
     try {
       out.host = new URL(targetUrl).host;
@@ -195,8 +199,9 @@ const WS_HANDSHAKE_HEADERS = new Set([
 
 /**
  * Build the upstream WebSocket handshake headers from the client's upgrade
- * request: custom route headers + X-Forwarded-* + x-request-id, host rewritten
- * to the upstream, subprotocols forwarded separately by the ws client.
+ * request: custom route headers + X-Forwarded-* + x-request-id, original Host
+ * preserved (falling back to the upstream host), subprotocols forwarded
+ * separately by the ws client.
  */
 export function buildWebSocketHeaders(
   request: IncomingMessage,
@@ -213,7 +218,7 @@ export function buildWebSocketHeaders(
     out[lower] = Array.isArray(value) ? value.join(', ') : value;
   }
 
-  out.host = targetHost;
+  out.host = request.headers.host ?? targetHost;
   for (const [name, value] of Object.entries(route.headers)) {
     out[name.toLowerCase()] = value;
   }

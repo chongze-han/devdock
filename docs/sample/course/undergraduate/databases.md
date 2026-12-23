@@ -2,7 +2,6 @@
 title: '数据库：事务与隔离级别'
 tags: ['课程', '数据库', '事务', '隔离级别']
 date: '2026-02-03'
-category: '课程笔记'
 description: '本科数据库课程复习笔记：ACID、并发异常、四种隔离级别与 MySQL/PostgreSQL 的实现差异。'
 ---
 

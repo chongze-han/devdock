@@ -65,7 +65,6 @@ describe.skipIf(!existsSync(SERVER_DIST))('built dist/server/index.js entry', ()
         '---',
         'title: Bundled Entry',
         'tags: [dist]',
-        'category: course',
         '---',
         '',
         '# Bundled Entry',

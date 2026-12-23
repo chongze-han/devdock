@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { docRepoViewSchema } from '@shared/index.js';
+import { docRepoViewSchema, type RepoCategoryView } from '@shared/index.js';
 import type { DocRepoRow } from '@server/core/db/index.js';
 import {
   buildDocRepoView,
@@ -20,6 +20,8 @@ const row: DocRepoRow = {
   sourceUrl: 'https://github.com/acme/handbook',
   ref: null,
   folder: 'docs',
+  categoryId: 'repo-cat-research',
+  autoRegisterTags: true,
   addedAt: 10,
   updatedAt: 20,
   lastSyncedAt: 30,
@@ -27,14 +29,26 @@ const row: DocRepoRow = {
   syncError: null,
 };
 
+const category: RepoCategoryView = {
+  id: 'repo-cat-research',
+  slug: 'research',
+  name: '科研仓库',
+  color: '#0969da',
+  sortOrder: 0,
+  createdAt: 1,
+  updatedAt: 2,
+  deletedAt: null,
+  repoCount: 2,
+};
+
 const docs: RepoDocSummary[] = [
-  { relPath: 'root.md', tags: ['shared', 'root'], category: 'research' },
-  { relPath: 'a/1.md', tags: ['shared', 'a'], category: 'course' },
-  { relPath: 'a/2.md', tags: ['a'], category: 'course' },
-  { relPath: 'a/b/3.md', tags: ['b'], category: 'literature' },
-  { relPath: 'a/b/c/4.md', tags: ['c', 'shared'], category: 'book' },
-  { relPath: 'x/5.md', tags: [], category: 'other' },
-  { relPath: 'x/6.md', tags: ['x'], category: 'other' },
+  { relPath: 'root.md', tags: ['shared', 'root'] },
+  { relPath: 'a/1.md', tags: ['shared', 'a'] },
+  { relPath: 'a/2.md', tags: ['a'] },
+  { relPath: 'a/b/3.md', tags: ['b'] },
+  { relPath: 'a/b/c/4.md', tags: ['c', 'shared'] },
+  { relPath: 'x/5.md', tags: [] },
+  { relPath: 'x/6.md', tags: ['x'] },
 ];
 
 describe('buildRepoFolderTree', () => {
@@ -51,9 +65,9 @@ describe('buildRepoFolderTree', () => {
 
   it('includes intermediate folders that only contain deeper documents', () => {
     const tree = buildRepoFolderTree([
-      { relPath: 'deep/only/file.md', tags: [], category: 'other' },
-      { relPath: 'deep/only/other.markdown', tags: [], category: 'other' },
-      { relPath: 'top.md', tags: [], category: 'other' },
+      { relPath: 'deep/only/file.md', tags: [] },
+      { relPath: 'deep/only/other.markdown', tags: [] },
+      { relPath: 'top.md', tags: [] },
     ]);
     expect(tree.rootDocs).toBe(1);
     expect(tree.folders).toEqual([
@@ -68,8 +82,8 @@ describe('buildRepoFolderTree', () => {
 });
 
 describe('buildDocRepoView', () => {
-  it('aggregates metadata, counts, categories, unique tags, folders and rootDocs', () => {
-    const view = buildDocRepoView(row, docs);
+  it('aggregates metadata, counts, category, tag definition count, folders and rootDocs', () => {
+    const view = buildDocRepoView(row, docs, { category, activeTagCount: 5 });
     expect(docRepoViewSchema.parse(view)).toEqual(view);
     expect(view).toMatchObject({
       name: 'handbook',
@@ -87,14 +101,16 @@ describe('buildDocRepoView', () => {
       lastSyncedAt: 30,
       lastCommit: 'abcdef1234567890',
       syncError: null,
+      category,
+      autoRegisterTags: true,
       rootDocs: 1,
     });
     expect(view.counts).toEqual({
       docs: 7,
       folders: 4,
-      tags: 6,
-      categories: { research: 1, course: 2, literature: 1, book: 1, other: 2 },
+      tags: 5,
     });
+    expect(view).not.toHaveProperty('categoryId');
     expect(view.folders).toEqual(buildRepoFolderTree(docs).folders);
     // FTS docs, missing folder prefixes and duplicates must not leak into the view.
     expect(view.counts.folders).toBe(view.folders.length);
@@ -102,14 +118,24 @@ describe('buildDocRepoView', () => {
 
   it('returns zeroed counts for a repository that has not been indexed yet', () => {
     const view = buildDocRepoView(
-      { ...row, lastSyncedAt: null, lastCommit: null, syncError: 'boom' },
+      {
+        ...row,
+        categoryId: null,
+        autoRegisterTags: false,
+        lastSyncedAt: null,
+        lastCommit: null,
+        syncError: 'boom',
+      },
       [],
+      { category: null, activeTagCount: 0 },
     );
     expect(view).toMatchObject({
       name: 'handbook',
       lastSyncedAt: null,
       lastCommit: null,
       syncError: 'boom',
+      category: null,
+      autoRegisterTags: false,
       folders: [],
       rootDocs: 0,
     });
@@ -117,21 +143,24 @@ describe('buildDocRepoView', () => {
       docs: 0,
       folders: 0,
       tags: 0,
-      categories: { research: 0, course: 0, literature: 0, book: 0, other: 0 },
     });
   });
 
-  it('counts unique tags case-sensitively and tolerates leading ./ in relPath', () => {
-    const view = buildDocRepoView(row, [
-      { relPath: './a.md', tags: ['Tag', 'tag', 'shared'], category: 'research' },
-      { relPath: 'dir/b.md', tags: ['tag', 'shared'], category: 'research' },
-    ]);
+  it('uses the caller-provided active tag definition count and tolerates ./ relPath', () => {
+    const view = buildDocRepoView(
+      row,
+      [
+        { relPath: './a.md', tags: ['Tag', 'tag', 'shared'] },
+        { relPath: 'dir/b.md', tags: ['tag', 'shared'] },
+      ],
+      { category: null, activeTagCount: 3 },
+    );
     // './a.md' is normalized to a root doc; 'dir/b.md' lives in folder dir.
     expect(view.rootDocs).toBe(1);
     expect(view.folders.map((folder) => [folder.path, folder.name, folder.parent])).toEqual([
       ['dir', 'dir', null],
     ]);
     expect(view.counts.tags).toBe(3);
-    expect(view.counts.categories.research).toBe(2);
+    expect(view.counts).not.toHaveProperty('categories');
   });
 });

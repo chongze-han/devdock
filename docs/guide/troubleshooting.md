@@ -2,7 +2,7 @@
 
 > 适用于 sciwork **0.10.x**（单应用、无 CLI；Node 方式一主推，另有可选根 Dockerfile 单应用）。相关：[安装与快速部署](./installation.md) · [配置参考](./configuration.md) · [代理](./proxy.md) · [安全边界](./security.md) · [README](../../README.md)。
 
-**先记住 v0.10.0 的事实**：当前为单应用、无 CLI；配置用 `node scripts/init-config.mjs`，启动用 `node dist/server/index.js`（或 systemd），管理用 **Web / curl / MCP**。**v0.10.0 是破坏性标识统一**：旧环境变量前缀、旧默认配置/数据路径、旧 DB 文件名、旧默认工作台路径、旧 localStorage 键、旧 HTTP 头与旧日志 service 不再读取/不自动迁移；升级必须按 [v0.10.0 迁移](#从-v09x-升级到-v0100破坏性标识统一) 手工迁移。旧 CLI（v0.8 及更早）已删除，旧文档仅历史。
+**先记住 v0.10.0 的事实**：当前为单应用、无 CLI；配置用 `node scripts/init-config.mjs`，启动用 `node dist/server/index.js`（或 systemd），管理用 **Web / curl / MCP**。**v0.10.0 是破坏性标识统一**：旧环境变量前缀、旧默认配置/数据路径、旧 DB 文件名、旧默认工作台路径、旧 localStorage 键、旧 HTTP 头与旧日志 service 不再读取/不自动迁移；升级必须按 [v0.10.0 迁移](#从-v09x-升级到-v0100破坏性标识统一) 手工迁移。**当前工作区（0.10.0 同版本内）还包含仓库分类/标签改造**（旧文档分类移除、仓库分类字典与按仓库标签、MCP 31 工具）；首次启动会自动迁移 schema v3（不可回滚，升级前备份 DB），见 [仓库分类/标签迁移](#从-v0100仓库分类标签改造前升级)。旧 CLI（v0.8 及更早）已删除，旧文档仅历史。
 
 ## 1. 快速定位
 
@@ -28,7 +28,7 @@ journalctl -u sciwork -n 100 --no-pager
 | 启动失败 / 构建 / init-config / systemd                | [构建、启动与 systemd](#构建启动与-systemd)                     |
 | 80 端口权限/占用、域名打不开、HTTPS                    | [80 端口 / 域名 / 防火墙](#80-端口--域名--防火墙)               |
 | 工作台 401/403、令牌忘记/轮换                          | [工作台与 API 令牌](#工作台与-api-令牌)                         |
-| MCP 401/403、initialize/tools/list/17 工具、`/mcp` 404 | [MCP 服务问题](#mcp-服务问题)                                   |
+| MCP 401/403、initialize/tools/list/31 工具、`/mcp` 404 | [MCP 服务问题](#mcp-服务问题)                                   |
 | `/sciwork` 或 `/mcp` 前缀被拒                          | [保留前缀 / 路由冲突](#保留前缀--路由冲突)                      |
 | 根门户被覆盖 / 门户不对                                | [根门户与根路由](#根门户与根路由)                               |
 | Gitea `/gitea` 502、裸页/无样式、ROOT_URL              | [Gitea /gitea 与 ROOT_URL](#gitea-gitea-与-root_url)            |
@@ -71,15 +71,16 @@ journalctl -u sciwork -n 100 --no-pager
 
 ## MCP 服务问题
 
-- **端点/协议**：`http://<host>/mcp`（**仅网关**；本机 `http://localhost/mcp`；**控制端 3001 没有 `/mcp`**）；**MCP Streamable HTTP，无状态、JSON 响应模式**（官方 `@modelcontextprotocol/sdk` 1.32.3；每次 POST 独立 Server/transport，无 `Mcp-Session-Id`、非 SSE；`enableJsonResponse: true`）；支持 `initialize`、`notifications/initialized`、`tools/list`、`tools/call`、`ping`；工具与 HTTP API 共用同一组 feature services、同一 token/边界；**17 个工具**（10 文档/搜索 + 6 代理 + 1 系统；精确清单见 [README](../../README.md#17-个工具精确名称)）。
+- **端点/协议**：`http://<host>/mcp`（**仅网关**；本机 `http://localhost/mcp`；**控制端 3001 没有 `/mcp`**）；**MCP Streamable HTTP，无状态、JSON 响应模式**（官方 `@modelcontextprotocol/sdk` 1.32.3；每次 POST 独立 Server/transport，无 `Mcp-Session-Id`、非 SSE；`enableJsonResponse: true`）；支持 `initialize`、`notifications/initialized`、`tools/list`、`tools/call`、`ping`；工具与 HTTP API 共用同一组 feature services、同一 token/边界；**31 个工具**（10 文档/搜索 + 14 仓库分类/标签 + 6 代理 + 1 系统；精确清单见 [README](../../README.md#31-个工具精确名称)）。
 - **401（token）**：配置 `server.apiToken` 后 MCP 请求必须带 `Authorization: Bearer <token>` 或 `x-api-token: <token>`（**本机回环也一样**）；缺失/错误 → **HTTP 401 + JSON-RPC error -32001**（带 `www-authenticate: Bearer`）；检查 token 是否最新（`--force` 后旧 token 失效）、是否复制完整、反代是否透传头；`config.yaml` 0600 但运行用户可读。
 - **未配置 token 仅回环**：v0.9 新配置/旧配置无 token 时，`/mcp` **只允许本机回环**；远程来源 → **HTTP 403 + JSON-RPC error -32003**。对外提供 MCP 请 `node scripts/init-config.mjs` 生成 token（已有无 token 配置会补写；已有 token 不覆盖）或配置 `server.apiToken`，重启。**注意**：若同机 Caddy/Nginx 反代且未配置 token，远端请求会以回环身份被放行——对外必须配置 token。经网关 `/sciwork/api/*` 未配置 token 时是 403 `WORKBENCH_TOKEN_REQUIRED`（与 MCP 的 403 JSON-RPC 不同）。
 - **`initialize`/`tools/list` 失败**：
   - HTTP 层：`POST` + `Content-Type: application/json` + token；`Accept: application/json, text/event-stream` 可带（缺失时服务端会补全 JSON/SSE，若显式给了错误 Content-Type 仍可能 415）。**无状态 JSON 响应**：无 `Mcp-Session-Id`、不是 SSE；每个 POST 独立；`initialize` 返回协议版本/能力/`serverInfo`；`notifications/initialized` 可发但无会话状态；旧客户端若坚持等 SSE/会话，请改用支持 Streamable HTTP 且接受 JSON 响应的客户端，或直接按 curl/Python 示例发送。
   - **curl 返回 405/400/415/413**：405 = 用了 GET/HEAD 等（仅 POST）；400 = body 为空/JSON 非法；415 = Content-Type 不是 application/json（如 `text/plain`）；413 = body 超过 1 MiB；检查 `Accept`（旧式 `Accept: application/json` 现在会被补全，但建议带两个值）。
   - **不要访问 `127.0.0.1:3001/mcp`**：MCP 只挂载在网关；请用 `http://localhost/mcp`（自定义网关端口 `http://localhost:<port>/mcp`）或 `https://<域名>/mcp`。若 `/mcp` 404，确认访问的是网关端口、已构建/重启到 v0.9.x（v0.8 无 MCP）、反代保留 `/mcp` 路径与鉴权头。
-  - **tools/list 不是 17 个**：可能是旧构建/旧服务；确认运行的是 v0.10.x 单应用 `dist/server/index.js`（`curl /api/v1/health` → version 0.10.0）；`tools/list` 的 `result.tools` 应有 17 个：docs/search 5、repos 5、proxy 6、system 1。MCP 实现文件 `src/server/mcp/tools/{docs,proxy,system}.ts`。
-  - **tools/call 返回 `isError: true`**：工具执行失败（校验/仓库不存在/SSRF/保留前缀等）；`content` 内是安全错误（不泄漏堆栈/token/路径）；检查参数（如 `search_docs` 的 `q`、`add_doc_repo` 的 `url/folder`、`create_proxy_route` 的 `prefix/upstreams`）与 HTTP 对应 API 的规则。协议/鉴权错误返回 JSON 错误信封带 `requestId`。
+  - **tools/list 不是 31 个**：可能是旧构建/旧服务（旧版为 17 个工具）；确认运行的是含仓库分类/标签改造的 0.10.0 单应用 `dist/server/index.js`（`curl /api/v1/health` → version 0.10.0）；`tools/list` 的 `result.tools` 应有 31 个：docs/search 5、repos 5、taxonomy（仓库分类/标签/历史）14、proxy 6、system 1。MCP 实现文件 `src/server/mcp/tools/{docs,taxonomy,proxy,system}.ts`。
+  - **tools/call 返回 `isError: true`**：工具执行失败（校验/仓库/分类/标签不存在、重复 slug、SSRF/保留前缀等）；`content` 内是安全错误（不泄漏堆栈/token/路径）；检查参数（如 `search_docs` 的 `q`/`tags`、`add_doc_repo` 的 `url/folder`/`categoryId`/`autoRegisterTags`、`list_repo_tags` 的 `repo`、`create_proxy_route` 的 `prefix/upstreams`）与 HTTP 对应 API 的规则。协议/鉴权错误返回 JSON 错误信封带 `requestId`。
+  - **分类/标签工具失败**：常见 `CATEGORY_NOT_FOUND`/`TAG_NOT_FOUND`/`REPO_NOT_FOUND`（对象不存在或已软删）、`CATEGORY_ALREADY_EXISTS`/`TAG_ALREADY_EXISTS`（同 slug 冲突，含软删墓碑）、`CATEGORY_LIMIT_EXCEEDED`/`TAG_LIMIT_EXCEEDED`（活跃分类 100 / 每仓库活跃标签 500 上限）；错误以 `isError: true` 返回并附错误码，修复后可重试。
 - **`/mcp` 404/被当成用户路由**：`/mcp` 是保留端点（`/mcp`、`/mcp/*`），优先于动态路由；不能在 `/routes` 中添加 `/mcp` 前缀（`ROUTE_PREFIX_RESERVED`）；`/mcp-extra` 等可作普通路由；查看 `GET /api/v1/proxy/routes` 不应有 `/mcp`（也不在门户）；若旧 v0.8 服务/旧 dist 没有 MCP，升级/重建并重启。
 - **MCP 客户端配置**：用 `url: http://<host>/mcp`（HTTPS 用 https）+ `Authorization: Bearer <token>`（或 `x-api-token`）；不同客户端字段名不同（`type: "http"` 等按客户端文档）；不要走 stdio 启动旧 CLI（CLI 已删除）；不要提交含 token 的配置。
 - **Docker 可选部署（根 Dockerfile 单应用）**：`http://<host>/mcp` 同样可用；token 在挂载的 `/config/sciwork.yaml`；容器网关 80 暴露、控制端仅映射宿主 `127.0.0.1`；MCP 不用额外配置；跨主机访问需防火墙/反代允许（见 Docker 段）。
@@ -119,7 +120,9 @@ journalctl -u sciwork -n 100 --no-pager
 
 - **添加仓库**：Web「添加仓库」或 `POST /api/v1/docs/repos`（MCP `add_doc_repo`）；**无 CLI**。先 discover 看候选 docs；folder 手动/自动；支持 GitHub `/tree/<ref>/<folder>`、Gitea `/src/branch/<ref>/<folder>`；私有仓库用服务端运行用户 git 凭据/SSH；错误看响应 `{error:{code,message,requestId}}`。
 - **无可选候选/克隆失败/同步失败**：确认 git 已安装、服务端能访问 GitHub/Gitea、URL/ref/folder 正确、私有凭据可用、Gitea 自签证书/内网可达；`sync` 失败保留旧索引并写 `syncError`；看 `GET /api/v1/docs/stats` 的 `indexErrors`、`journalctl -u sciwork`。旧 `docs.sample` 不自动索引；示例需推到仓库再导入。
-- **添加成功但无文档/搜不到**：folder 选错、无 `.md`、`docs.ignore`、`maxFileBytes` 超限、frontmatter 错误；看 `stats` 仓库计数/`indexErrors`；`POST /api/v1/docs/reindex`（Web `/index`）重建；搜索词 <3 字符走 LIKE 回退、检查 tag/category/repo/folder 过滤过窄；搜索不是语义/LLM（无向量）；**Web 不自动轮询**——点刷新或重新加载。
+- **添加成功但无文档/搜不到**：folder 选错、无 `.md`、`docs.ignore`、`maxFileBytes` 超限、frontmatter 错误；看 `stats` 仓库计数/`errors`；`POST /api/v1/docs/reindex`（Web `/index`）重建；搜索词 <3 字符走 LIKE 回退、检查 `tag`/`tags`/`repo`/`directory`/`folder` 过滤过窄（`tags` 为 AND）；**旧 `category` 查询参数已移除，传入会 400**；搜索不是语义/LLM（无向量）；**Web 不自动轮询**——点刷新或重新加载。
+- **文档标签不显示/筛选不命中**：文档标签只来自 Markdown frontmatter `tags`（数组或字符串），并按所属仓库的活跃 `repo_tags` 字典解析；`category` frontmatter 被忽略。若导入时 `autoRegisterTags=false` 或标签未定义/已软删，标签会被忽略；在仓库详情「管理标签」创建标签、用 `POST /api/v1/docs/repos/:name/tags/discover` 发现未知标签后 `import` 导入，或恢复已删除标签（会刷新文档标签快照）。手动删除是软删墓碑，`sync`/`reindex` **不会自动复活**，必须显式 restore；标签改名后旧 raw 名需在原文改为新名（或定义改回）才命中；`docs.raw_tags` 始终保留原文标签。
+- **仓库分类异常**：默认种子分类为 `research`（科研仓库）、`software`（软件仓库）、`course`（课程笔记仓库）。`GET /api/v1/docs/repo-categories` 默认只返回未删除项；查软删用 `?includeDeleted=true`。删除分类会清空引用该分类的仓库 `categoryId`（返回 `clearedRepos`），恢复分类只恢复字典项、**不自动恢复仓库归属**；`GET /api/v1/docs/repos?category=<slug>` 对未知/已删除分类返回空列表；旧文档分类分布仅在 `GET /api/v1/docs/taxonomy/history` 的 `legacy_doc_categories` 事件中保留，不会自动映射为仓库分类。
 - **`/index` 看不到更新**：Web 不自动轮询；点「刷新统计」/重建；服务端无 watcher；上游改动后必须 `sync`，`reindex` 只重扫本地已有 `doc_repos`（不 fetch）；`docs.ignore`/`maxFileBytes` 修改后重启并重建。
 - **文档 404/资源 404**：仓库 name/folder/文档 ID（`<name>/<相对路径>`）URL 编码；直连 `/docs/...` vs 工作台 `/sciwork/docs/...`、直连 `/api/v1/assets/...` vs `/sciwork/api/v1/assets/...`；asset 扩展名白名单/realpath；图片 token（Web 用带 token fetch→blob）；直接打开非图片附件可能 401（已知限制）。
 - **旧 CLI 报错**：旧 CLI 已删除；用 Web/curl/MCP；旧 v0.4–v0.8 的 `doc_repos`/`repos/` 可继续用，无需重新导入；旧 v0.3 本地 roots/sidecar 不迁移。
@@ -158,14 +161,24 @@ docker logs -f sciwork
 
 ### 从 v0.9.x 升级到 v0.10.0（破坏性标识统一）
 
-**v0.10.0 把所有配置/数据/协议/浏览器标识统一为 sciwork；旧前缀、旧默认路径、旧 DB 文件名、旧工作台路径、旧 localStorage 键、旧 HTTP 头、旧日志 service 不再读取，不自动迁移。数据 schema 与配置字段结构不变。** 完整步骤见 [README v0.10.0 迁移](../../README.md#从-v09x-升级到-v0100破坏性标识统一) 与 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一)；要点：
+**v0.10.0 把所有配置/数据/协议/浏览器标识统一为 sciwork；旧前缀、旧默认路径、旧 DB 文件名、旧工作台路径、旧 localStorage 键、旧 HTTP 头、旧日志 service 不再读取，不自动迁移。该标识迁移本身数据 schema 与配置字段结构不变**（仓库分类/标签改造另行执行 schema v3 自动迁移，见下一节）。完整步骤见 [README v0.10.0 迁移](../../README.md#从-v09x-升级到-v0100破坏性标识统一) 与 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一)；要点：
 
 1. 停服务（systemd/前台/Docker），确认 3001/80 空闲；完整备份旧配置、旧 dataDir（DB + WAL/SHM + `repos/`）、systemd/env/Docker 配置。
 2. 配置移到 `~/.config/sciwork/config.yaml`（或新 `--config`/`SCIWORK_CONFIG`）；显式 `dataDir` 改 `~/.sciwork`/实际新目录；显式旧默认 `workbenchPath` 改 `/sciwork`。
-3. 数据迁到 `~/.sciwork`（或新 dataDir）；DB 改名为 `sciwork.db`（WAL/SHM 一并改名）；保留 `repos/`；schema 不变；如旧库有路由占用新保留前缀 `/sciwork`，请改前缀（`/sciwork-extra` 等可用）。
+3. 数据迁到 `~/.sciwork`（或新 dataDir）；DB 改名为 `sciwork.db`（WAL/SHM 一并改名）；保留 `repos/`；该标识迁移本身 schema 不变；如旧库有路由占用新保留前缀 `/sciwork`，请改前缀（`/sciwork-extra` 等可用）。
 4. env 改 `SCIWORK_*`；systemd 的 `SCIWORK_CONFIG` 等同步；日志 service 改 `sciwork-server` 并更新采集；Docker 用户更新宿主 config/data/DB/env/挂载并重建；反代若自定义 `x-sciwork-workbench-path` 同步。
 5. 启动后验证 health `version: 0.10.0`、`/` 门户、`/sciwork/` 工作台、`/mcp`、管理 API 401/200、手动 `/gitea`；Web 重新填 `sciwork.apiToken` 与主题 `sciwork.theme`（旧 localStorage 键不读）；MCP/脚本更新 token/URL/env。
 6. 回滚需旧版本 + 旧配置/旧数据（原路径/文件名）；保留备份。
+
+### 从 v0.10.0（仓库分类/标签改造前）升级
+
+**版本号仍为 0.10.0，但改造改变 schema（v3）与 HTTP/MCP/前端行为；迁移不可回滚。** 完整说明见 [README 仓库分类/标签改造迁移](../../README.md#从-v0100仓库分类标签改造前升级) 与 [配置参考 §7.1.1](./configuration.md#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)；要点：
+
+1. 停服务（systemd/前台/Docker），备份 `sciwork.db`（含 `-wal`/`-shm`）、`repos/` 与 `config.yaml`；保留旧备份用于回滚。
+2. 启动新构建：自动执行 migration v3（新增 `repo_categories`/`repo_tags`/`taxonomy_events`；`docs` 移除 `category`、新增 `raw_tags`；`doc_repos` 新增 `category_id`/`auto_register_tags`；旧 `docs.tags` 全部转为各仓库 active `repo_tags`；旧分类分布写入 `taxonomy_events` 的 `legacy_doc_categories` 事件；重建 FTS；种子分类 `research`/`software`/`course`）。**旧文档分类不会自动映射为仓库分类**，仓库初始未分类。
+3. 验证：`GET /api/v1/docs/repo-categories` 返回 3 个种子分类；`GET /api/v1/docs/stats` 含 `tags` 且不含 `categories`；`GET /api/v1/docs?tag=...`/`?tags=a,b`（AND）生效，旧 `?category=` 返回 400 `VALIDATION_ERROR`；`GET /api/v1/docs/taxonomy/history` 可见 `legacy_doc_categories` 事件；MCP `tools/list` 为 31 个工具。
+4. 消费者调整：前端/脚本/MCP 客户端更新 `category` 过滤为 `tag`/`tags`；`GET /docs/repos?category=` 改用仓库分类 slug；`add_doc_repo`/`POST /docs/repos` 使用 `categoryId`/`autoRegisterTags`；文档标签需由 frontmatter + 仓库标签字典解析（未定义/墓碑需创建/导入/恢复，无文档标签修改 API）。
+5. 回滚：停止服务，恢复旧 DB（含 WAL/SHM）并切回旧代码；schema v3 已提交的 DB 不能由旧代码读取。
 
 ### 从 v0.8 升级到 v0.9.1（历史）
 

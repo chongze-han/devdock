@@ -127,6 +127,9 @@ export interface AddRepoRequestValues {
   title?: string;
   description?: string;
   folder?: string;
+  /** `null` or empty string means unclassified; `undefined` omits the field. */
+  categoryId?: string | null;
+  autoRegisterTags?: boolean;
 }
 
 /** Build the POST /docs/repos body; empty optional fields are omitted. */
@@ -140,11 +143,25 @@ export function buildAddRepoRequest(values: AddRepoRequestValues): DocRepoAddReq
   if (title) request.title = title;
   if (description) request.description = description;
   if (folder) request.folder = folder;
+  if (values.categoryId !== undefined) {
+    const categoryId = values.categoryId?.trim();
+    request.categoryId = categoryId ? categoryId : null;
+  }
+  if (values.autoRegisterTags !== undefined) {
+    request.autoRegisterTags = values.autoRegisterTags;
+  }
   return request;
 }
 
-/** URL query for a repository detail page: folder only when non-empty, page only when > 1. */
-export function repoQueryParams(folder: string, page: number): Record<string, string> {
+/**
+ * URL query for a repository detail page: folder only when non-empty, page
+ * only when > 1, and comma-separated tags only when at least one is selected.
+ */
+export function repoQueryParams(
+  folder: string,
+  page: number,
+  tags: readonly string[] = [],
+): Record<string, string> {
   const params: Record<string, string> = {};
   const normalizedFolder = folder.trim();
   if (normalizedFolder) {
@@ -152,6 +169,10 @@ export function repoQueryParams(folder: string, page: number): Record<string, st
   }
   if (Number.isInteger(page) && page > 1) {
     params.page = String(page);
+  }
+  const normalizedTags = tags.map((tag) => tag.trim()).filter(Boolean);
+  if (normalizedTags.length > 0) {
+    params.tags = normalizedTags.join(',');
   }
   return params;
 }

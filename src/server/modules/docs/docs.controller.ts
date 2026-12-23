@@ -7,8 +7,18 @@ import {
   docListQuerySchema,
   docRepoAddRequestSchema,
   docRepoDiscoverRequestSchema,
+  docRepoListQuerySchema,
+  docRepoUpdateRequestSchema,
   reindexRequestSchema,
+  repoCategoryCreateSchema,
+  repoCategoryListQuerySchema,
+  repoCategoryUpdateSchema,
+  repoTagCreateSchema,
+  repoTagImportRequestSchema,
+  repoTagListQuerySchema,
+  repoTagUpdateSchema,
   searchQuerySchema,
+  taxonomyHistoryQuerySchema,
 } from '@shared/index.js';
 import { extractRawTail } from '../../lib/raw-url.js';
 import { parseInput } from '../../lib/validation.js';
@@ -20,7 +30,11 @@ import {
 import type { DocsService } from './docs.service.js';
 import type { ReposService } from './docs.repos.js';
 import type { SearchService } from './docs.search.js';
-import { docRepoNameParamsSchema } from './docs.schema.js';
+import {
+  docRepoNameParamsSchema,
+  docRepoTagParamsSchema,
+  taxonomyIdParamsSchema,
+} from './docs.schema.js';
 
 const DOCS_PREFIX = '/api/v1/docs/';
 const ASSETS_PREFIX = '/api/v1/assets/';
@@ -135,8 +149,9 @@ export class ReposController {
     this.service = options.service;
   }
 
-  list = async (_request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    reply.code(200).send(await this.service.list());
+  list = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = parseInput(docRepoListQuerySchema, request.query);
+    reply.code(200).send(await this.service.list(query));
   };
 
   discover = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
@@ -164,6 +179,94 @@ export class ReposController {
   remove = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const { name } = parseInput(docRepoNameParamsSchema, request.params);
     reply.code(200).send(await this.service.remove(name));
+  };
+
+  setRepoCategory = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name } = parseInput(docRepoNameParamsSchema, request.params);
+    const input = parseInput(docRepoUpdateRequestSchema, request.body);
+    reply.code(200).send(await this.service.setRepoCategory(name, input.categoryId));
+  };
+
+  // -------------------------------------------------------------------------
+  // Repository category dictionary
+  // -------------------------------------------------------------------------
+
+  listCategories = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = parseInput(repoCategoryListQuerySchema, request.query);
+    reply.code(200).send(await this.service.listCategories(query));
+  };
+
+  createCategory = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const input = parseInput(repoCategoryCreateSchema, request.body);
+    reply.code(201).send(await this.service.createCategory(input));
+  };
+
+  updateCategory = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { id } = parseInput(taxonomyIdParamsSchema, request.params);
+    const input = parseInput(repoCategoryUpdateSchema, request.body);
+    reply.code(200).send(await this.service.updateCategoryDef(id, input));
+  };
+
+  deleteCategory = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { id } = parseInput(taxonomyIdParamsSchema, request.params);
+    reply.code(200).send(await this.service.deleteCategory(id));
+  };
+
+  restoreCategory = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { id } = parseInput(taxonomyIdParamsSchema, request.params);
+    reply.code(200).send(await this.service.restoreCategory(id));
+  };
+
+  // -------------------------------------------------------------------------
+  // Per-repository tag definitions
+  // -------------------------------------------------------------------------
+
+  listTags = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name } = parseInput(docRepoNameParamsSchema, request.params);
+    const query = parseInput(repoTagListQuerySchema, request.query);
+    reply.code(200).send(await this.service.listTags(name, query));
+  };
+
+  createTag = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name } = parseInput(docRepoNameParamsSchema, request.params);
+    const input = parseInput(repoTagCreateSchema, request.body);
+    reply.code(201).send(await this.service.createTag(name, input));
+  };
+
+  updateTag = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name, id } = parseInput(docRepoTagParamsSchema, request.params);
+    const input = parseInput(repoTagUpdateSchema, request.body);
+    reply.code(200).send(await this.service.updateTag(name, id, input));
+  };
+
+  deleteTag = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name, id } = parseInput(docRepoTagParamsSchema, request.params);
+    reply.code(200).send(await this.service.deleteTag(name, id));
+  };
+
+  restoreTag = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name, id } = parseInput(docRepoTagParamsSchema, request.params);
+    reply.code(200).send(await this.service.restoreTag(name, id));
+  };
+
+  discoverTags = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name } = parseInput(docRepoNameParamsSchema, request.params);
+    reply.code(200).send(await this.service.discoverTags(name));
+  };
+
+  importTags = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const { name } = parseInput(docRepoNameParamsSchema, request.params);
+    const input = parseInput(repoTagImportRequestSchema, request.body);
+    reply.code(200).send(await this.service.importTags(name, input));
+  };
+
+  // -------------------------------------------------------------------------
+  // Taxonomy audit history
+  // -------------------------------------------------------------------------
+
+  taxonomyHistory = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = parseInput(taxonomyHistoryQuerySchema, request.query);
+    reply.code(200).send(await this.service.history(query));
   };
 }
 

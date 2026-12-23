@@ -5,7 +5,7 @@ import type {
   DocRepoFolderCandidate,
   DocRepoView,
 } from '@shared/index.js';
-import { useAddRepo, useDiscoverRepo } from '../api/docs';
+import { useAddRepo, useDiscoverRepo, useRepoCategories } from '../api/docs';
 import { cx } from '../lib/class-names';
 import { extractFieldErrors, toApiError, type ApiError } from '../lib/errors';
 import {
@@ -18,6 +18,7 @@ import {
 import { ApiErrorBanner, Banner } from './banner';
 import { Icon } from './icon';
 import { Modal } from './modal';
+import { Switch } from './switch';
 import { Badge, Spinner } from './ui';
 
 export interface AddRepoModalProps {
@@ -84,9 +85,12 @@ function submitErrorTitle(error: ApiError): string {
 export function AddRepoModal({ onClose, onAdded }: AddRepoModalProps) {
   const addRepo = useAddRepo();
   const discover = useDiscoverRepo();
+  const categoriesQuery = useRepoCategories();
   const [url, setUrl] = useState('');
   const [ref, setRef] = useState('');
   const [title, setTitle] = useState('');
+  const [categoryId, setCategoryId] = useState('');
+  const [autoRegisterTags, setAutoRegisterTags] = useState(true);
   const [folderChoice, setFolderChoice] = useState<FolderChoice>('auto');
   const [selectedCandidate, setSelectedCandidate] = useState('');
   const [manualFolder, setManualFolder] = useState('');
@@ -216,7 +220,14 @@ export function AddRepoModal({ onClose, onAdded }: AddRepoModalProps) {
         : folderChoice === 'manual'
           ? manualFolder.trim()
           : undefined;
-    const payload = buildAddRepoRequest({ url, ref, title, folder });
+    const payload = buildAddRepoRequest({
+      url,
+      ref,
+      title,
+      folder,
+      categoryId: categoryId || null,
+      autoRegisterTags,
+    });
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -249,6 +260,9 @@ export function AddRepoModal({ onClose, onAdded }: AddRepoModalProps) {
 
   const showFolderChoiceError =
     Boolean(errors.folder) && folderChoice !== 'manual' ? errors.folder : undefined;
+  const activeCategories = (categoriesQuery.data?.items ?? []).filter(
+    (category) => category.deletedAt === null,
+  );
 
   return (
     <Modal
@@ -391,6 +405,59 @@ export function AddRepoModal({ onClose, onAdded }: AddRepoModalProps) {
                 id="repo-source-title-msg"
                 error={errors.title}
                 hint="显示在仓库卡片和详情页；留空由服务端根据仓库或目录名生成。"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="form-section">
+          <div className="form-section-head">
+            <div>
+              <h3 className="form-section-title">分类与标签</h3>
+              <p className="form-section-desc">
+                分类与标签策略仅在导入时选择；之后可在仓库详情页调整分类并管理标签。
+              </p>
+            </div>
+          </div>
+          <div className="form-grid form-grid--2">
+            <div className="field">
+              <label htmlFor="repo-category-select" className="field-label">
+                仓库分类 <span className="optional">可选</span>
+              </label>
+              <select
+                id="repo-category-select"
+                className="input"
+                value={categoryId}
+                onChange={(event) => {
+                  setCategoryId(event.target.value);
+                }}
+                disabled={submitting}
+                aria-describedby="repo-category-msg"
+              >
+                <option value="">未分类</option>
+                {activeCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+              <FieldMessage
+                id="repo-category-msg"
+                hint={
+                  categoriesQuery.isError
+                    ? '分类列表加载失败；可先提交，稍后在仓库详情页设置分类。'
+                    : '不选择则归为未分类；分类用于文档库的分组筛选。'
+                }
+              />
+            </div>
+            <div className="field repo-auto-tags-field">
+              <span className="field-label">标签策略</span>
+              <Switch
+                checked={autoRegisterTags}
+                onChange={setAutoRegisterTags}
+                disabled={submitting}
+                label="自动登记新标签"
+                description="仅导入时选择，开启后初始化及 sync 自动登记新标签；关闭时忽略未定义标签。"
               />
             </div>
           </div>

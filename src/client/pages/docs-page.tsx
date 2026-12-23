@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DocRepoView, SearchResult } from '@shared/index.js';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useDocRepos, useDocStats, useRemoveRepo, useSearchDocs, useSyncRepo } from '../api/docs';
+import {
+  useDocRepos,
+  useDocStats,
+  useRemoveRepo,
+  useRepoCategories,
+  useSearchDocs,
+  useSyncRepo,
+} from '../api/docs';
 import { AddRepoModal } from '../components/add-repo-modal';
 import { ApiErrorBanner, Banner } from '../components/banner';
+import { CategoryManagerModal } from '../components/category-manager-modal';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { DocRow, type DocRowModel } from '../components/doc-row';
 import { Icon } from '../components/icon';
@@ -17,6 +25,7 @@ import { cx } from '../lib/class-names';
 import { getErrorMessage } from '../lib/errors';
 import { formatDateTime, formatNumber } from '../lib/format';
 import { repoNameFromDocId, repoPath } from '../lib/repos';
+import { categoryColorStyle, type RepoCategoryFilter } from '../lib/taxonomy';
 
 export const SEARCH_DEBOUNCE_MS = 250;
 const REPO_SKELETON_COUNT = 4;
@@ -35,7 +44,6 @@ function toSearchDocRow(result: SearchResult, repos: Map<string, DocRepoView>): 
   return {
     id: result.id,
     title: result.title,
-    category: result.category,
     tags: result.tags,
     date: result.date,
     directory: result.directory,
@@ -110,6 +118,8 @@ export function DocsPage() {
   const isSearching = trimmedQuery.length > 0;
   const [searchPage, setSearchPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<RepoCategoryFilter>('all');
   const [removeTarget, setRemoveTarget] = useState<DocRepoView | null>(null);
   const [notice, setNotice] = useState<string | null>(() =>
     noticeFromLocationState(location.state),
@@ -117,6 +127,7 @@ export function DocsPage() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const reposQuery = useDocRepos();
+  const categoriesQuery = useRepoCategories();
   const statsQuery = useDocStats();
   const searchQuery = useSearchDocs(debouncedValue, {
     page: searchPage,
@@ -126,6 +137,35 @@ export function DocsPage() {
   const removeRepo = useRemoveRepo();
 
   const repos = reposQuery.data?.items ?? [];
+  const categories = (categoriesQuery.data?.items ?? []).filter(
+    (category) => category.deletedAt === null,
+  );
+  // If the selected category was deleted/renamed away, fall back to “全部”
+  // without an effect-driven cascading render.
+  const effectiveCategoryFilter: RepoCategoryFilter =
+    categoryFilter === 'all' ||
+    categoryFilter === 'uncategorized' ||
+    !categoriesQuery.data ||
+    categories.some((category) => category.id === categoryFilter)
+      ? categoryFilter
+      : 'all';
+  // The library loads the full repo list once and filters client-side so the
+  // 全部 / 未分类 / 各分类 counts (including the uncategorized bucket, which the
+  // server `category=<slug>` query cannot express) always stay in sync.
+  const uncategorizedCount = repos.filter((repo) => repo.category === null).length;
+  const selectedCategory =
+    effectiveCategoryFilter !== 'all' && effectiveCategoryFilter !== 'uncategorized'
+      ? (categories.find((category) => category.id === effectiveCategoryFilter) ?? null)
+      : null;
+  const filteredRepos = repos.filter((repo) => {
+    if (effectiveCategoryFilter === 'all') {
+      return true;
+    }
+    if (effectiveCategoryFilter === 'uncategorized') {
+      return repo.category === null;
+    }
+    return repo.category?.id === effectiveCategoryFilter;
+  });
   const repoBySlug = new Map(repos.map((repo) => [repo.name, repo]));
   const stats = statsQuery.data;
   const searchData = searchQuery.data;
@@ -133,12 +173,13 @@ export function DocsPage() {
   const typingNotSettled = searchInput.trim() !== trimmedQuery;
   const showSearchSpinner = isSearching && (searchQuery.isFetching || typingNotSettled);
   const searchRows = (searchData?.items ?? []).map((result) => toSearchDocRow(result, repoBySlug));
-  const libraryRefreshing = reposQuery.isFetching || statsQuery.isFetching;
+  const libraryRefreshing =
+    reposQuery.isFetching || statsQuery.isFetching || categoriesQuery.isFetching;
 
   function refreshLibrary(): void {
-    // Refresh both the cards and the summary numbers; nothing polls in the
+    // Refresh cards, summary numbers and category filters; nothing polls in the
     // background, so this button is the only refresh path while staying on `/`.
-    void Promise.all([reposQuery.refetch(), statsQuery.refetch()]);
+    void Promise.all([reposQuery.refetch(), statsQuery.refetch(), categoriesQuery.refetch()]);
   }
 
   useEffect(() => {
@@ -248,6 +289,15 @@ export function DocsPage() {
             <div className="hero-actions">
               <button type="button" className="btn btn-primary docs-add-btn" onClick={openAddModal}>
                 <Icon name="plus" size={16} /> 添加仓库
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setCategoryManagerOpen(true);
+                }}
+              >
+                <Icon name="layers" size={16} /> 分类管理
               </button>
               <Link to="/index" className="hero-index-link">
                 <Icon name="database" size={16} /> 索引管理 <Icon name="arrow-right" size={14} />
@@ -554,22 +604,113 @@ export function DocsPage() {
               </div>
             ) : null}
 
-            <div className="repo-grid" aria-busy={reposQuery.isFetching}>
-              {repos.map((repo) => (
-                <RepoCard
-                  key={repo.name}
-                  repo={repo}
-                  syncing={syncingName === repo.name}
-                  onSync={(target) => {
-                    void handleSync(target);
-                  }}
-                  onRemove={(target) => {
-                    setNotice(null);
-                    setRemoveTarget(target);
-                  }}
-                />
-              ))}
+            <div className="library-category-filter" role="group" aria-label="按仓库分类筛选">
+              <button
+                type="button"
+                className={cx(
+                  'chip',
+                  'library-category-chip',
+                  effectiveCategoryFilter === 'all' && 'active',
+                )}
+                aria-pressed={effectiveCategoryFilter === 'all'}
+                onClick={() => {
+                  setCategoryFilter('all');
+                }}
+              >
+                <span className="chip-text">全部</span>
+                <span className="chip-count">{formatNumber(repos.length)}</span>
+              </button>
+              <button
+                type="button"
+                className={cx(
+                  'chip',
+                  'library-category-chip',
+                  effectiveCategoryFilter === 'uncategorized' && 'active',
+                )}
+                aria-pressed={effectiveCategoryFilter === 'uncategorized'}
+                onClick={() => {
+                  setCategoryFilter('uncategorized');
+                }}
+              >
+                <span className="taxonomy-color-dot taxonomy-color-dot--muted" aria-hidden="true" />
+                <span className="chip-text">未分类</span>
+                <span className="chip-count">{formatNumber(uncategorizedCount)}</span>
+              </button>
+              {categories.map((category) => {
+                const count = repos.filter((repo) => repo.category?.id === category.id).length;
+                const active = effectiveCategoryFilter === category.id;
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    className={cx('chip', 'library-category-chip', active && 'active')}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setCategoryFilter(category.id);
+                    }}
+                  >
+                    <span
+                      className="taxonomy-color-dot"
+                      style={categoryColorStyle(category.color)}
+                      aria-hidden="true"
+                    />
+                    <span className="chip-text">{category.name}</span>
+                    <span className="chip-count">{formatNumber(count)}</span>
+                  </button>
+                );
+              })}
+              {categoriesQuery.isError ? (
+                <span className="library-category-error" role="status">
+                  <Icon name="alert" size={13} /> 分类列表暂不可用
+                </span>
+              ) : null}
             </div>
+
+            {filteredRepos.length === 0 ? (
+              <div className="card repo-empty">
+                <EmptyState
+                  icon="layers"
+                  title={
+                    effectiveCategoryFilter === 'uncategorized'
+                      ? '没有未分类的仓库'
+                      : `分类「${selectedCategory?.name ?? '未知'}」下还没有仓库`
+                  }
+                  description={
+                    effectiveCategoryFilter === 'uncategorized'
+                      ? '所有仓库都已归入分类；可以切换筛选查看全部仓库。'
+                      : '可以到仓库详情页修改仓库分类，或切换筛选查看全部仓库。'
+                  }
+                  action={
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setCategoryFilter('all');
+                      }}
+                    >
+                      查看全部仓库
+                    </button>
+                  }
+                />
+              </div>
+            ) : (
+              <div className="repo-grid" aria-busy={reposQuery.isFetching}>
+                {filteredRepos.map((repo) => (
+                  <RepoCard
+                    key={repo.name}
+                    repo={repo}
+                    syncing={syncingName === repo.name}
+                    onSync={(target) => {
+                      void handleSync(target);
+                    }}
+                    onRemove={(target) => {
+                      setNotice(null);
+                      setRemoveTarget(target);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -580,6 +721,14 @@ export function DocsPage() {
             setAddOpen(false);
           }}
           onAdded={handleAdded}
+        />
+      ) : null}
+
+      {categoryManagerOpen ? (
+        <CategoryManagerModal
+          onClose={() => {
+            setCategoryManagerOpen(false);
+          }}
         />
       ) : null}
 

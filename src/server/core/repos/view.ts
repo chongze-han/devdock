@@ -1,8 +1,8 @@
 import {
   docRepoViewSchema,
-  type DocCategory,
   type DocRepoFolder,
   type DocRepoView,
+  type RepoCategoryView,
 } from '@shared/index.js';
 import type { DocRepoRow } from '../db/index.js';
 
@@ -10,12 +10,18 @@ import type { DocRepoRow } from '../db/index.js';
 export interface RepoDocSummary {
   relPath: string;
   tags: readonly string[];
-  category: string;
 }
 
 export interface RepoFolderTree {
   folders: DocRepoFolder[];
   rootDocs: number;
+}
+
+export interface BuildDocRepoViewOptions {
+  /** Active category view (with repoCount) or null when unassigned. */
+  category?: RepoCategoryView | null;
+  /** Number of active `repo_tags` definitions for this repository. */
+  activeTagCount?: number;
 }
 
 function comparePaths(a: string, b: string): number {
@@ -69,29 +75,14 @@ export function buildRepoFolderTree(docs: readonly RepoDocSummary[]): RepoFolder
 
 /**
  * Aggregate a `doc_repos` row and its indexed docs into the shared
- * `docRepoViewSchema` shape (counts, folder tree, tags, categories).
+ * `docRepoViewSchema` shape (counts, folder tree, category, tag definitions).
  */
-export function buildDocRepoView(row: DocRepoRow, docs: readonly RepoDocSummary[]): DocRepoView {
+export function buildDocRepoView(
+  row: DocRepoRow,
+  docs: readonly RepoDocSummary[],
+  options: BuildDocRepoViewOptions = {},
+): DocRepoView {
   const { folders, rootDocs } = buildRepoFolderTree(docs);
-  const categoryCounts: Record<DocCategory, number> = {
-    research: 0,
-    course: 0,
-    literature: 0,
-    book: 0,
-    other: 0,
-  };
-  const tags = new Set<string>();
-  for (const doc of docs) {
-    const category = doc.category as DocCategory;
-    if (category in categoryCounts) {
-      categoryCounts[category] += 1;
-    } else {
-      categoryCounts.other += 1;
-    }
-    for (const tag of doc.tags) {
-      tags.add(tag);
-    }
-  }
   const limitedFolders = folders.slice(0, 5000);
   return docRepoViewSchema.parse({
     name: row.name,
@@ -109,11 +100,12 @@ export function buildDocRepoView(row: DocRepoRow, docs: readonly RepoDocSummary[
     lastSyncedAt: row.lastSyncedAt,
     lastCommit: row.lastCommit,
     syncError: row.syncError,
+    category: options.category ?? null,
+    autoRegisterTags: row.autoRegisterTags,
     counts: {
       docs: docs.length,
       folders: limitedFolders.length,
-      tags: tags.size,
-      categories: categoryCounts,
+      tags: options.activeTagCount ?? 0,
     },
     folders: limitedFolders,
     rootDocs,

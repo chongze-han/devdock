@@ -4,7 +4,9 @@
 
 sciwork v0.10.0 是单应用、无 CLI 版本：配置由 **`node scripts/init-config.mjs`** 初始化/更新（或手工编辑），服务由 `node dist/server/index.js`（或 systemd）启动。配置只在进程**启动时读取**；修改后要重启（`systemctl restart sciwork` 或重新运行 node 进程）。
 
-> **v0.10.0 标识全面统一（当前，破坏性）**：默认配置 `~/.config/sciwork/config.yaml`（`SCIWORK_CONFIG`）、数据 `~/.sciwork`、DB `sciwork.db`、默认工作台 `/sciwork`、env `SCIWORK_*`、请求头 `x-sciwork-workbench-path`、浏览器键 `sciwork.apiToken`/`sciwork.theme`、日志 service `sciwork-server`。**旧前缀/旧默认路径/旧文件名不再读取、不自动迁移**；旧配置显式 `workbenchPath` 为旧默认值时须改 `/sciwork`；旧配置/数据需停服务→备份→移动/重命名→更新 env/systemd/Docker→重启→Web 重新填 token/主题；**数据 schema 与配置字段结构不变**。详见 [§7.1](#71-从-v09x-升级到-v0100破坏性标识统一)。
+> **v0.10.0 标识全面统一（破坏性）**：默认配置 `~/.config/sciwork/config.yaml`（`SCIWORK_CONFIG`）、数据 `~/.sciwork`、DB `sciwork.db`、默认工作台 `/sciwork`、env `SCIWORK_*`、请求头 `x-sciwork-workbench-path`、浏览器键 `sciwork.apiToken`/`sciwork.theme`、日志 service `sciwork-server`。**旧前缀/旧默认路径/旧文件名不再读取、不自动迁移**；旧配置显式 `workbenchPath` 为旧默认值时须改 `/sciwork`；旧配置/数据需停服务→备份→移动/重命名→更新 env/systemd/Docker→重启→Web 重新填 token/主题；**该标识迁移本身 schema 与配置字段结构不变**。详见 [§7.1](#71-从-v09x-升级到-v0100破坏性标识统一)。
+>
+> **仓库分类/标签改造（0.10.0 同版本内，schema v3，破坏性 API）**：旧文档分类已移除；新增全局仓库分类字典（默认种子 科研仓库/软件仓库/课程笔记仓库）与按仓库标签定义；MCP 31 工具；首次启动会自动迁移 schema v3（新增 `repo_categories`/`repo_tags`/`taxonomy_events`、`docs` 去 `category` 加 `raw_tags`、`doc_repos` 加 `category_id`/`auto_register_tags`、旧标签转 `repo_tags`、旧分类分布写入历史事件；**不可回滚，升级前备份 DB**）。详见 [§7.1.1](#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)。
 >
 > **v0.9.1 历史基线**：Docker 改为**根 `Dockerfile` 单应用 `sciwork` 镜像**（`docker build -t sciwork:local .`；不含其它服务容器/旧多容器部署/部署脚本）；容器内配置 `/config/sciwork.yaml`、数据 `/data`，挂载 `<config-dir>:/config`、`<data-dir>:/data`；v0.10.0 起需按 §7.1 更新标识。
 >
@@ -204,7 +206,7 @@ server:
 - **生成**：`node scripts/init-config.mjs` 首次生成 24 随机字节 base64url（32 字符），写入 0600 配置 `server.apiToken`；只打印一次。也可用 `SCIWORK_API_TOKEN`（16–256）指定新 token（新建/补写/`--force`；不回显）。已有 token 不覆盖/不重印；`--force` 轮换（旧 token 失效）。`SCIWORK_API_TOKEN` 同时可临时覆盖运行时（不写回）。
 - **HTTP 管理 API**：配置 token 后除 `GET /api/v1/health` 外的全部 `/api/v1/*`（含 `/api/v1/assets/*`、`/api/v1/docs/repos*`、经网关 `/sciwork/api/*`）需 `x-api-token: <token>` 或 `Authorization: Bearer <token>`；**本机直连也一样**；缺失 401、错误 403。`/api/docs` Swagger 页面可打开但调用 API 仍需 token。
 - **未配置 token**：控制端管理 API 仅回环来源可用（远程 403）；经网关 `/sciwork/api/*` 被网关直接 403 `WORKBENCH_TOKEN_REQUIRED`（仅 `/sciwork/api/v1/health` 豁免；本机直连仍可用）；MCP `/mcp` 仅回环，远程拒绝。`/api/v1/health` 始终免 token。
-- **MCP**：`http://<host>/mcp`（**仅网关**；控制端 3001 没有 `/mcp`；无状态 JSON 响应的 Streamable HTTP）；复用同一 `server.apiToken`，支持 `Authorization: Bearer` 与 `x-api-token`；配置 token 时缺失/错误 → 401（回环也一样）；未配置时仅回环（远程 403）；常量时间比较；17 工具；与 HTTP 共用 feature services。详见 [README MCP](../../README.md#mcp-服务) 与 [security.md](./security.md)。
+- **MCP**：`http://<host>/mcp`（**仅网关**；控制端 3001 没有 `/mcp`；无状态 JSON 响应的 Streamable HTTP）；复用同一 `server.apiToken`，支持 `Authorization: Bearer` 与 `x-api-token`；配置 token 时缺失/错误 → 401（回环也一样）；未配置时仅回环（远程 403）；常量时间比较；**31 工具**（10 文档/搜索 + 14 仓库分类/标签 + 6 代理 + 1 系统）；与 HTTP 共用 feature services。详见 [README MCP](../../README.md#mcp-服务) 与 [security.md](./security.md)。
 - **Web**：右上角「API 令牌」输入一次，存浏览器 `localStorage['sciwork.apiToken']`；图片用带 token 的 fetch→blob；本机直连与网关工作台都要填。共享浏览器用完清除。
 - **轮换/失效**：`node scripts/init-config.mjs --force`（默认随机；或同时设 `SCIWORK_API_TOKEN` 指定新值；或直接编辑 `server.apiToken`，或运行时 env 临时覆盖）→ 重启服务 → 所有 Web/MCP/curl 客户端更新 token；旧 token 立即失效。旧 CLI 没有、也不需要。
 - 不要把 token 写进 URL/日志/仓库；MCP 客户端配置含 token，妥善保管；`config.yaml` 0600。
@@ -213,7 +215,7 @@ server:
 
 ### 7.1 从 v0.9.x 升级到 v0.10.0（破坏性标识统一）
 
-**v0.10.0 是破坏性标识统一**：默认配置/数据路径、DB 文件名、环境变量前缀、默认工作台路径、HTTP 头、localStorage 键、日志 service 全部改为 sciwork；**旧前缀/旧默认路径/旧文件名不再读取、不自动迁移**；数据 schema 与配置字段结构未变。具体旧→新名称/路径映射以发布说明（lead 给用户的回复）为准；本页只写新值，避免误用旧值。
+**v0.10.0 是破坏性标识统一**：默认配置/数据路径、DB 文件名、环境变量前缀、默认工作台路径、HTTP 头、localStorage 键、日志 service 全部改为 sciwork；**旧前缀/旧默认路径/旧文件名不再读取、不自动迁移**；该标识迁移本身数据 schema 与配置字段结构未变（仓库分类/标签改造另执行 schema v3 迁移，见 [§7.1.1](#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)）。具体旧→新名称/路径映射以发布说明（lead 给用户的回复）为准；本页只写新值，避免误用旧值。
 
 | 类别              | 新值（v0.10.0）                                                                                                                                                                                                  |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -229,21 +231,29 @@ server:
 1. **停服务**（systemd/前台/Docker）并确认 3001/80 空闲。
 2. **备份**旧配置、旧 dataDir（DB + WAL/SHM + `repos/`）、systemd/env/Docker 配置。
 3. **迁移配置**：移到 `~/.config/sciwork/config.yaml`（或新 `--config`/`SCIWORK_CONFIG` 路径）；显式 `dataDir` 改为新的 `~/.sciwork`（或实际新目录）；若 `server.workbenchPath` 仍是旧默认值，改为 `/sciwork`；`gatewayHost`/`gatewayPort` 等字段语义不变；旧配置无 token 可在迁移后运行 `node scripts/init-config.mjs` 补写。
-4. **迁移数据**：旧 dataDir 内容移到 `~/.sciwork`（或新目录）；DB 改名为 `sciwork.db`，WAL/SHM 一并迁移/改名；保留 `repos/`；数据 schema 不变，无需重建。若旧库有路由占用新的 `/sciwork` 保留前缀，请改前缀（`/sciwork-extra` 等可用）。
+4. **迁移数据**：旧 dataDir 内容移到 `~/.sciwork`（或新目录）；DB 改名为 `sciwork.db`，WAL/SHM 一并迁移/改名；保留 `repos/`；该标识迁移本身 data schema 不变，无需重建；若随后首次启动含仓库分类/标签改造的 0.10.0 构建，会自动执行 schema v3 迁移（不可回滚，见 [§7.1.1](#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)）。若旧库有路由占用新的 `/sciwork` 保留前缀，请改前缀（`/sciwork-extra` 等可用）。
 5. **更新部署**：环境变量改 `SCIWORK_*`（旧前缀不再读取）；systemd/env 文件里的 `SCIWORK_CONFIG` 等同步；日志 service 改 `sciwork-server` 并更新采集规则；Docker 用户更新宿主 `<config-dir>/sciwork.yaml`、`dataDir: /data`、env、挂载与启动命令。
 6. **重启并验证**：health 应为 `version: 0.10.0`；打开 `http://localhost/sciwork/` 工作台与 `/` 门户、`/mcp`；验证 `/sciwork/api/v1/health` 免 token、管理 API 401/200、手动 `/gitea` 与根门户。
 7. **Web 重新填写**：旧 `localStorage` 键不再读取，打开右上角「API 令牌」填入新 token，重新选主题（`sciwork.theme`）；MCP/脚本中的 token、URL、env 同步更新。
 8. **Docker**：容器内仍是 `/config/sciwork.yaml`、`/data`；宿主机 `init-config --config <宿主机>/sciwork.yaml --data-dir /data ...` 生成/更新后挂载；把 DB 改名 `sciwork.db` 再放数据目录；`docker rm -f` 重建；旧 env/旧默认文件名不再被容器读取。
 9. **回滚**：保留迁移前完整备份；回滚需旧版本 + 旧配置/旧数据（含原文件名/路径）。
 
+### 7.1.1 同版本内升级：仓库分类与标签改造（破坏性 API/数据迁移）
+
+**版本号仍为 0.10.0，但本改造改变数据 schema（v3）与 HTTP/MCP/前端行为**。配置字段（`config.yaml` 的 `docs`/`server`/`gateway`/`security`）不需要改；仓库分类与标签不在 `config.yaml`，存于 DB 的 `repo_categories`/`repo_tags`/`taxonomy_events`。升级前停服务并备份 `sciwork.db`（含 WAL/SHM）、`repos/` 与 `config.yaml`；启动时自动迁移，**提交后不可回滚**（回滚需恢复旧 DB 与旧代码）。
+
+- **自动迁移内容**：新增 `repo_categories`/`repo_tags`/`taxonomy_events` 表；`doc_repos` 新增 `category_id`、`auto_register_tags`（默认 `1`）；`docs` 移除 `category`、新增 `raw_tags`（旧 `tags` 复制到 `raw_tags`）、frontmatter JSON 移除 `$.category` 并重建 FTS；旧 `docs.tags` 全部转为各仓库 active `repo_tags`；旧文档分类分布写入 `taxonomy_events` 的 `legacy_doc_categories` 事件（**不会自动映射为仓库分类**）；种子分类 `research`/`software`/`course`。
+- **破坏性变化**：`GET /api/v1/docs` 与 `/api/v1/search` 移除 `category` 查询（严格校验，传入返回 400 `VALIDATION_ERROR`），改用 `tag`/`tags`（多标签 AND）；文档对象/frontmatter 不再含 `category`；`DocStats` 移除 `categories`；`GET /api/v1/docs/repos?category=` 改为仓库分类 slug（未知/已删返回空列表）；`POST /docs/repos` 新增 `categoryId`/`autoRegisterTags`，`PATCH /docs/repos/:name` 接受 `{categoryId}`；新增 `/docs/repo-categories*`、`/docs/taxonomy/history`、`/docs/repos/:name/tags*` 端点；MCP 17→31 工具，`search_docs`/`list_docs` 用 `tags` 无 `category`，`list_doc_repos` 支持 `category`，`add_doc_repo` 支持 `categoryId`/`autoRegisterTags`；Web 文档分类徽标/首页旧分类分布移除，新增仓库分类筛选/分类管理、添加仓库分类与自动登记开关、仓库详情分类切换/标签管理/多选标签筛选（`?tags=a,b`）。
+- **行为限制**：仓库分类是全局字典、每仓库单选可空（默认种子 `research`/`software`/`course`；最多 100 个活跃项；删除分类清空仓库引用且恢复分类不自动回填）；文档标签只来自 frontmatter `tags`，按仓库标签字典解析；未定义标签默认忽略（`autoRegisterTags=true` 时索引/sync 自动登记，仅导入时选择、之后不可修改）；每仓库最多 500 个活跃标签；手动删除标签为软删墓碑，sync/reindex 不自动复活，需显式恢复；无修改文档标签归属的 API；完整端点/限制见 [search.md §4–§6](./search.md#4-仓库分类字典全局) 与 [README 迁移](../../README.md#从-v0100仓库分类标签改造前升级)。
+
 ### 7.2 从 v0.8.x 升级到 v0.9.x（历史）
 
 - **v0.9.0 → v0.9.1（仅 Docker 变化）**：Node/systemd 方式与配置字段/数据 schema 不变；Docker 从多容器部署改为**根 `Dockerfile` 单应用**（`docker build -t sciwork:local .`；容器 `/config/sciwork.yaml`、`/data`）；旧 Docker 用户停止旧部署、备份 config/data 后按 [安装与部署 §7](./installation.md#7-docker-部署可选v091) 迁移；Gitea 改为外部自行运行并手动加 `/gitea`。**v0.10.0 起还需按 §7.1 迁移标识/路径**。
 - **单应用/无 CLI**：代码合并根单 package（`src/server`、`src/client`、`src/shared`、`tests`）；没有 `apps/`、`packages/`、`apps/cli`、`pnpm-workspace.yaml`；旧 CLI 命令（v0.8 及更早）全部不再提供；改用 `node scripts/init-config.mjs` + `pnpm build` + `node dist/server/index.js` + Web/API/MCP/systemd。
-- **配置字段语义**：`gatewayHost`/`gatewayPort` 等显式字段在 v0.9.x 保持原语义；v0.9.0/0.9.1 到 v0.10.0 的默认路径/DB 文件名/前缀统一需按 §7.1 手工迁移（数据 schema 未变）。
-- **MCP 新增（v0.9.0）**：`/mcp`；`/mcp` 保留前缀；无 token 仅回环；17 工具见 README。
+- **配置字段语义**：`gatewayHost`/`gatewayPort` 等显式字段在 v0.9.x 保持原语义；v0.9.0/0.9.1 到 v0.10.0 的默认路径/DB 文件名/前缀统一需按 §7.1 手工迁移（该标识迁移本身数据 schema 未变；仓库分类/标签改造另见 §7.1.1）。
+- **MCP 新增（v0.9.0）**：`/mcp`；`/mcp` 保留前缀；无 token 仅回环；当时 17 工具（当前 31 工具）见 README。
 - **Docker**：v0.9.1 根 `Dockerfile` 单应用镜像；v0.10.0 沿用 Docker 结构，但宿主 config/data/DB/env 需按 §7.1 更新标识与文件名。
-- **验证**：v0.10.0 全量 gates（typecheck 30s、lint 82s 0 error/0 warning、build 12s、`pnpm test` 228s/54 files/643 tests）与方式一 smoke 20/20 见 [README 验证表](../../README.md#验证方法与结果)；v0.9.1 根 Dockerfile 405 MB 真实构建/短测与 v0.9.0 基线保留为历史；**Docker v0.10.0 未重跑镜像构建（仅标识同步）**。
+- **验证**：v0.10.0 全量 gates（typecheck 30s、lint 82s 0 error/0 warning、build 12s、`pnpm test` 228s/54 files/643 tests）与方式一 smoke 20/20 为**仓库分类/标签改造前历史基线**，见 [README 验证表](../../README.md#验证方法与结果)；v0.9.1 根 Dockerfile 405 MB 真实构建/短测与 v0.9.0 基线保留为历史；**Docker v0.10.0 未重跑镜像构建（仅标识同步）**；改造后的全量测试计数/smoke 以 Lead 合并前复跑为准。
 
 ### 7.3 从 v0.6.x 升级到 v0.7.0
 
@@ -276,8 +286,8 @@ journalctl -u sciwork -n 50 --no-pager
 
 - 改 `server.*`/`gateway.*`/`security.*`/`docs.*` 后重启；`docs.ignore`/`maxFileBytes` 修改后还需 `POST /api/v1/docs/reindex`（或 Web `/index` 重建）；`apiToken` 改动后所有 Web/MCP/API 客户端更新；
 - 路由不写在 `config.yaml`（`proxy_routes` 表），通过 Web `/routes` 或 `POST/PUT/DELETE /api/v1/proxy/routes` / MCP 工具管理，热生效、无需重启；工作台/门户/MCP 不在路由表；
-- 文档仓库登记（`doc_repos`）不在 `config.yaml`，通过 Web/HTTP/MCP 管理；不要直接改 DB（服务会覆盖/不触发 refresh）；需要离线改路由时用 API 写入（服务必须运行）；不要裸改 SQLite；
-- 修改配置/重启前备份 `dataDir` 与配置；`config.yaml` 0600。
+- 文档仓库登记（`doc_repos`）、仓库分类（`repo_categories`）、仓库标签（`repo_tags`）与审计历史（`taxonomy_events`）不在 `config.yaml`，通过 Web/HTTP/MCP 管理；不要直接改 DB（服务会覆盖/不触发 refresh）；需要离线改路由时用 API 写入（服务必须运行）；不要裸改 SQLite；
+- 修改配置/重启前备份 `dataDir` 与配置；`config.yaml` 0600；**升级前备份 DB（仓库分类/标签 schema v3 迁移不可回滚）**。
 
 ## 9. 相关阅读
 

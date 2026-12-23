@@ -1,7 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { DocRepoFolder, DocRepoView, DocSummary, ReindexResponse } from '@shared/index.js';
+import type { RepoTagView } from '@shared/index.js';
 import {
+  categoryCourse,
+  categoryResearch,
   docAlphaCourse,
   docAlphaNotes,
   docAlphaResearch,
@@ -13,11 +16,15 @@ import {
   queryParam,
   renderApp,
   repoAlpha,
+  repoAlphaTags,
   repoBeta,
+  repoCategoriesResponse,
   reposResponse,
   statsFixture,
   T0,
+  taxonomyHistoryFixture,
   type CapturedRequest,
+  type MockResult,
 } from './test-utils';
 
 const reindexResult: ReindexResponse = {
@@ -34,6 +41,17 @@ function docsRequests(requests: CapturedRequest[]): CapturedRequest[] {
   return requests.filter(
     (request) => request.method === 'GET' && request.url.startsWith('/api/v1/docs?'),
   );
+}
+
+/** Default taxonomy responses so existing repo-detail tests stay focused on docs/folders. */
+function taxonomyFallback(request: CapturedRequest): MockResult | null {
+  if (request.method === 'GET' && request.url === '/api/v1/docs/repo-categories') {
+    return { body: repoCategoriesResponse };
+  }
+  if (request.method === 'GET' && /^\/api\/v1\/docs\/repos\/[^/]+\/tags$/.test(request.url)) {
+    return { body: { items: [] } };
+  }
+  return null;
 }
 
 function lastDocsRequest(requests: CapturedRequest[]): CapturedRequest | undefined {
@@ -78,6 +96,8 @@ describe('仓库详情 `/repos/:name`', () => {
   it('renders the hero, folder tree, subfolder tiles and direct docs for a deep-linked folder, then navigates via tiles/tree', async () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
         return { body: repoAlpha };
       }
@@ -220,7 +240,6 @@ describe('仓库详情 `/repos/:name`', () => {
       path: `${deepFolder}/paper.md`,
       directory: `deep/${deepFolder}`,
       title: 'Niu2022 精读',
-      category: 'literature',
       tags: ['Niu2022'],
       date: '2026-12-16',
       description: 'Niu2022 论文精读笔记。',
@@ -231,6 +250,8 @@ describe('仓库详情 `/repos/:name`', () => {
     };
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/deep') {
         return { body: deepRepo };
       }
@@ -289,6 +310,8 @@ describe('仓库详情 `/repos/:name`', () => {
     let synced = false;
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
         return {
           body: synced
@@ -362,6 +385,8 @@ describe('仓库详情 `/repos/:name`', () => {
     let removed = false;
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
         return { body: repoAlpha };
       }
@@ -409,6 +434,8 @@ describe('仓库详情 `/repos/:name`', () => {
   it('shows a friendly not-found state for an unknown repository without requesting docs', async () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/missing') {
         return { status: 404, body: errorBody('REPO_NOT_FOUND', '仓库不存在') };
       }
@@ -436,6 +463,8 @@ describe('仓库详情 `/repos/:name`', () => {
     };
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
         return { body: repoAlpha };
       }
@@ -487,6 +516,8 @@ describe('仓库详情 `/repos/:name`', () => {
   it('handles an unknown folder query without requesting docs and returns to the root on demand', async () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      const fallback = taxonomyFallback(request);
+      if (fallback) return fallback;
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
         return { body: repoAlpha };
       }
@@ -513,6 +544,394 @@ describe('仓库详情 `/repos/:name`', () => {
     });
     expect(treeSelect('根目录').classList.contains('active')).toBe(true);
     expect(document.querySelector('.repo-breadcrumb')?.textContent).not.toContain('ghost');
+  });
+
+  it('shows the repository category badge and autoRegisterTags status, and PATCHes category updates', async () => {
+    let current = { ...repoAlpha };
+    const requests = installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
+        return { body: current };
+      }
+      if (request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha') {
+        const body = request.body as { categoryId: string | null };
+        current = {
+          ...current,
+          category:
+            body.categoryId === 'cat-course'
+              ? categoryCourse
+              : body.categoryId === 'cat-research'
+                ? categoryResearch
+                : null,
+        };
+        return { body: current };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha/tags') {
+        return { body: { items: [] } };
+      }
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs?')) {
+        return { body: makeListResponse([docAlphaRoot]) };
+      }
+      return { status: 404, body: errorBody('NOT_FOUND', `unexpected ${request.url}`) };
+    });
+
+    renderApp('/repos/alpha');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alpha 知识库' })).toBeTruthy();
+    const hero = document.querySelector<HTMLElement>('.repo-hero');
+    expect(hero?.textContent).toContain('科研仓库');
+    expect(hero?.textContent).toContain('自动登记标签');
+    expect(hero?.textContent).toContain('已开启（初始化与 sync 时自动登记新标签）');
+
+    const select = screen.getByRole<HTMLSelectElement>('combobox', { name: '修改仓库分类' });
+    expect(select.value).toBe('cat-research');
+    fireEvent.change(select, { target: { value: 'cat-course' } });
+    await waitFor(() => {
+      const patch = requests.find(
+        (request) => request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha',
+      );
+      expect(patch?.body).toEqual({ categoryId: 'cat-course' });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '修改仓库分类' }).value).toBe(
+        'cat-course',
+      );
+    });
+    expect(document.querySelector('.repo-hero')?.textContent).toContain('课程笔记仓库');
+
+    fireEvent.change(screen.getByRole<HTMLSelectElement>('combobox', { name: '修改仓库分类' }), {
+      target: { value: '' },
+    });
+    await waitFor(() => {
+      const patches = requests.filter(
+        (request) => request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha',
+      );
+      expect(patches.at(-1)?.body).toEqual({ categoryId: null });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '修改仓库分类' }).value).toBe(
+        '',
+      );
+    });
+    expect(document.querySelector('.repo-hero .repo-category-badge--none')?.textContent).toContain(
+      '未分类',
+    );
+  });
+
+  it('filters repository documents by multiple tags with AND semantics, resets pagination and shows a no-match state', async () => {
+    const requests = installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
+        return { body: repoAlpha };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha/tags') {
+        return { body: { items: repoAlphaTags } };
+      }
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs?')) {
+        const tags = queryParam(request.url, 'tags');
+        const page = Number(queryParam(request.url, 'page') ?? '1');
+        if (tags) {
+          return {
+            body: makeListResponse([], { total: 0, page, pageSize: 20, totalPages: 0 }),
+          };
+        }
+        return {
+          body: makeListResponse([docAlphaResearch], {
+            total: 21,
+            page,
+            pageSize: 20,
+            totalPages: 2,
+          }),
+        };
+      }
+      return { status: 404, body: errorBody('NOT_FOUND', `unexpected ${request.url}`) };
+    });
+
+    renderApp('/repos/alpha?folder=research&page=2');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alpha 知识库' })).toBeTruthy();
+    await waitFor(() => {
+      const request = lastDocsRequest(requests);
+      expect(queryParam(request?.url ?? '', 'page')).toBe('2');
+      expect(queryParam(request?.url ?? '', 'folder')).toBe('research');
+    });
+
+    const filter = await screen.findByRole('group', { name: '选择标签（AND）' });
+    fireEvent.click(within(filter).getByRole('button', { name: /#机器学习/ }));
+    await waitFor(() => {
+      const request = lastDocsRequest(requests);
+      expect(queryParam(request?.url ?? '', 'tags')).toBe('机器学习');
+      expect(queryParam(request?.url ?? '', 'page')).toBe('1');
+      expect(queryParam(request?.url ?? '', 'folder')).toBe('research');
+    });
+    expect(
+      within(filter)
+        .getByRole('button', { name: /#机器学习/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(document.querySelector('.repo-tag-selected')?.textContent).toContain('机器学习');
+
+    // Selecting a second tag narrows with AND semantics and resets pagination again.
+    fireEvent.click(within(filter).getByRole('button', { name: /#实验/ }));
+    await waitFor(() => {
+      const request = lastDocsRequest(requests);
+      expect(queryParam(request?.url ?? '', 'tags')).toBe('机器学习,实验');
+      expect(queryParam(request?.url ?? '', 'page')).toBe('1');
+    });
+    expect(within(filter).getByRole('button', { name: /#实验/ }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(document.querySelector('.repo-tag-selected')?.textContent).toContain('实验');
+    expect(await screen.findByText('没有同时包含所选标签的文档')).toBeTruthy();
+
+    const clearButtons = screen.getAllByRole('button', { name: /清空标签筛选/ });
+    fireEvent.click(clearButtons[0] as HTMLButtonElement);
+    await waitFor(() => {
+      const request = lastDocsRequest(requests);
+      expect(queryParam(request?.url ?? '', 'tags')).toBeNull();
+      expect(queryParam(request?.url ?? '', 'page')).toBe('1');
+    });
+    expect(await screen.findByText('机器学习实验记录')).toBeTruthy();
+    expect(screen.queryByText('没有同时包含所选标签的文档')).toBeNull();
+  });
+
+  it('manages repository tags (CRUD, discover/import, history) and refreshes document lists after mutations', async () => {
+    let tags: RepoTagView[] = repoAlphaTags;
+    const history = taxonomyHistoryFixture.items;
+    const requests = installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
+        return { body: repoAlpha };
+      }
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs/repos/alpha/tags')) {
+        const includeDeleted = request.url.includes('includeDeleted=true');
+        return {
+          body: { items: includeDeleted ? tags : tags.filter((tag) => tag.deletedAt === null) },
+        };
+      }
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs/taxonomy/history')) {
+        return { body: { items: history } };
+      }
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs?')) {
+        return { body: makeListResponse([docAlphaResearch]) };
+      }
+      if (request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/discover') {
+        return {
+          body: {
+            unknown: [
+              { name: '深度学习', slug: '深度学习', docCount: 2 },
+              { name: '待忽略', slug: '待忽略', docCount: 1 },
+            ],
+          },
+        };
+      }
+      if (request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/import') {
+        const body = request.body as { names: string[] };
+        const created: RepoTagView[] = body.names.map((name, index) => ({
+          id: `tag-import-${index}`,
+          repoName: 'alpha',
+          slug: name.toLowerCase(),
+          name,
+          color: null,
+          createdAt: T0,
+          updatedAt: T0,
+          deletedAt: null,
+          docCount: 2,
+        }));
+        tags = [...tags, ...created];
+        return { body: { created, skipped: [] } };
+      }
+      if (request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags') {
+        const body = request.body as { name: string; color?: string | null };
+        const created: RepoTagView = {
+          id: 'tag-new',
+          repoName: 'alpha',
+          slug: body.name.toLowerCase(),
+          name: body.name,
+          color: body.color ?? null,
+          createdAt: T0,
+          updatedAt: T0,
+          deletedAt: null,
+          docCount: 0,
+        };
+        tags = [...tags, created];
+        return { status: 201, body: created };
+      }
+      const tagMatch = /^\/api\/v1\/docs\/repos\/alpha\/tags\/([^/]+)$/.exec(request.url);
+      if (request.method === 'PATCH' && tagMatch) {
+        const id = decodeURIComponent(tagMatch[1] ?? '');
+        const body = request.body as { name?: string; color?: string | null };
+        let updated: RepoTagView | undefined;
+        tags = tags.map((tag) => {
+          if (tag.id !== id) return tag;
+          updated = {
+            ...tag,
+            name: body.name ?? tag.name,
+            slug: body.name ? body.name.toLowerCase() : tag.slug,
+            color: body.color !== undefined ? body.color : tag.color,
+            updatedAt: T0 + 60_000,
+          };
+          return updated;
+        });
+        if (!updated) {
+          return { status: 404, body: errorBody('TAG_NOT_FOUND', '标签不存在') };
+        }
+        return { body: updated };
+      }
+      if (request.method === 'DELETE' && tagMatch) {
+        const id = decodeURIComponent(tagMatch[1] ?? '');
+        let deleted: RepoTagView | undefined;
+        tags = tags.map((tag) => {
+          if (tag.id !== id) return tag;
+          deleted = { ...tag, deletedAt: T0 + 60_000, updatedAt: T0 + 60_000 };
+          return deleted;
+        });
+        if (!deleted) {
+          return { status: 404, body: errorBody('TAG_NOT_FOUND', '标签不存在') };
+        }
+        return { body: deleted };
+      }
+      const restoreMatch = /^\/api\/v1\/docs\/repos\/alpha\/tags\/([^/]+)\/restore$/.exec(
+        request.url,
+      );
+      if (request.method === 'POST' && restoreMatch) {
+        const id = decodeURIComponent(restoreMatch[1] ?? '');
+        let restored: RepoTagView | undefined;
+        tags = tags.map((tag) => {
+          if (tag.id !== id) return tag;
+          restored = { ...tag, deletedAt: null, updatedAt: T0 + 120_000 };
+          return restored;
+        });
+        if (!restored) {
+          return { status: 404, body: errorBody('TAG_NOT_FOUND', '标签不存在') };
+        }
+        return { body: restored };
+      }
+      return { status: 404, body: errorBody('NOT_FOUND', `unexpected ${request.url}`) };
+    });
+
+    renderApp('/repos/alpha');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Alpha 知识库' })).toBeTruthy();
+    await waitFor(() => {
+      expect(docsRequests(requests).length).toBeGreaterThan(0);
+    });
+    const docsBefore = docsRequests(requests).length;
+
+    fireEvent.click(screen.getByRole('button', { name: '管理标签' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: '管理仓库标签' })).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'GET' &&
+            request.url === '/api/v1/docs/repos/alpha/tags?includeDeleted=true',
+        ),
+      ).toBe(true);
+    });
+    expect(await within(dialog).findByText('#机器学习')).toBeTruthy();
+    expect(within(dialog).getAllByText('1 篇文档').length).toBeGreaterThan(0);
+    expect(
+      within(dialog).getByText(/改名后文档原文中的 frontmatter 标签需同步改为新名称/),
+    ).toBeTruthy();
+    expect(await within(dialog).findByText('创建标签「机器学习」')).toBeTruthy();
+    expect(within(dialog).getByText('repo_tag_created')).toBeTruthy();
+    expect(within(dialog).getByText('仓库「Alpha 知识库」归入分类「科研仓库」')).toBeTruthy();
+
+    // Create a tag.
+    fireEvent.change(within(dialog).getByLabelText(/标签名称/), {
+      target: { value: '新标签' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新建标签' }));
+    await waitFor(() => {
+      const post = requests.find(
+        (request) => request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags',
+      );
+      expect(post?.body).toEqual({ name: '新标签' });
+    });
+    expect(await within(dialog).findByText('#新标签')).toBeTruthy();
+    await waitFor(() => {
+      expect(docsRequests(requests).length).toBeGreaterThan(docsBefore);
+    });
+
+    // Rename + recolour.
+    fireEvent.click(within(dialog).getByRole('button', { name: '编辑标签 机器学习' }));
+    const editInput = within(dialog).getByLabelText(/编辑标签名称/);
+    expect((editInput as HTMLInputElement).value).toBe('机器学习');
+    fireEvent.change(editInput, { target: { value: '机器学习2' } });
+    fireEvent.change(within(dialog).getByLabelText('标签颜色选择器'), {
+      target: { value: '#0184bc' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() => {
+      const patch = requests.find(
+        (request) =>
+          request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha/tags/tag-ml',
+      );
+      expect(patch?.body).toEqual({ name: '机器学习2', color: '#0184bc' });
+    });
+    expect(await within(dialog).findByText('#机器学习2')).toBeTruthy();
+
+    // Soft delete then restore.
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除标签 论文' }));
+    expect(await within(dialog).findByText(/删除后文档中的该标签会被忽略/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'DELETE' &&
+            request.url === '/api/v1/docs/repos/alpha/tags/tag-paper',
+        ),
+      ).toBe(true);
+    });
+    expect(await within(dialog).findByText('已删除标签')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复标签 论文' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url === '/api/v1/docs/repos/alpha/tags/tag-paper/restore',
+        ),
+      ).toBe(true);
+    });
+    expect(await within(dialog).findByRole('button', { name: '编辑标签 论文' })).toBeTruthy();
+
+    // Discover unknown raw tags and batch-import the selected subset.
+    fireEvent.click(within(dialog).getByRole('button', { name: '发现未知标签' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/discover',
+        ),
+      ).toBe(true);
+    });
+    const deepCheckbox = await within(dialog).findByRole('checkbox', { name: /深度学习/ });
+    const ignoreCheckbox = within(dialog).getByRole('checkbox', { name: /待忽略/ });
+    expect((deepCheckbox as HTMLInputElement).checked).toBe(true);
+    expect((ignoreCheckbox as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(ignoreCheckbox);
+    expect((ignoreCheckbox as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: /导入所选标签（1）/ }));
+    await waitFor(() => {
+      const post = requests.find(
+        (request) =>
+          request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/import',
+      );
+      expect(post?.body).toEqual({ names: ['深度学习'] });
+    });
+    expect(await within(dialog).findByText('导入完成')).toBeTruthy();
+    expect(await within(dialog).findByText('已创建 1 个标签，跳过 0 项。')).toBeTruthy();
+    expect(await within(dialog).findByText('#深度学习')).toBeTruthy();
   });
 });
 

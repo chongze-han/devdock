@@ -12,35 +12,30 @@ const SEED = [
   makeDocRow({
     id: 'sample/research/a.md',
     title: 'Alpha',
-    category: 'research',
     tags: ['ai', 'ml'],
     html: '<h1>Alpha</h1><p>alpha body</p>',
   }),
   makeDocRow({
     id: 'sample/research/sub/b.md',
     title: 'Beta',
-    category: 'research',
     tags: ['ai'],
     html: '<h1>Beta</h1><p>beta body</p>',
   }),
   makeDocRow({
     id: 'sample/course/c.md',
     title: 'Gamma',
-    category: 'course',
     tags: ['ai', 'math'],
     html: '<h1>Gamma</h1><p>gamma body</p>',
   }),
   makeDocRow({
     id: 'sample/book/d.md',
     title: 'Delta',
-    category: 'book',
     tags: ['reading'],
     html: '<h1>Delta</h1><p>delta body</p>',
   }),
   makeDocRow({
     id: 'sample/research/科研 笔记.md',
     title: '科研笔记',
-    category: 'research',
     tags: ['中文'],
     html: '<h1>科研笔记</h1><p>中文正文</p>',
     toc: [
@@ -116,24 +111,16 @@ describe('GET /api/v1/docs', () => {
       path: 'book/d.md',
       directory: 'sample/book',
       title: 'Delta',
-      category: 'book',
       tags: ['reading'],
     });
+    expect(first.category).toBeUndefined();
     expect(first.html).toBeUndefined();
     expect(first.toc).toBeUndefined();
     expect(first.frontmatter).toBeUndefined();
   });
 
-  it('filters by category, tag, directory prefix and paginates in SQL', async () => {
+  it('filters by tag, multi-tag AND, directory prefix and paginates in SQL', async () => {
     const t = await setup();
-
-    const research = await t.app.inject({ method: 'GET', url: '/api/v1/docs?category=research' });
-    expect(research.statusCode).toBe(200);
-    expect(ids(research)).toEqual([
-      'sample/research/a.md',
-      'sample/research/科研 笔记.md',
-      'sample/research/sub/b.md',
-    ]);
 
     const byDirectory = await t.app.inject({
       method: 'GET',
@@ -153,6 +140,25 @@ describe('GET /api/v1/docs', () => {
       'sample/research/a.md',
       'sample/research/sub/b.md',
     ]);
+
+    // tags 多选 AND：逗号分隔和重复参数都支持，比较不区分大小写。
+    const multiComma = await t.app.inject({ method: 'GET', url: '/api/v1/docs?tags=AI,ml' });
+    expect(multiComma.statusCode).toBe(200);
+    expect(ids(multiComma)).toEqual(['sample/research/a.md']);
+
+    const multiRepeated = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?tags=ai&tags=math',
+    });
+    expect(multiRepeated.statusCode).toBe(200);
+    expect(ids(multiRepeated)).toEqual(['sample/course/c.md']);
+
+    const noIntersection = await t.app.inject({
+      method: 'GET',
+      url: '/api/v1/docs?tags=ai,reading',
+    });
+    expect(noIntersection.statusCode).toBe(200);
+    expect((json(noIntersection) as { total: number }).total).toBe(0);
 
     const unlikelyTag = await t.app.inject({
       method: 'GET',
@@ -190,7 +196,8 @@ describe('GET /api/v1/docs', () => {
       '/api/v1/docs?page=0',
       '/api/v1/docs?page=abc',
       '/api/v1/docs?pageSize=101',
-      '/api/v1/docs?category=nope',
+      '/api/v1/docs?category=research',
+      `/api/v1/docs?tags=${'x'.repeat(61)}`,
       '/api/v1/docs?unknown=1',
       '/api/v1/docs?directory=../escape',
       '/api/v1/docs?tag=',
@@ -223,15 +230,16 @@ describe('GET /api/v1/docs/* detail', () => {
       path: 'research/科研 笔记.md',
       directory: 'sample/research',
       title: '科研笔记',
-      category: 'research',
       tags: ['中文'],
       html: '<h1>科研笔记</h1><p>中文正文</p>',
     });
+    expect(body.category).toBeUndefined();
     expect(body.toc).toEqual([
       { id: '背景', text: '背景', level: 2 },
       { id: '方法', text: '方法', level: 2 },
     ]);
-    expect(body.frontmatter).toMatchObject({ title: '科研笔记', category: 'research' });
+    expect(body.frontmatter).toMatchObject({ title: '科研笔记', tags: ['中文'] });
+    expect(body.frontmatter).not.toHaveProperty('category');
   });
 
   it('handles literal percent signs without double-decoding', async () => {
@@ -337,7 +345,6 @@ describe('POST /api/v1/docs/reindex and GET /api/v1/docs/stats', () => {
       ...t.indexer.stats,
       totalDocs: 5,
       totalTags: 4,
-      byCategory: { research: 3, course: 1, literature: 0, book: 1, other: 0 },
       byDirectory: [{ value: 'sample/research', count: 3 }],
       tags: [{ value: 'ai', count: 3 }],
       lastIndexedAt: 1700000000000,
@@ -348,6 +355,7 @@ describe('POST /api/v1/docs/reindex and GET /api/v1/docs/stats', () => {
     expect(response.statusCode).toBe(200);
     const body = json(response);
     expect(body.totalDocs).toBe(5);
+    expect(body.byCategory).toBeUndefined();
     expect(body.fts).toEqual({ tokenizer: 'trigram', minMatchLength: 3, fallback: 'like' });
     // v0.4 stats: per-repository counts instead of local roots/watching.
     expect(body.repos).toEqual([{ name: 'sample', title: 'Sample Repo', docCount: 5 }]);
@@ -359,21 +367,19 @@ describe('POST /api/v1/docs/reindex and GET /api/v1/docs/stats', () => {
 
 describe('GET /api/v1/docs repo + folder filters', () => {
   const FILTER_SEED = [
-    makeDocRow({ id: 'sample/root.md', title: 'Root Doc', category: 'other' }),
+    makeDocRow({ id: 'sample/root.md', title: 'Root Doc' }),
     makeDocRow({
       id: 'sample/research/a.md',
       title: 'Research A',
-      category: 'research',
       tags: ['ai'],
     }),
     makeDocRow({
       id: 'sample/research/deep/b.md',
       title: 'Research Deep B',
-      category: 'research',
       tags: ['ai'],
     }),
-    makeDocRow({ id: 'sample/course/c.md', title: 'Course C', category: 'course', tags: ['ai'] }),
-    makeDocRow({ id: 'sample/literature/d.md', title: 'Literature D', category: 'literature' }),
+    makeDocRow({ id: 'sample/course/c.md', title: 'Course C', tags: ['ai'] }),
+    makeDocRow({ id: 'sample/literature/d.md', title: 'Literature D' }),
   ];
 
   it('filters by repo and by exact repo+folder (direct docs only, no recursion); empty folder means the repo docs root', async () => {
@@ -425,10 +431,10 @@ describe('GET /api/v1/docs repo + folder filters', () => {
     expect(unknownFolder.statusCode).toBe(200);
     expect((json(unknownFolder) as { total: number }).total).toBe(0);
 
-    // repo+folder combines with the existing category/tag filters.
+    // repo+folder combines with the tag/tags filters.
     const tagged = await t.app.inject({
       method: 'GET',
-      url: '/api/v1/docs?repo=sample&folder=research&category=research&tag=ai',
+      url: '/api/v1/docs?repo=sample&folder=research&tag=ai&tags=ai',
     });
     expect(tagged.statusCode).toBe(200);
     expect(ids(tagged)).toEqual(['sample/research/a.md']);
@@ -462,7 +468,7 @@ describe('GET /api/v1/docs repo + folder filters', () => {
 });
 
 describe('GET /api/v1/search repo filter pass-through', () => {
-  it('validates the query and forwards repo/category/tag/directory/page to the search engine', async () => {
+  it('validates the query and forwards repo/tag/tags/directory/page to the search engine', async () => {
     const t = await createTestApp();
     current = t;
     t.search.respond = (input) => ({
@@ -478,15 +484,15 @@ describe('GET /api/v1/search repo filter pass-through', () => {
 
     const response = await t.app.inject({
       method: 'GET',
-      url: '/api/v1/search?q=hello&repo=sample&category=research&tag=ai&directory=sample/research&page=2&pageSize=5',
+      url: '/api/v1/search?q=hello&repo=sample&tag=ai&tags=AI,ml&directory=sample/research&page=2&pageSize=5',
     });
     expect(response.statusCode).toBe(200);
     expect(t.search.calls).toHaveLength(1);
     expect(t.search.calls[0]).toMatchObject({
       q: 'hello',
       repo: 'sample',
-      category: 'research',
       tag: 'ai',
+      tags: ['AI', 'ml'],
       directory: 'sample/research',
       page: 2,
       pageSize: 5,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LIMITS } from './constants.js';
-import { docCategorySchema, docDirectorySchema, docIdSchema, docTagSchema } from './doc.js';
+import { docDirectorySchema, docIdSchema, docTagSchema, docTagsQuerySchema } from './doc.js';
 
 export const searchModeSchema = z.enum(['fts', 'like', 'empty']);
 export type SearchMode = z.infer<typeof searchModeSchema>;
@@ -24,7 +24,7 @@ export const searchQuerySchema = z
       .optional(),
     directory: docDirectorySchema.optional(),
     tag: docTagSchema.optional(),
-    category: docCategorySchema.optional(),
+    tags: docTagsQuerySchema,
   })
   .strict();
 
@@ -33,7 +33,6 @@ export type SearchQuery = z.infer<typeof searchQuerySchema>;
 export const searchResultSchema = z.object({
   id: docIdSchema,
   title: z.string(),
-  category: docCategorySchema,
   tags: z.array(z.string()),
   date: z.string().nullable(),
   directory: z.string(),

@@ -1,21 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
-  categoryFromPath,
   decodeDocId,
   sciworkConfigSchema,
+  docFrontmatterInputSchema,
+  docFrontmatterSchema,
   docIdSchema,
   docListQuerySchema,
   docSummarySchema,
+  docRepoAddRequestSchema,
+  docRepoListQuerySchema,
+  docRepoUpdateRequestSchema,
   encodeDocId,
   isReservedProxyPrefix,
   MCP_PATH,
-  normalizeCategory,
+  normalizeTaxonomySlug,
   proxyHealthCheckSchema,
   proxyRouteCreateSchema,
   proxyRouteIdSchema,
+  repoCategoryCreateSchema,
+  repoCategorySchema,
+  repoCategoryUpdateSchema,
+  repoTagCreateSchema,
+  repoTagImportRequestSchema,
+  repoTagUpdateSchema,
   routePrefixConflictsWithMcp,
   routePrefixConflictsWithWorkbench,
   searchQuerySchema,
+  taxonomyColorSchema,
+  taxonomyHistoryQuerySchema,
+  taxonomyNameSchema,
   upstreamUrlSchema,
 } from '@shared/index.js';
 
@@ -40,33 +53,57 @@ describe('document helpers', () => {
     }
   });
 
-  it('infers categories from path segments and frontmatter aliases', () => {
-    expect(categoryFromPath('research/project-alpha/README.md')).toBe('research');
-    expect(categoryFromPath('courses/ml/lecture.md')).toBe('course');
-    expect(categoryFromPath('literature/attention.md')).toBe('literature');
-    expect(categoryFromPath('books/ddia/ch1.md')).toBe('book');
-    expect(categoryFromPath('misc/note.md')).toBe('other');
-    expect(normalizeCategory('科研项目')).toBe('research');
-    expect(normalizeCategory('RESEARCH')).toBe('research');
-    expect(normalizeCategory('unknown')).toBeUndefined();
+  it('normalizes taxonomy slugs (NFKC, whitespace, case) and keeps CJK', () => {
+    expect(normalizeTaxonomySlug('  Research   Notes  ')).toBe('research notes');
+    expect(normalizeTaxonomySlug('ＡＩ　科研\tNotes')).toBe('ai 科研 notes');
+    expect(normalizeTaxonomySlug('科研\n项目')).toBe('科研 项目');
+    expect(normalizeTaxonomySlug('机器学习')).toBe('机器学习');
+  });
+
+  it('validates taxonomy names and colors', () => {
+    expect(taxonomyColorSchema.parse(null)).toBeNull();
+    expect(taxonomyColorSchema.parse('#0969da')).toBe('#0969da');
+    expect(taxonomyColorSchema.safeParse('#fff').success).toBe(false);
+    expect(taxonomyColorSchema.safeParse('red').success).toBe(false);
+    expect(taxonomyNameSchema.parse('  机器学习  ')).toBe('机器学习');
+    expect(taxonomyNameSchema.safeParse('').success).toBe(false);
+    expect(taxonomyNameSchema.safeParse('a,b').success).toBe(false);
+    expect(taxonomyNameSchema.safeParse('a;b').success).toBe(false);
+    expect(taxonomyNameSchema.safeParse('a，b').success).toBe(false);
+    expect(taxonomyNameSchema.safeParse('x'.repeat(61)).success).toBe(false);
   });
 
   it('applies list query defaults and rejects unknown filters', () => {
     expect(docListQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
-    expect(docListQuerySchema.parse({ page: '2', pageSize: '5', category: 'book' })).toMatchObject({
+    expect(
+      docListQuerySchema.parse({ page: '2', pageSize: '5', tag: '项目', tags: 'AI, 科研' }),
+    ).toMatchObject({
       page: 2,
       pageSize: 5,
-      category: 'book',
+      tag: '项目',
+      tags: ['AI', '科研'],
     });
+    expect(docListQuerySchema.parse({ tags: ['AI', 'ai', '科研'] }).tags).toEqual(['AI', '科研']);
+    expect(docListQuerySchema.parse({ tags: '' }).tags).toBeUndefined();
     expect(docListQuerySchema.safeParse({ page: '0' }).success).toBe(false);
     expect(docListQuerySchema.safeParse({ pageSize: '101' }).success).toBe(false);
     expect(docListQuerySchema.safeParse({ directory: '../x' }).success).toBe(false);
+    expect(docListQuerySchema.safeParse({ category: 'book' }).success).toBe(false);
     expect(docListQuerySchema.safeParse({ evil: '1' }).success).toBe(false);
   });
 
   it('validates search queries and summary shape', () => {
     expect(searchQuerySchema.parse({})).toEqual({ q: '', page: 1, pageSize: 20 });
     expect(searchQuerySchema.parse({ q: '全文检索', tag: '项目' }).q).toBe('全文检索');
+    expect(searchQuerySchema.parse({ q: '全文检索', tags: 'AI, 科研' }).tags).toEqual([
+      'AI',
+      '科研',
+    ]);
+    expect(searchQuerySchema.parse({ q: '全文检索', tags: ['AI', 'deep'] }).tags).toEqual([
+      'AI',
+      'deep',
+    ]);
+    expect(searchQuerySchema.safeParse({ q: 'x', category: 'book' }).success).toBe(false);
     expect(searchQuerySchema.safeParse({ q: 'x'.repeat(201) }).success).toBe(false);
     const summary = docSummarySchema.parse({
       id: 'sample/research/a.md',
@@ -74,7 +111,6 @@ describe('document helpers', () => {
       path: 'research/a.md',
       directory: 'sample/research',
       title: '标题',
-      category: 'research',
       tags: ['项目'],
       date: null,
       description: null,
@@ -83,7 +119,83 @@ describe('document helpers', () => {
       mtimeMs: 1,
       indexedAt: 1,
     });
-    expect(summary.category).toBe('research');
+    expect(summary).not.toHaveProperty('category');
+    expect(summary.tags).toEqual(['项目']);
+  });
+
+  it('ignores frontmatter category and keeps the new frontmatter shape', () => {
+    expect(docFrontmatterInputSchema.parse({ title: 'T', category: 'research' })).toEqual({
+      title: 'T',
+    });
+    const parsed = docFrontmatterSchema.parse({
+      title: 'T',
+      tags: ['项目'],
+      date: null,
+      description: null,
+    });
+    expect(parsed).not.toHaveProperty('category');
+  });
+});
+
+describe('taxonomy schemas', () => {
+  it('validates category create/update/view shapes', () => {
+    expect(repoCategoryCreateSchema.parse({ name: ' 科研仓库 ' })).toEqual({ name: '科研仓库' });
+    expect(
+      repoCategoryCreateSchema.safeParse({ name: 'A', color: '#123456', sortOrder: 3 }).success,
+    ).toBe(true);
+    expect(repoCategoryCreateSchema.safeParse({ name: 'A', extra: 1 }).success).toBe(false);
+    expect(repoCategoryCreateSchema.safeParse({ name: 'A', color: 'blue' }).success).toBe(false);
+    expect(repoCategoryUpdateSchema.parse({ color: null })).toEqual({ color: null });
+    const view = repoCategorySchema.parse({
+      id: 'repo-cat-research',
+      slug: 'research',
+      name: '科研仓库',
+      color: '#0969da',
+      sortOrder: 0,
+      createdAt: 1,
+      updatedAt: 2,
+      deletedAt: null,
+      repoCount: 3,
+    });
+    expect(view.name).toBe('科研仓库');
+  });
+
+  it('validates tag create/update/import and history query schemas', () => {
+    expect(repoTagCreateSchema.parse({ name: ' AI ', color: '#abcdef' })).toEqual({
+      name: 'AI',
+      color: '#abcdef',
+    });
+    expect(repoTagCreateSchema.safeParse({ name: 'A,B' }).success).toBe(false);
+    expect(repoTagUpdateSchema.parse({ color: null })).toEqual({ color: null });
+    expect(repoTagImportRequestSchema.safeParse({ names: ['a'] }).success).toBe(true);
+    expect(repoTagImportRequestSchema.safeParse({ names: [] }).success).toBe(false);
+    expect(repoTagImportRequestSchema.safeParse({ names: ['a'], extra: true }).success).toBe(false);
+    expect(taxonomyHistoryQuerySchema.parse({})).toEqual({ limit: 50 });
+    expect(taxonomyHistoryQuerySchema.parse({ repo: 'handbook', limit: '10' })).toEqual({
+      repo: 'handbook',
+      limit: 10,
+    });
+    expect(taxonomyHistoryQuerySchema.safeParse({ limit: '201' }).success).toBe(false);
+  });
+
+  it('validates repo add/update/list category fields', () => {
+    const add = docRepoAddRequestSchema.parse({
+      url: 'https://github.com/acme/handbook',
+      categoryId: 'repo-cat-research',
+      autoRegisterTags: false,
+    });
+    expect(add).toMatchObject({
+      categoryId: 'repo-cat-research',
+      autoRegisterTags: false,
+    });
+    expect(docRepoUpdateRequestSchema.parse({ categoryId: null })).toEqual({ categoryId: null });
+    expect(docRepoUpdateRequestSchema.safeParse({ categoryId: null, extra: 1 }).success).toBe(
+      false,
+    );
+    expect(docRepoListQuerySchema.parse({ category: 'research' })).toEqual({
+      category: 'research',
+    });
+    expect(docRepoListQuerySchema.safeParse({ category: '' }).success).toBe(false);
   });
 });
 

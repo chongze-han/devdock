@@ -8,7 +8,7 @@ export const OPEN_TOKEN_DIALOG_EVENT = 'sciwork:open-token-dialog';
 export const API_TOKEN_CHANGED_EVENT = 'sciwork:api-token-changed';
 
 export interface ApiRequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
   /** Override the stored token (used by tests); defaults to localStorage. */

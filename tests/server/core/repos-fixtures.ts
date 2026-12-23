@@ -13,6 +13,8 @@ import {
   type DatabaseHandle,
   type SciworkDb,
 } from '@server/core/db/index.js';
+import { getSqliteClient } from '@server/core/indexing/sqlite.js';
+import { resolveDocTags } from '@server/core/taxonomy/index.js';
 import {
   createDocRepoManager,
   createGitExec,
@@ -85,18 +87,19 @@ export function fileUrl(path: string): string {
 
 export const HANDBOOK_FILES: Record<string, string> = {
   'README.md': '# Upstream root\n\nRoot file that must NOT be checked out.\n',
-  'docs/a.md': '# Alpha\n\ntags: alpha, shared\ncategory: research\n\noriginal alpha\n',
-  'docs/sub/b.md': '# Beta\n\ntags: beta, shared\ncategory: course\n\noriginal beta\n',
-  'docs/sub/deep/c.md': '# Gamma\n\ntags: gamma\ncategory: book\n\noriginal gamma\n',
-  'docs/sample/s.md': '# Sample\n\ntags: sample\ncategory: literature\n\nsample content\n',
+  'docs/a.md': '---\ntags: alpha, shared\ncategory: research\n---\n# Alpha\n\noriginal alpha\n',
+  'docs/sub/b.md': '---\ntags: beta, shared\ncategory: course\n---\n# Beta\n\noriginal beta\n',
+  'docs/sub/deep/c.md': '---\ntags: gamma\ncategory: book\n---\n# Gamma\n\noriginal gamma\n',
+  'docs/sample/s.md': '---\ntags: sample\ncategory: literature\n---\n# Sample\n\nsample content\n',
   'docs/notes.txt': 'not markdown\n',
-  'CR-2026-001/docs/index.md': '# CR Index\n\ntags: cr, shared\ncategory: research\n\ncr index\n',
+  'CR-2026-001/docs/index.md':
+    '---\ntags: cr, shared\ncategory: research\n---\n# CR Index\n\ncr index\n',
   'CR-2026-001/docs/guide/overview.md':
-    '# CR Guide\n\ntags: cr-guide\ncategory: course\n\ncr guide\n',
+    '---\ntags: cr-guide\ncategory: course\n---\n# CR Guide\n\ncr guide\n',
   'CR-2026-001/src/code.ts': 'export const x = 1;\n',
   'src/other.md':
-    '# Other\n\ntags: other\ncategory: other\n\nsource file that must NOT be checked out\n',
-  'notes/readme.md': '# Notes\n\ntags: notes\ncategory: other\n\nnotes folder\n',
+    '---\ntags: other\ncategory: other\n---\n# Other\n\nsource file that must NOT be checked out\n',
+  'notes/readme.md': '---\ntags: notes\ncategory: other\n---\n# Notes\n\nnotes folder\n',
   'empty-docs/docs/readme.txt': 'no markdown here\n',
 };
 
@@ -151,8 +154,6 @@ export function createLocalGit(urlMap: Map<string, string>): LocalGitFixture {
 /* Fake indexer: scans the real cloned docs folder and writes docs rows         */
 /* -------------------------------------------------------------------------- */
 
-const CATEGORIES = new Set(['research', 'course', 'literature', 'book', 'other']);
-
 export interface FakeIndexerState {
   calls: string[];
   now: () => number;
@@ -197,21 +198,17 @@ export function listMarkdownFiles(directory: string): string[] {
   return walkMarkdown(directory);
 }
 
-function parseMeta(
-  relPath: string,
-  content: string,
-): { title: string; tags: string[]; category: string } {
+function parseMeta(relPath: string, content: string): { title: string; tags: string[] } {
   const titleMatch = /^#\s+(.+)$/m.exec(content);
   const tagsLine = /^tags:\s*(.+)$/m.exec(content);
-  const categoryLine = /^category:\s*(.+)$/m.exec(content);
   const tags = (tagsLine?.[1] ?? '')
+    .trim()
+    .replace(/^\[|\]$/gu, '')
     .split(',')
-    .map((tag) => tag.trim())
+    .map((tag) => tag.trim().replace(/^['"]|['"]$/gu, ''))
     .filter((tag) => tag.length > 0);
-  const rawCategory = categoryLine?.[1]?.trim() ?? '';
-  const category = CATEGORIES.has(rawCategory) ? rawCategory : 'other';
   const fallback = basename(relPath).replace(/\.(md|markdown)$/i, '');
-  return { title: titleMatch?.[1]?.trim() || fallback, tags, category };
+  return { title: titleMatch?.[1]?.trim() || fallback, tags };
 }
 
 function insertDocRow(
@@ -222,6 +219,8 @@ function insertDocRow(
   timestamp: number,
 ): void {
   const meta = parseMeta(relPath, content);
+  const sqlite = getSqliteClient(db);
+  const resolved = resolveDocTags(sqlite, name, meta.tags, timestamp);
   const slash = relPath.lastIndexOf('/');
   const directory = slash > 0 ? `${name}/${relPath.slice(0, slash)}` : name;
   db.insert(docs)
@@ -231,14 +230,13 @@ function insertDocRow(
       relPath,
       directory,
       title: meta.title,
-      category: meta.category,
-      tags: meta.tags,
+      tags: resolved.tags,
+      rawTags: meta.tags,
       date: null,
       description: null,
       frontmatter: {
-        tags: meta.tags,
+        tags: resolved.tags,
         date: null,
-        category: meta.category as 'research' | 'course' | 'literature' | 'book' | 'other',
         description: null,
       },
       html: `<p>${content}</p>`,
@@ -277,7 +275,7 @@ export function createFakeIndexer(
           if (state.failMutates) {
             db.transaction((tx) => {
               const rel = '__partial__.md';
-              insertDocRow(db, name, rel, '# Partial\n\npartial doc\n', timestamp);
+              insertDocRow(db, name, rel, '# Partial\n\ntags: partial\n\npartial doc\n', timestamp);
               tx.insert(indexErrors)
                 .values({
                   id: `${name}/${rel}`,

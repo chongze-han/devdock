@@ -2,7 +2,6 @@
 title: '文献卡片：Retrieval-Augmented Generation (RAG)'
 tags: ['文献卡片', 'RAG', '检索增强', '生成模型']
 date: '2026-02-25'
-category: '文献库'
 description: 'Lewis 等 2020 年 RAG 原始论文的阅读卡片：参数化与非参数化记忆、RAG-Sequence/RAG-Token、结果与局限。'
 ---
 

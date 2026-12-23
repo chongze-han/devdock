@@ -87,7 +87,6 @@ function repoAlpha(): DocRepoView {
       docs: 4,
       folders: 2,
       tags: 2,
-      categories: { research: 2, course: 1, literature: 0, book: 0, other: 1 },
     },
     folders: [
       { path: 'research', name: 'research', parent: null, docCount: 3, directDocs: 2 },
@@ -265,7 +264,6 @@ describe('POST /api/v1/docs/repos (add)', () => {
         docs: 3,
         folders: 1,
         tags: 1,
-        categories: { research: 0, course: 1, literature: 0, book: 0, other: 2 },
       },
       folders: [{ path: 'research', name: 'research', parent: null, docCount: 2, directDocs: 2 }],
       rootDocs: 1,

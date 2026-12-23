@@ -85,12 +85,13 @@ describe('DocRepoManager.add (auto folder, root docs preferred)', () => {
       lastSyncedAt: 1000,
       lastCommit: head,
       syncError: null,
+      category: null,
+      autoRegisterTags: true,
     });
     expect(view.counts).toEqual({
       docs: 4,
       folders: 3,
       tags: 5,
-      categories: { research: 1, course: 1, literature: 1, book: 1, other: 0 },
     });
     expect(view.folders).toEqual([
       { path: 'sample', name: 'sample', parent: null, docCount: 1, directDocs: 1 },
@@ -129,6 +130,8 @@ describe('DocRepoManager.add (auto folder, root docs preferred)', () => {
       lastSyncedAt: 1000,
       lastCommit: head,
       syncError: null,
+      categoryId: null,
+      autoRegisterTags: true,
     });
 
     expect(env.manager.resolveDocsPath('handbook')).toBe(
@@ -166,7 +169,6 @@ describe('DocRepoManager.add (auto folder, root docs preferred)', () => {
       docs: 2,
       folders: 1,
       tags: 3,
-      categories: { research: 1, course: 1 },
     });
     expect(view.folders).toEqual([
       { path: 'guide', name: 'guide', parent: null, docCount: 1, directDocs: 1 },
@@ -383,6 +385,16 @@ describe('DocRepoManager.add failure paths', () => {
     expect(repoNames(env)).toEqual([]);
     expect(env.manager.list()).toEqual([]);
     expect(countFts(env, 'handbook/')).toBe(0);
+    expect(
+      env.handle.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM repo_tags WHERE repo_name = 'handbook'")
+        .get(),
+    ).toEqual({ count: 0 });
+    expect(
+      env.handle.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM taxonomy_events WHERE repo_name = 'handbook'")
+        .get(),
+    ).toEqual({ count: 0 });
     expect(existsSync(getRepoDir(env.config.dataDir, 'handbook'))).toBe(false);
     expect(existsSync(reposDir(env)) ? readdirSync(reposDir(env)) : []).toEqual([]);
 
@@ -424,8 +436,7 @@ describe('DocRepoManager.sync', () => {
     expect(result.repo.counts).toEqual({
       docs: 4,
       folders: 3,
-      tags: 6,
-      categories: { research: 1, course: 1, literature: 1, book: 1, other: 0 },
+      tags: 7,
     });
     expect(
       result.repo.folders.map((folder) => [folder.path, folder.docCount, folder.directDocs]),
@@ -689,6 +700,20 @@ describe('DocRepoManager.remove', () => {
     expect(env.manager.list()).toEqual([]);
     expect(env.manager.listSourceRoots()).toEqual([]);
     expect(env.indexerState.calls).toEqual(['handbook']);
+    // Repo tags and audit history are preserved after removal.
+    expect(
+      env.handle.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM repo_tags WHERE repo_name = 'handbook'")
+        .get(),
+    ).toEqual({ count: 5 });
+    const history = env.manager.history('handbook');
+    expect(history[0]).toMatchObject({ action: 'repo_removed', repoName: 'handbook' });
+    const removedDetails = history[0]!.details as {
+      removedDocs?: number;
+      tags?: Array<{ name?: string }>;
+    };
+    expect(removedDetails.removedDocs).toBe(4);
+    expect(removedDetails.tags).toHaveLength(5);
 
     const again = await captureAppError(env.manager.remove('handbook'));
     expect(again).toBeInstanceOf(NotFoundError);
@@ -763,7 +788,6 @@ describe('DocRepoManager listing, ordering and lookups', () => {
       docs: 0,
       folders: 0,
       tags: 0,
-      categories: { research: 0, course: 0, literature: 0, book: 0, other: 0 },
     });
     expect(view.folders).toEqual([]);
     expect(view.rootDocs).toBe(0);

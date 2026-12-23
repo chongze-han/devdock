@@ -1,4 +1,3 @@
-import type { DocCategory } from '@shared/index.js';
 import { withBasePath } from './base-path';
 import { encodeDocId } from './doc-id';
 
@@ -15,9 +14,20 @@ export interface DocQueryParams {
   repo?: string;
   /** Folder path relative to the selected repository docs root; omitted/empty = root. */
   folder?: string;
-  category?: DocCategory;
+  /** Multi-tag AND filter (serialised as a single comma-separated query value). */
+  tags?: string[];
   directory?: string;
   tag?: string;
+}
+
+export interface DocRepoListParams {
+  /** Repository category slug. */
+  category?: string;
+}
+
+export interface TaxonomyHistoryParams {
+  repo?: string;
+  limit?: number;
 }
 
 /** Deterministic querystring builder: skips empty values and keeps insertion order. */
@@ -46,13 +56,39 @@ export function buildApiUrl(path: string, query?: QueryParams): string {
   return `${withBasePath(`${API_BASE_PATH}${normalizedPath}`)}${buildQueryString(query)}`;
 }
 
+/**
+ * Normalise a tag filter array into the API's comma-separated form. Empty,
+ * whitespace-only and duplicate (case-insensitive) entries are ignored; an
+ * empty selection yields `undefined` so the parameter is omitted entirely.
+ */
+export function serializeTags(tags?: readonly string[]): string | undefined {
+  if (!tags || tags.length === 0) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const values: string[] = [];
+  for (const tag of tags) {
+    const trimmed = tag.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    values.push(trimmed);
+  }
+  return values.length > 0 ? values.join(',') : undefined;
+}
+
 function docQueryParams(params: DocQueryParams): QueryParams {
   return {
     page: params.page ?? 1,
     pageSize: params.pageSize ?? DEFAULT_PAGE_SIZE,
     repo: params.repo,
     folder: params.folder,
-    category: params.category,
+    tags: serializeTags(params.tags),
     directory: params.directory,
     tag: params.tag,
   };
@@ -64,7 +100,7 @@ function searchQueryParams(params: DocQueryParams): QueryParams {
     page: params.page ?? 1,
     pageSize: params.pageSize ?? DEFAULT_PAGE_SIZE,
     repo: params.repo,
-    category: params.category,
+    tags: serializeTags(params.tags),
     directory: params.directory,
     tag: params.tag,
   };
@@ -94,8 +130,8 @@ export function searchUrl(query: string, params: DocQueryParams = {}): string {
   return buildApiUrl('/search', { q: query, ...searchQueryParams(params) });
 }
 
-export function docReposUrl(): string {
-  return buildApiUrl('/docs/repos');
+export function docReposUrl(params?: DocRepoListParams): string {
+  return buildApiUrl('/docs/repos', { category: params?.category });
 }
 
 export function docRepoDiscoverUrl(): string {
@@ -108,6 +144,51 @@ export function docRepoUrl(name: string): string {
 
 export function docRepoSyncUrl(name: string): string {
   return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}/sync`);
+}
+
+export function repoCategoriesUrl(includeDeleted = false): string {
+  return buildApiUrl('/docs/repo-categories', {
+    includeDeleted: includeDeleted ? true : undefined,
+  });
+}
+
+export function repoCategoryUrl(id: string): string {
+  return buildApiUrl(`/docs/repo-categories/${encodeURIComponent(id)}`);
+}
+
+export function repoCategoryRestoreUrl(id: string): string {
+  return buildApiUrl(`/docs/repo-categories/${encodeURIComponent(id)}/restore`);
+}
+
+export function repoTagsUrl(name: string, includeDeleted = false): string {
+  return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}/tags`, {
+    includeDeleted: includeDeleted ? true : undefined,
+  });
+}
+
+export function repoTagUrl(name: string, id: string): string {
+  return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}/tags/${encodeURIComponent(id)}`);
+}
+
+export function repoTagRestoreUrl(name: string, id: string): string {
+  return buildApiUrl(
+    `/docs/repos/${encodeURIComponent(name)}/tags/${encodeURIComponent(id)}/restore`,
+  );
+}
+
+export function repoTagsDiscoverUrl(name: string): string {
+  return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}/tags/discover`);
+}
+
+export function repoTagsImportUrl(name: string): string {
+  return buildApiUrl(`/docs/repos/${encodeURIComponent(name)}/tags/import`);
+}
+
+export function taxonomyHistoryUrl(params: TaxonomyHistoryParams = {}): string {
+  return buildApiUrl('/docs/taxonomy/history', {
+    repo: params.repo,
+    limit: params.limit,
+  });
 }
 
 export function proxyRoutesUrl(): string {

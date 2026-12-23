@@ -13,6 +13,7 @@ import {
 import { docs, type SciworkDb } from '../db/index.js';
 import { NotFoundError } from '../errors/index.js';
 import { renderMarkdown } from '../markdown/index.js';
+import { resolveDocTags } from '../taxonomy/index.js';
 import { scanRoot } from './scan.js';
 import { getSqliteClient } from './sqlite.js';
 import { collectDocStats } from './stats.js';
@@ -645,26 +646,29 @@ export class DocIndexer {
       rootName: source.name,
       relPath: file.relPath,
     });
-    const fields = {
-      rootName: source.name,
-      relPath: file.relPath,
-      directory: docDirectoryFromId(id),
-      title: rendered.title,
-      category: rendered.frontmatter.category,
-      tags: rendered.frontmatter.tags,
-      date: rendered.frontmatter.date,
-      description: rendered.frontmatter.description,
-      frontmatter: rendered.frontmatter,
-      html: rendered.html,
-      toc: rendered.toc,
-      excerpt: rendered.excerpt,
-      bodyText: rendered.bodyText,
-      contentHash,
-      mtimeMs: file.mtimeMs,
-      size: file.size,
-      indexedAt: timestamp,
-    };
+    const rawTags = rendered.frontmatter.tags;
     this.sqlite.transaction(() => {
+      const resolved = resolveDocTags(this.sqlite, source.name, rawTags, timestamp);
+      const frontmatter = { ...rendered.frontmatter, tags: resolved.tags };
+      const fields = {
+        rootName: source.name,
+        relPath: file.relPath,
+        directory: docDirectoryFromId(id),
+        title: rendered.title,
+        tags: resolved.tags,
+        rawTags,
+        date: rendered.frontmatter.date,
+        description: rendered.frontmatter.description,
+        frontmatter,
+        html: rendered.html,
+        toc: rendered.toc,
+        excerpt: rendered.excerpt,
+        bodyText: rendered.bodyText,
+        contentHash,
+        mtimeMs: file.mtimeMs,
+        size: file.size,
+        indexedAt: timestamp,
+      };
       this.db
         .insert(docs)
         .values({ id, ...fields })

@@ -19,7 +19,6 @@ interface TestDoc {
   title: string;
   tags?: string[];
   body?: string;
-  category?: string;
   date?: string | null;
   description?: string | null;
   indexedAt?: number;
@@ -50,16 +49,15 @@ function createHarness(now?: () => number): {
     const relPath = doc.id.slice(slash + 1);
     const directory = doc.id.slice(0, doc.id.lastIndexOf('/'));
     const tags = doc.tags ?? [];
-    const category = doc.category ?? 'other';
     const date = doc.date ?? null;
     const description = doc.description ?? null;
     const body = doc.body ?? '';
     const indexedAt = doc.indexedAt ?? tick++;
-    const frontmatter = { tags, date, category, description };
+    const frontmatter = { tags, date, description };
     handle.sqlite
       .prepare(
         `INSERT INTO docs
-          (id, root_name, rel_path, directory, title, category, tags, date, description, frontmatter,
+          (id, root_name, rel_path, directory, title, tags, raw_tags, date, description, frontmatter,
            html, toc, excerpt, body_text, content_hash, mtime_ms, size, indexed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -69,7 +67,7 @@ function createHarness(now?: () => number): {
         relPath,
         directory,
         doc.title,
-        category,
+        JSON.stringify(tags),
         JSON.stringify(tags),
         date,
         description,
@@ -133,7 +131,6 @@ describe('SearchService: FTS5 trigram path', () => {
       id: 'sample/research/deep-learning.md',
       title: '深度学习指南',
       tags: ['AI', '机器学习'],
-      category: 'research',
       date: '2026-01-01',
       body: '这是一篇关于深度学习的教程，介绍神经网络与反向传播。',
     });
@@ -141,7 +138,6 @@ describe('SearchService: FTS5 trigram path', () => {
       id: 'sample/course/math.md',
       title: '线性代数笔记',
       tags: ['数学'],
-      category: 'course',
       body: '矩阵、特征值与奇异值分解。',
     });
 
@@ -156,7 +152,7 @@ describe('SearchService: FTS5 trigram path', () => {
     const item = response.items[0]!;
     expect(item.id).toBe('sample/research/deep-learning.md');
     expect(item.title).toBe('深度学习指南');
-    expect(item.category).toBe('research');
+    expect(item).not.toHaveProperty('category');
     expect(item.tags).toEqual(['AI', '机器学习']);
     expect(item.date).toBe('2026-01-01');
     expect(item.directory).toBe('sample/research');
@@ -238,7 +234,6 @@ describe('SearchService: FTS5 trigram path', () => {
       id: 'sample/literature/attention.md',
       title: 'Attention Is All You Need',
       tags: ['论文', 'Transformer'],
-      category: 'literature',
       body: 'Transformer 架构基于自注意力机制。',
     });
     insert({ id: 'sample/guide/search-guide.md', title: '搜索指南', body: '普通正文内容。' });
@@ -296,41 +291,36 @@ describe('SearchService: FTS5 trigram path', () => {
     expect(ids).toEqual([...ids].sort());
   });
 
-  it('applies category, tag and directory filters on the FTS path', () => {
+  it('applies single tag, multi-tag AND and directory filters on the FTS path', () => {
     const { insert, service } = createHarness();
     insert({
       id: 'sample/research/a.md',
       title: '机器学习导论',
       tags: ['AI', '研究'],
-      category: 'research',
       body: '机器学习 基础 内容',
     });
     insert({
       id: 'sample/research/sub/b.md',
       title: '机器学习进阶',
       tags: ['AI', 'deep'],
-      category: 'research',
       body: '机器学习 进阶 内容',
     });
     insert({
       id: 'sample/course/c.md',
       title: '机器学习课程',
       tags: ['课程', 'AI'],
-      category: 'course',
       body: '机器学习 课程 内容',
     });
     insert({
       id: 'sample/literature/d.md',
       title: '机器学习论文',
       tags: ['论文'],
-      category: 'literature',
       body: '机器学习 论文 内容',
     });
     insert({
       id: 'sample/research/extra.md',
       title: '只命中标签',
       tags: ['AI'],
-      category: 'research',
       body: '这里没有那个词',
     });
 
@@ -343,12 +333,6 @@ describe('SearchService: FTS5 trigram path', () => {
       'sample/research/sub/b.md',
     ]);
     expect(
-      ids(assertValidResponse(service.search(query('机器学习', { category: 'research' })))).sort(),
-    ).toEqual(['sample/research/a.md', 'sample/research/sub/b.md']);
-    expect(
-      ids(assertValidResponse(service.search(query('机器学习', { category: 'course' })))),
-    ).toEqual(['sample/course/c.md']);
-    expect(
       ids(assertValidResponse(service.search(query('机器学习', { tag: 'AI' })))).sort(),
     ).toEqual(['sample/course/c.md', 'sample/research/a.md', 'sample/research/sub/b.md']);
     expect(ids(assertValidResponse(service.search(query('机器学习', { tag: '课程' }))))).toEqual([
@@ -357,6 +341,22 @@ describe('SearchService: FTS5 trigram path', () => {
     expect(
       ids(assertValidResponse(service.search(query('机器学习', { tag: 'ai' })))).sort(),
     ).toEqual(['sample/course/c.md', 'sample/research/a.md', 'sample/research/sub/b.md']);
+    expect(
+      ids(assertValidResponse(service.search(query('机器学习', { tags: ['AI', 'deep'] })))),
+    ).toEqual(['sample/research/sub/b.md']);
+    expect(
+      ids(assertValidResponse(service.search(query('机器学习', { tags: ['AI', '课程'] })))),
+    ).toEqual(['sample/course/c.md']);
+    expect(
+      assertValidResponse(service.search(query('机器学习', { tags: ['AI', 'missing'] }))).total,
+    ).toBe(0);
+    expect(
+      ids(
+        assertValidResponse(
+          service.search(query('机器学习', { tags: ['AI', 'deep'], directory: 'sample/research' })),
+        ),
+      ),
+    ).toEqual(['sample/research/sub/b.md']);
     expect(
       ids(
         assertValidResponse(service.search(query('机器学习', { directory: 'sample/research' }))),
@@ -380,17 +380,34 @@ describe('SearchService: FTS5 trigram path', () => {
     expect(
       assertValidResponse(
         service.search(
-          query('机器学习', { category: 'research', tag: 'AI', directory: 'sample/research' }),
+          query('机器学习', { tag: 'AI', tags: ['deep'], directory: 'sample/research' }),
         ),
       ).total,
-    ).toBe(2);
+    ).toBe(1);
     const combined = assertValidResponse(
-      service.search(
-        query('机器学习', { category: 'course', tag: 'AI', directory: 'sample/research' }),
-      ),
+      service.search(query('机器学习', { tag: '课程', tags: ['deep'] })),
     );
     expect(combined.total).toBe(0);
     expect(combined.items).toEqual([]);
+  });
+
+  it('applies single tag and multi-tag AND filters on the LIKE fallback path', () => {
+    const { insert, service } = createHarness();
+    insert({ id: 'sample/a/one.md', title: 'One', tags: ['AI', 'deep'], body: 'short ab content' });
+    insert({ id: 'sample/a/two.md', title: 'Two', tags: ['AI'], body: 'short ab content' });
+    insert({ id: 'sample/a/three.md', title: 'Three', tags: ['课程'], body: 'short ab content' });
+    const likeOne = assertValidResponse(service.search(query('ab', { tag: 'AI' })));
+    expect(likeOne.mode).toBe('like');
+    expect(likeOne.items.map((item) => item.id).sort()).toEqual([
+      'sample/a/one.md',
+      'sample/a/two.md',
+    ]);
+    const likeBoth = assertValidResponse(service.search(query('ab', { tags: ['AI', 'deep'] })));
+    expect(likeBoth.mode).toBe('like');
+    expect(likeBoth.items.map((item) => item.id)).toEqual(['sample/a/one.md']);
+    expect(
+      assertValidResponse(service.search(query('ab', { tags: ['AI', 'missing'] }))).total,
+    ).toBe(0);
   });
 
   it('does not treat FTS operators or wildcards as syntax', () => {
@@ -642,22 +659,19 @@ describe('SearchService: short-token LIKE fallback', () => {
     insert({
       id: 'sample/research/a.md',
       title: '机器学习导论',
-      tags: ['AI'],
-      category: 'research',
+      tags: ['AI', '研究'],
       body: '机器学习 基础',
     });
     insert({
       id: 'sample/course/b.md',
       title: '机器学习课程',
       tags: ['AI', '课程'],
-      category: 'course',
       body: '机器学习 课程',
     });
     insert({
       id: 'sample/research/c.md',
       title: '无关',
       tags: ['AI'],
-      category: 'research',
       body: '这里没有词',
     });
     const ids = (response: SearchResponse): string[] => response.items.map((item) => item.id);
@@ -667,7 +681,10 @@ describe('SearchService: short-token LIKE fallback', () => {
       'sample/research/a.md',
     ]);
     expect(
-      ids(assertValidResponse(service.search(query('机器', { category: 'research' })))),
+      ids(assertValidResponse(service.search(query('机器', { tags: ['AI', '课程'] })))),
+    ).toEqual(['sample/course/b.md']);
+    expect(
+      ids(assertValidResponse(service.search(query('机器', { tags: ['AI', '研究'] })))),
     ).toEqual(['sample/research/a.md']);
     expect(ids(assertValidResponse(service.search(query('机器', { tag: '课程' }))))).toEqual([
       'sample/course/b.md',
@@ -677,7 +694,7 @@ describe('SearchService: short-token LIKE fallback', () => {
     ).toEqual(['sample/research/a.md']);
     expect(
       assertValidResponse(
-        service.search(query('机器', { category: 'course', directory: 'sample/research' })),
+        service.search(query('机器', { tags: ['AI', '课程'], directory: 'sample/research' })),
       ).total,
     ).toBe(0);
   });
@@ -751,34 +768,30 @@ describe('SearchService: short-token LIKE fallback', () => {
 });
 
 describe('SearchService: repository filter (repo)', () => {
-  it('filters FTS results by repo and combines with category/tag/directory filters', () => {
+  it('filters FTS results by repo and combines with tag/multi-tag/directory filters', () => {
     const { insert, service } = createHarness();
     insert({
       id: 'alpha/research/a.md',
       title: '共享词 深度学习',
       tags: ['AI'],
-      category: 'research',
       body: '共享词 深度学习 正文 alpha',
     });
     insert({
       id: 'alpha/course/b.md',
       title: '共享词 课程',
       tags: ['AI', '课程'],
-      category: 'course',
       body: '共享词 深度学习 正文 alpha course',
     });
     insert({
       id: 'beta/research/c.md',
       title: '共享词 深度学习',
       tags: ['AI'],
-      category: 'research',
       body: '共享词 深度学习 正文 beta',
     });
     insert({
       id: 'beta/literature/d.md',
       title: '共享词 论文',
       tags: ['论文'],
-      category: 'literature',
       body: '共享词 深度学习 正文 beta paper',
     });
     const ids = (response: SearchResponse): string[] =>
@@ -801,10 +814,10 @@ describe('SearchService: repository filter (repo)', () => {
     expect(
       ids(
         assertValidResponse(
-          service.search(query('深度学习', { repo: 'alpha', category: 'research' })),
+          service.search(query('深度学习', { repo: 'alpha', tags: ['AI', '课程'] })),
         ),
       ),
-    ).toEqual(['alpha/research/a.md']);
+    ).toEqual(['alpha/course/b.md']);
     expect(
       ids(assertValidResponse(service.search(query('深度学习', { repo: 'beta', tag: 'AI' })))),
     ).toEqual(['beta/research/c.md']);
@@ -827,21 +840,18 @@ describe('SearchService: repository filter (repo)', () => {
       id: 'alpha/research/a.md',
       title: '共享短词 深度学习',
       tags: ['AI'],
-      category: 'research',
       body: '共享短词 深度学习 正文 alpha',
     });
     insert({
       id: 'alpha/course/b.md',
       title: '共享短词 课程',
       tags: ['AI', '课程'],
-      category: 'course',
       body: '共享短词 深度学习 正文 alpha course',
     });
     insert({
       id: 'beta/research/c.md',
       title: '共享短词 深度学习',
       tags: ['AI'],
-      category: 'research',
       body: '共享短词 深度学习 正文 beta',
     });
     const ids = (response: SearchResponse): string[] =>
@@ -867,7 +877,7 @@ describe('SearchService: repository filter (repo)', () => {
     ).toEqual(['alpha/course/b.md']);
     expect(
       ids(
-        assertValidResponse(service.search(query('共享', { repo: 'alpha', category: 'course' }))),
+        assertValidResponse(service.search(query('共享', { repo: 'alpha', tags: ['AI', '课程'] }))),
       ),
     ).toEqual(['alpha/course/b.md']);
     expect(

@@ -104,6 +104,12 @@ describe('repository paths and document locations', () => {
     expect(repoQueryParams('docs', 1)).toEqual({ folder: 'docs' });
     expect(repoQueryParams('', 1)).toEqual({});
     expect(repoQueryParams('docs', 2)).toEqual({ folder: 'docs', page: '2' });
+    expect(repoQueryParams('docs', 2, ['机器学习', '实验'])).toEqual({
+      folder: 'docs',
+      page: '2',
+      tags: '机器学习,实验',
+    });
+    expect(repoQueryParams('', 1, [])).toEqual({});
     expect(parseRepoPage(null)).toBe(1);
     expect(parseRepoPage('3')).toBe(3);
     expect(parseRepoPage('0')).toBe(1);
@@ -217,5 +223,31 @@ describe('add-repository form helpers', () => {
         folder: '   ',
       }),
     ).toEqual({ url: 'https://github.com/acme/docs' });
+    expect(
+      buildAddRepoRequest({
+        url: 'https://github.com/acme/docs',
+        categoryId: 'cat-course',
+        autoRegisterTags: false,
+      }),
+    ).toEqual({
+      url: 'https://github.com/acme/docs',
+      categoryId: 'cat-course',
+      autoRegisterTags: false,
+    });
+    expect(
+      buildAddRepoRequest({
+        url: 'https://github.com/acme/docs',
+        categoryId: '   ',
+        autoRegisterTags: true,
+      }),
+    ).toEqual({
+      url: 'https://github.com/acme/docs',
+      categoryId: null,
+      autoRegisterTags: true,
+    });
+    expect(buildAddRepoRequest({ url: 'https://github.com/acme/docs', categoryId: null })).toEqual({
+      url: 'https://github.com/acme/docs',
+      categoryId: null,
+    });
   });
 });

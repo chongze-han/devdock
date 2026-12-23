@@ -344,11 +344,16 @@ try {
     const listed = await mcpRpc('tools/list', {});
     assert.equal(listed.response.status, 200, listed.text);
     const names = (listed.json?.result?.tools ?? []).map((tool) => tool.name);
-    assert.equal(names.length, 17, 'all 17 MCP tools are listed');
+    assert.equal(names.length, 31, 'all 31 MCP tools are listed');
+    assert.equal(new Set(names).size, names.length, 'MCP tool names are unique');
     for (const expected of [
       'search_docs',
       'get_doc',
       'list_doc_repos',
+      'list_repo_categories',
+      'create_repo_tag',
+      'discover_repo_tags',
+      'list_taxonomy_history',
       'create_proxy_route',
       'get_status',
     ]) {
@@ -408,6 +413,10 @@ try {
     assert.ok(json?.name, 'added repo has a slug name');
     assert.ok(json?.folder, 'added repo has a selected folder');
     assert.ok(json.counts.docs > 0, 'added repo has indexed docs');
+    assert.equal(json.category, null, 'new repository starts without a category');
+    assert.equal(json.autoRegisterTags, true, 'autoRegisterTags defaults to true');
+    assert.equal(typeof json.counts.tags, 'number', 'repo counts include tag definitions');
+    assert.ok(json.counts.tags > 0, 'frontmatter tags are auto-registered on import');
     assert.ok(Array.isArray(json.folders), 'added repo returns the folder hierarchy');
     assert.equal(json.provider, repoUrl.startsWith('https://github.com') ? 'github' : 'gitea');
     createdRepoName = json.name;
@@ -421,6 +430,9 @@ try {
     const card = list.json.items.find((item) => item.name === repoCard.name);
     assert.ok(card, 'imported repository appears as a card');
     assert.equal(card.counts.docs, repoCard.counts.docs);
+    assert.equal(card.category, null, 'repo card exposes the unassigned category');
+    assert.equal(card.autoRegisterTags, true, 'repo card exposes autoRegisterTags');
+    assert.ok(card.counts.tags > 0, 'repo card exposes the active tag definition count');
     assert.ok(
       card.folders.some((folder) => folder.path === 'research' && folder.docCount >= 3),
       'research folder is present in the tree',
@@ -459,6 +471,166 @@ try {
     assert.equal(invalid.response.status, 400);
   });
 
+  await step('repository taxonomy: categories, assignment, tag refresh and history', async () => {
+    const categories = await api('/docs/repo-categories');
+    assert.equal(categories.response.status, 200, categories.text);
+    const categoryItems = categories.json?.items;
+    assert.ok(Array.isArray(categoryItems), 'repo categories endpoint returns items');
+    assert.ok(
+      categoryItems.every(
+        (item) =>
+          typeof item.id === 'string' &&
+          typeof item.slug === 'string' &&
+          typeof item.name === 'string' &&
+          typeof item.repoCount === 'number' &&
+          item.deletedAt === null,
+      ),
+      'active categories carry id/slug/name/repoCount',
+    );
+    const bySlug = new Map(categoryItems.map((item) => [item.slug, item]));
+    for (const slug of ['research', 'software', 'course']) {
+      assert.ok(bySlug.has(slug), `default repository category ${slug} exists`);
+    }
+    const research = bySlug.get('research');
+    assert.ok(research?.id, 'research category has an id');
+
+    const assigned = await api(`/docs/repos/${encodeURIComponent(repoCard.name)}`, {
+      method: 'PATCH',
+      body: { categoryId: research.id },
+    });
+    assert.equal(assigned.response.status, 200, assigned.text);
+    assert.equal(assigned.json?.category?.id, research.id);
+    assert.equal(assigned.json?.category?.slug, 'research');
+
+    const filtered = await api('/docs/repos?category=research');
+    assert.equal(filtered.response.status, 200, filtered.text);
+    assert.ok(
+      filtered.json.items.some((item) => item.name === repoCard.name),
+      'category filter includes the assigned repository',
+    );
+    assert.ok(
+      filtered.json.items.every((item) => item.category?.slug === 'research'),
+      'category filter only returns repositories in that category',
+    );
+    const otherCategory = await api('/docs/repos?category=software');
+    assert.equal(otherCategory.response.status, 200);
+    assert.equal(
+      otherCategory.json.items.some((item) => item.name === repoCard.name),
+      false,
+      'an unrelated category filter excludes the repository',
+    );
+
+    const tagList = await api(`/docs/repos/${encodeURIComponent(repoCard.name)}/tags`);
+    assert.equal(tagList.response.status, 200, tagList.text);
+    const tags = tagList.json?.items;
+    assert.ok(Array.isArray(tags) && tags.length > 0, 'frontmatter tags were auto-registered');
+    assert.ok(
+      tags.every(
+        (tag) =>
+          typeof tag.id === 'string' &&
+          typeof tag.slug === 'string' &&
+          typeof tag.docCount === 'number' &&
+          tag.deletedAt === null,
+      ),
+      'tag definitions carry id/slug/docCount',
+    );
+    const targetTag = [...tags].sort((a, b) => b.docCount - a.docCount)[0];
+    assert.ok(targetTag.docCount > 0, 'at least one registered tag is used by documents');
+
+    const discover = await api(`/docs/repos/${encodeURIComponent(repoCard.name)}/tags/discover`, {
+      method: 'POST',
+    });
+    assert.equal(discover.response.status, 200, discover.text);
+    assert.ok(Array.isArray(discover.json?.unknown), 'discover returns unknown tag candidates');
+
+    const tagQuery = (tagName) =>
+      `/docs?repo=${encodeURIComponent(repoCard.name)}&tag=${encodeURIComponent(tagName)}&pageSize=100`;
+    const beforeDelete = await api(tagQuery(targetTag.name));
+    assert.equal(beforeDelete.response.status, 200);
+    assert.ok(beforeDelete.json.total > 0, 'documents match the registered tag before deletion');
+
+    const deleted = await api(
+      `/docs/repos/${encodeURIComponent(repoCard.name)}/tags/${encodeURIComponent(targetTag.id)}`,
+      { method: 'DELETE' },
+    );
+    assert.equal(deleted.response.status, 200, deleted.text);
+    assert.equal(typeof deleted.json?.deletedAt, 'number', 'deleted tag keeps a tombstone');
+
+    const activeAfterDelete = await api(`/docs/repos/${encodeURIComponent(repoCard.name)}/tags`);
+    assert.equal(activeAfterDelete.response.status, 200);
+    assert.equal(
+      activeAfterDelete.json.items.some((tag) => tag.id === targetTag.id),
+      false,
+      'soft-deleted tag disappears from the active list',
+    );
+    const allAfterDelete = await api(
+      `/docs/repos/${encodeURIComponent(repoCard.name)}/tags?includeDeleted=true`,
+    );
+    assert.equal(allAfterDelete.response.status, 200);
+    assert.ok(
+      allAfterDelete.json.items.some(
+        (tag) => tag.id === targetTag.id && typeof tag.deletedAt === 'number',
+      ),
+      'includeDeleted lists the tombstone',
+    );
+    const afterDelete = await api(tagQuery(targetTag.name));
+    assert.equal(afterDelete.response.status, 200);
+    assert.equal(afterDelete.json.total, 0, 'soft-deleted tag is removed from document tags');
+
+    const restored = await api(
+      `/docs/repos/${encodeURIComponent(repoCard.name)}/tags/${encodeURIComponent(targetTag.id)}/restore`,
+      { method: 'POST' },
+    );
+    assert.equal(restored.response.status, 200, restored.text);
+    assert.equal(restored.json?.deletedAt, null, 'restored tag is active again');
+    const afterRestore = await api(tagQuery(targetTag.name));
+    assert.equal(afterRestore.response.status, 200);
+    assert.ok(afterRestore.json.total > 0, 'restored tag refreshes document tags again');
+
+    // Restore the repository to its original uncategorized state so the smoke
+    // run leaves no temporary assignment behind.
+    const cleared = await api(`/docs/repos/${encodeURIComponent(repoCard.name)}`, {
+      method: 'PATCH',
+      body: { categoryId: null },
+    });
+    assert.equal(cleared.response.status, 200, cleared.text);
+    assert.equal(cleared.json?.category, null, 'repository category can be cleared');
+    const afterClear = await api('/docs/repos?category=research');
+    assert.equal(afterClear.response.status, 200);
+    assert.equal(
+      afterClear.json.items.some((item) => item.name === repoCard.name),
+      false,
+      'cleared repository leaves the category filter',
+    );
+
+    const history = await api(
+      `/docs/taxonomy/history?repo=${encodeURIComponent(repoCard.name)}&limit=200`,
+    );
+    assert.equal(history.response.status, 200, history.text);
+    const actions = (history.json?.items ?? []).map((event) => event.action);
+    for (const action of [
+      'repo_added',
+      'repo_category_assigned',
+      'repo_category_cleared',
+      'repo_tag_deleted',
+      'repo_tag_restored',
+    ]) {
+      assert.ok(actions.includes(action), `taxonomy history includes ${action}`);
+    }
+
+    const mcpCategories = await mcpRpc('tools/call', {
+      name: 'list_repo_categories',
+      arguments: {},
+    });
+    assert.equal(mcpCategories.response.status, 200, mcpCategories.text);
+    assert.notEqual(mcpCategories.json?.result?.isError, true, mcpCategories.text);
+    const mcpCategoryPayload = JSON.parse(mcpCategories.json?.result?.content?.[0]?.text ?? 'null');
+    assert.ok(
+      mcpCategoryPayload?.items?.some((item) => item.slug === 'research'),
+      'MCP list_repo_categories returns the category dictionary',
+    );
+  });
+
   let docs = [];
   let stats;
   await step('docs index & statistics', async () => {
@@ -467,13 +639,18 @@ try {
     stats = statsResult.json;
     assert.ok(stats.totalDocs > 0, 'docs index is not empty');
     assert.equal(stats.fts.tokenizer, 'trigram');
-    assert.ok(stats.byCategory.research > 0, 'research category present');
-    assert.ok(stats.byCategory.course > 0, 'course category present');
-    assert.ok(stats.byCategory.literature > 0, 'literature category present');
-    assert.ok(stats.byCategory.book > 0, 'book category present');
+    assert.equal('byCategory' in stats, false, 'stats no longer expose legacy byCategory');
+    assert.equal('categories' in stats, false, 'stats no longer expose legacy categories');
+    assert.ok(Array.isArray(stats.tags), 'stats expose tag facets');
+    assert.ok(typeof stats.totalTags === 'number' && stats.totalTags > 0, 'tags are counted');
+    assert.ok(
+      stats.tags.some((facet) => typeof facet.value === 'string' && facet.count > 0),
+      'tag facets carry value/count',
+    );
     assert.equal(stats.errors.length, 0, `index errors: ${JSON.stringify(stats.errors)}`);
     assert.ok(
-      Array.isArray(stats.repos) && stats.repos.some((repo) => repo.name === repoCard.name),
+      Array.isArray(stats.repos) &&
+        stats.repos.some((repo) => repo.name === repoCard.name && repo.docCount > 0),
       'stats list imported repositories',
     );
     assert.equal('watching' in stats, false, 'stats no longer expose a local watcher');
@@ -492,6 +669,12 @@ try {
     const { response, json } = await api(`/docs/${encodeDocId(target.id)}`);
     assert.equal(response.status, 200);
     assert.equal(json.id, target.id);
+    assert.equal('category' in json, false, 'doc detail no longer exposes legacy category');
+    assert.equal(
+      'category' in (json.frontmatter ?? {}),
+      false,
+      'doc frontmatter ignores legacy category',
+    );
     assert.ok(json.html.length > 100);
     assert.ok(Array.isArray(json.toc) && json.toc.length > 0);
     assert.doesNotMatch(json.html, /<script\b/i);

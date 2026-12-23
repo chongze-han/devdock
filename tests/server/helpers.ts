@@ -20,22 +20,36 @@ import {
   type DocRepoInsert,
   type DocsInsert,
 } from '@server/core/db/index.js';
-import { NotFoundError } from '@server/core/errors/index.js';
+import { ConflictError, NotFoundError } from '@server/core/errors/index.js';
 import { ProxyRegistry, ProxyRouteRepository, type ProxyProbe } from '@server/core/proxy/index.js';
 import {
+  normalizeTaxonomySlug,
   sciworkConfigSchema,
+  taxonomyNameSchema,
   type SciworkConfig,
-  type DocCategory,
   type DocRepoAddRequest,
   type DocRepoDeleteResponse,
   type DocRepoDiscoverRequest,
   type DocRepoDiscoverResponse,
+  type DocRepoListQuery,
   type DocRepoView,
   type DocRepoSyncResponse,
   type DocStats,
   type ReindexResponse,
+  type RepoCategoryCreateInput,
+  type RepoCategoryDeleteResponse,
+  type RepoCategoryUpdateInput,
+  type RepoCategoryView,
+  type RepoTagCreateInput,
+  type RepoTagDiscoverResponse,
+  type RepoTagImportRequest,
+  type RepoTagImportResponse,
+  type RepoTagListQuery,
+  type RepoTagUpdateInput,
+  type RepoTagView,
   type SearchQuery,
   type SearchResponse,
+  type TaxonomyEvent,
 } from '@shared/index.js';
 import type { FastifyInstance } from 'fastify';
 import pino, { type Logger } from 'pino';
@@ -170,7 +184,6 @@ export function createLogCapture(): LogCapture {
 export const EMPTY_STATS: DocStats = {
   totalDocs: 0,
   totalTags: 0,
-  byCategory: { research: 0, course: 0, literature: 0, book: 0, other: 0 },
   byDirectory: [],
   tags: [],
   lastIndexedAt: null,
@@ -278,22 +291,20 @@ export function makeDocRow(overrides: Partial<DocsInsert> & { id: string }): Doc
   const tags = overrides.tags ?? [];
   const date = overrides.date ?? null;
   const description = overrides.description ?? null;
-  const category = (overrides.category ?? 'other') as DocCategory;
   return {
     id,
     rootName,
     relPath,
     directory,
     title,
-    category,
     tags,
+    rawTags: overrides.rawTags ?? tags,
     date,
     description,
     frontmatter: overrides.frontmatter ?? {
       title,
       tags,
       date,
-      category,
       description,
     },
     html: overrides.html ?? `<h1>${title}</h1><p>body of ${id}</p>`,
@@ -336,6 +347,8 @@ export function makeDocRepoRow(
     sourceUrl: overrides.sourceUrl ?? `https://github.com/octo/${name}/tree/main/${folder}`,
     ref: overrides.ref ?? null,
     folder,
+    categoryId: overrides.categoryId ?? null,
+    autoRegisterTags: overrides.autoRegisterTags ?? true,
     addedAt: overrides.addedAt ?? 1700000000000,
     updatedAt: overrides.updatedAt ?? 1700000000000,
     lastSyncedAt: overrides.lastSyncedAt ?? 1700000000000,
@@ -388,11 +401,12 @@ export function makeRepoView(
     lastSyncedAt: overrides.lastSyncedAt ?? 1700000000000,
     lastCommit: overrides.lastCommit ?? 'abcdef1234567890',
     syncError: overrides.syncError ?? null,
+    category: overrides.category ?? null,
+    autoRegisterTags: overrides.autoRegisterTags ?? true,
     counts: overrides.counts ?? {
       docs: 0,
       folders: 0,
       tags: 0,
-      categories: { research: 0, course: 0, literature: 0, book: 0, other: 0 },
     },
     folders: overrides.folders ?? [],
     rootDocs: overrides.rootDocs ?? 0,
@@ -413,7 +427,11 @@ export interface FakeRepoManager extends RepoManagerLike {
   calls: Array<{ method: string; args: unknown[] }>;
   repos: DocRepoView[];
   roots: RepoSourceRoot[];
+  categories: RepoCategoryView[];
+  tags: Record<string, RepoTagView[]>;
+  events: TaxonomyEvent[];
   discoverResult: DocRepoDiscoverResponse;
+  discoverTagsResult: RepoTagDiscoverResponse;
   discoverHandler:
     ((input: DocRepoDiscoverRequest) => Promise<DocRepoDiscoverResponse>) | undefined;
   addHandler: ((input: DocRepoAddRequest) => Promise<DocRepoView>) | undefined;
@@ -427,27 +445,106 @@ export interface FakeRepoManagerOptions {
   repos?: DocRepoView[];
   roots?: RepoSourceRoot[];
   discoverResult?: DocRepoDiscoverResponse;
+  categories?: RepoCategoryView[];
+  tags?: Record<string, RepoTagView[]>;
+  events?: TaxonomyEvent[];
+  discoverTagsResult?: RepoTagDiscoverResponse;
+}
+
+/** Default category dictionary mirroring the v3 migration seed in core. */
+const DEFAULT_CATEGORIES: readonly RepoCategoryView[] = [
+  {
+    id: 'repo-cat-research',
+    slug: 'research',
+    name: '科研仓库',
+    color: '#0969da',
+    sortOrder: 0,
+    createdAt: 1000,
+    updatedAt: 1000,
+    deletedAt: null,
+    repoCount: 0,
+  },
+  {
+    id: 'repo-cat-software',
+    slug: 'software',
+    name: '软件仓库',
+    color: '#8250df',
+    sortOrder: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    deletedAt: null,
+    repoCount: 0,
+  },
+  {
+    id: 'repo-cat-course',
+    slug: 'course',
+    name: '课程笔记仓库',
+    color: '#1a7f37',
+    sortOrder: 2,
+    createdAt: 1000,
+    updatedAt: 1000,
+    deletedAt: null,
+    repoCount: 0,
+  },
+];
+
+function fakeRepoMissing(name: string): NotFoundError {
+  return new NotFoundError('文档仓库不存在', { code: 'REPO_NOT_FOUND', details: { name } });
+}
+
+function fakeCategoryMissing(id: string): NotFoundError {
+  return new NotFoundError('仓库分类不存在或已删除', {
+    code: 'CATEGORY_NOT_FOUND',
+    details: { id },
+  });
+}
+
+function fakeTagMissing(repoName: string, id: string): NotFoundError {
+  return new NotFoundError('标签不存在', { code: 'TAG_NOT_FOUND', details: { repoName, id } });
 }
 
 /**
  * In-memory DocRepoManager fake. It mirrors core's sync/async shapes and error
- * codes where it matters (404 REPO_NOT_FOUND for unknown sync/remove), while
- * handlers can be overridden per test to simulate AppError failures.
+ * codes where it matters (404 REPO_NOT_FOUND / CATEGORY_NOT_FOUND /
+ * TAG_NOT_FOUND, 409 conflicts), while handlers can be overridden per test to
+ * simulate AppError failures.
  */
 export function createFakeRepoManager(options: FakeRepoManagerOptions = {}): FakeRepoManager {
+  let clock = 1700000000000;
+  let sequence = 0;
+  const tick = (): number => {
+    clock += 1;
+    return clock;
+  };
+  const nextId = (prefix: string): string => `${prefix}-${(sequence += 1)}`;
+
   const fake: FakeRepoManager = {
     calls: [],
     repos: options.repos ?? [],
     roots: options.roots ?? [],
+    categories: (options.categories ?? DEFAULT_CATEGORIES).map((category) => ({ ...category })),
+    tags: options.tags ?? {},
+    events: options.events ?? [],
     discoverResult: options.discoverResult ?? EMPTY_DISCOVER,
+    discoverTagsResult: options.discoverTagsResult ?? { unknown: [] },
     discoverHandler: undefined,
     addHandler: undefined,
     syncHandler: undefined,
     removeHandler: undefined,
     getHandler: undefined,
-    list() {
-      fake.calls.push({ method: 'list', args: [] });
-      return fake.repos;
+
+    list(query: DocRepoListQuery = {}) {
+      fake.calls.push({ method: 'list', args: [query] });
+      if (query.category === undefined) {
+        return fake.repos;
+      }
+      const category = fake.categories.find(
+        (item) => item.slug === query.category && item.deletedAt === null,
+      );
+      if (category === undefined) {
+        return [];
+      }
+      return fake.repos.filter((view) => view.category?.id === category.id);
     },
     get(name: string) {
       fake.calls.push({ method: 'get', args: [name] });
@@ -468,6 +565,16 @@ export function createFakeRepoManager(options: FakeRepoManagerOptions = {}): Fak
       if (fake.addHandler !== undefined) {
         return fake.addHandler(input);
       }
+      let category: RepoCategoryView | null = null;
+      if (input.categoryId !== undefined && input.categoryId !== null) {
+        const found = fake.categories.find(
+          (item) => item.id === input.categoryId && item.deletedAt === null,
+        );
+        if (found === undefined) {
+          return Promise.reject(fakeCategoryMissing(input.categoryId));
+        }
+        category = found;
+      }
       const name =
         input.title !== undefined
           ? input.title
@@ -485,6 +592,8 @@ export function createFakeRepoManager(options: FakeRepoManagerOptions = {}): Fak
         folder: input.folder ?? 'docs',
         sourceUrl: input.url,
         ref: input.ref ?? null,
+        category,
+        autoRegisterTags: input.autoRegisterTags ?? true,
       });
       fake.repos.push(view);
       return Promise.resolve(view);
@@ -496,9 +605,7 @@ export function createFakeRepoManager(options: FakeRepoManagerOptions = {}): Fak
       }
       const repo = fake.repos.find((view) => view.name === name);
       if (repo === undefined) {
-        return Promise.reject(
-          new NotFoundError('文档仓库不存在', { code: 'REPO_NOT_FOUND', details: { name } }),
-        );
+        return Promise.reject(fakeRepoMissing(name));
       }
       return Promise.resolve({ repo, reindex: EMPTY_REINDEX });
     },
@@ -509,17 +616,470 @@ export function createFakeRepoManager(options: FakeRepoManagerOptions = {}): Fak
       }
       const index = fake.repos.findIndex((view) => view.name === name);
       if (index < 0) {
-        return Promise.reject(
-          new NotFoundError('文档仓库不存在', { code: 'REPO_NOT_FOUND', details: { name } }),
-        );
+        return Promise.reject(fakeRepoMissing(name));
       }
       fake.repos.splice(index, 1);
       return Promise.resolve({ name, deleted: true, removedDocs: 0 });
     },
+
+    // --- Repository category dictionary ----------------------------------
+
+    updateCategory(name: string, categoryId: string | null) {
+      fake.calls.push({ method: 'updateCategory', args: [name, categoryId] });
+      const index = fake.repos.findIndex((view) => view.name === name);
+      if (index < 0) {
+        throw fakeRepoMissing(name);
+      }
+      const repo = fake.repos[index]!;
+      if (categoryId === null) {
+        const next: DocRepoView = { ...repo, category: null, updatedAt: tick() };
+        fake.repos[index] = next;
+        recordEvent({
+          repoName: name,
+          entityType: 'repo',
+          entityId: name,
+          action: 'repo_category_cleared',
+          summary: `清空仓库分类：${name}`,
+          details: {},
+        });
+        return next;
+      }
+      const category = fake.categories.find(
+        (item) => item.id === categoryId && item.deletedAt === null,
+      );
+      if (category === undefined) {
+        throw fakeCategoryMissing(categoryId);
+      }
+      // Assign first so the returned view's category repoCount includes this repo,
+      // matching core's requireView() after the UPDATE.
+      const assigned: DocRepoView = {
+        ...repo,
+        category: { ...category, repoCount: 0 },
+        updatedAt: tick(),
+      };
+      fake.repos[index] = assigned;
+      const next: DocRepoView = { ...assigned, category: categoryWithCount(category) };
+      fake.repos[index] = next;
+      recordEvent({
+        repoName: name,
+        entityType: 'repo',
+        entityId: name,
+        action: 'repo_category_assigned',
+        summary: `设置仓库分类：${category.name}`,
+        details: { categoryId: category.id, previousCategoryId: repo.category?.id ?? null },
+      });
+      return next;
+    },
+    listCategories(query = {}) {
+      fake.calls.push({ method: 'listCategories', args: [query] });
+      return fake.categories
+        .filter((category) => query.includeDeleted === true || category.deletedAt === null)
+        .map(categoryWithCount);
+    },
+    createCategory(input: RepoCategoryCreateInput) {
+      fake.calls.push({ method: 'createCategory', args: [input] });
+      const slug = normalizeTaxonomySlug(input.name);
+      const conflict = findCategoryConflict(input.name, slug);
+      if (conflict !== undefined) {
+        throw new ConflictError(`仓库分类已存在：${conflict.name}`, {
+          code: 'CATEGORY_ALREADY_EXISTS',
+          details: {
+            id: conflict.id,
+            name: conflict.name,
+            slug: conflict.slug,
+            deletedAt: conflict.deletedAt,
+          },
+        });
+      }
+      const now = tick();
+      const sortOrder =
+        input.sortOrder ??
+        Math.max(-1, ...fake.categories.map((category) => category.sortOrder)) + 1;
+      const created: RepoCategoryView = {
+        id: nextId('repo-cat'),
+        slug,
+        name: input.name,
+        color: input.color === undefined ? null : input.color,
+        sortOrder,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        repoCount: 0,
+      };
+      fake.categories.push(created);
+      recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: created.id,
+        action: 'repo_category_created',
+        summary: `创建仓库分类：${created.name}`,
+        details: { id: created.id, name: created.name, slug: created.slug },
+      });
+      return created;
+    },
+    updateCategoryDef(id: string, input: RepoCategoryUpdateInput) {
+      fake.calls.push({ method: 'updateCategoryDef', args: [id, input] });
+      const index = fake.categories.findIndex((category) => category.id === id);
+      const existing = index < 0 ? undefined : fake.categories[index];
+      if (existing === undefined || existing.deletedAt !== null) {
+        throw fakeCategoryMissing(id);
+      }
+      if (input.name === undefined && input.color === undefined && input.sortOrder === undefined) {
+        return categoryWithCount(existing);
+      }
+      const nextName = input.name ?? existing.name;
+      const nextSlug = input.name === undefined ? existing.slug : normalizeTaxonomySlug(input.name);
+      if (input.name !== undefined) {
+        const conflict = findCategoryConflict(nextName, nextSlug, existing.id);
+        if (conflict !== undefined) {
+          throw new ConflictError(`仓库分类已存在：${conflict.name}`, {
+            code: 'CATEGORY_ALREADY_EXISTS',
+            details: {
+              id: conflict.id,
+              name: conflict.name,
+              slug: conflict.slug,
+              deletedAt: conflict.deletedAt,
+            },
+          });
+        }
+      }
+      const updated: RepoCategoryView = {
+        ...existing,
+        name: nextName,
+        slug: nextSlug,
+        color: input.color === undefined ? existing.color : input.color,
+        sortOrder: input.sortOrder ?? existing.sortOrder,
+        updatedAt: tick(),
+      };
+      fake.categories[index] = updated;
+      if (updated.slug !== existing.slug || updated.name !== existing.name) {
+        fake.repos = fake.repos.map((repo) =>
+          repo.category?.id === updated.id ? { ...repo, category: updated } : repo,
+        );
+      }
+      recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: updated.id,
+        action: 'repo_category_updated',
+        summary: `更新仓库分类：${updated.name}`,
+        details: { id: updated.id, previous: existing, next: updated },
+      });
+      return categoryWithCount(updated);
+    },
+    deleteCategory(id: string): RepoCategoryDeleteResponse {
+      fake.calls.push({ method: 'deleteCategory', args: [id] });
+      const index = fake.categories.findIndex((category) => category.id === id);
+      const existing = index < 0 ? undefined : fake.categories[index];
+      if (existing === undefined) {
+        throw fakeCategoryMissing(id);
+      }
+      if (existing.deletedAt !== null) {
+        return { id, deleted: true, clearedRepos: 0 };
+      }
+      const now = tick();
+      let clearedRepos = 0;
+      fake.repos = fake.repos.map((repo) => {
+        if (repo.category?.id !== id) {
+          return repo;
+        }
+        clearedRepos += 1;
+        return { ...repo, category: null, updatedAt: now };
+      });
+      fake.categories[index] = { ...existing, deletedAt: now, updatedAt: now };
+      recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: id,
+        action: 'repo_category_deleted',
+        summary: `删除仓库分类：${existing.name}`,
+        details: { id, name: existing.name, slug: existing.slug, clearedRepos },
+      });
+      return { id, deleted: true, clearedRepos };
+    },
+    restoreCategory(id: string) {
+      fake.calls.push({ method: 'restoreCategory', args: [id] });
+      const index = fake.categories.findIndex((category) => category.id === id);
+      const existing = index < 0 ? undefined : fake.categories[index];
+      if (existing === undefined) {
+        throw fakeCategoryMissing(id);
+      }
+      if (existing.deletedAt === null) {
+        return categoryWithCount(existing);
+      }
+      const restored: RepoCategoryView = { ...existing, deletedAt: null, updatedAt: tick() };
+      fake.categories[index] = restored;
+      recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: restored.id,
+        action: 'repo_category_restored',
+        summary: `恢复仓库分类：${restored.name}`,
+        details: { id: restored.id, name: restored.name, slug: restored.slug },
+      });
+      return categoryWithCount(restored);
+    },
+
+    // --- Per-repository tag definitions ----------------------------------
+
+    listTags(name: string, query: RepoTagListQuery = {}) {
+      fake.calls.push({ method: 'listTags', args: [name, query] });
+      requireRepo(name);
+      const list = tagList(name);
+      return query.includeDeleted === true ? list : list.filter((tag) => tag.deletedAt === null);
+    },
+    createTag(name: string, input: RepoTagCreateInput) {
+      fake.calls.push({ method: 'createTag', args: [name, input] });
+      requireRepo(name);
+      const list = tagList(name);
+      const slug = normalizeTaxonomySlug(input.name);
+      const existing = list.find((tag) => tag.slug === slug);
+      if (existing !== undefined) {
+        throw new ConflictError(`标签已存在：${existing.name}`, {
+          code: 'TAG_ALREADY_EXISTS',
+          details: {
+            id: existing.id,
+            repoName: name,
+            slug,
+            deletedAt: existing.deletedAt,
+          },
+        });
+      }
+      const now = tick();
+      const created: RepoTagView = {
+        id: nextId('repo-tag'),
+        repoName: name,
+        slug,
+        name: input.name,
+        color: input.color === undefined ? null : input.color,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+        docCount: 0,
+      };
+      list.push(created);
+      recordEvent({
+        repoName: name,
+        entityType: 'repo_tag',
+        entityId: created.id,
+        action: 'repo_tag_created',
+        summary: `创建标签：${created.name}`,
+        details: { id: created.id, repoName: name, name: created.name, slug: created.slug },
+      });
+      return created;
+    },
+    updateTag(name: string, id: string, input: RepoTagUpdateInput) {
+      fake.calls.push({ method: 'updateTag', args: [name, id, input] });
+      requireRepo(name);
+      const list = tagList(name);
+      const index = list.findIndex((tag) => tag.id === id);
+      const existing = index < 0 ? undefined : list[index];
+      if (existing === undefined || existing.deletedAt !== null) {
+        throw fakeTagMissing(name, id);
+      }
+      if (input.name === undefined && input.color === undefined) {
+        return existing;
+      }
+      const nextName = input.name ?? existing.name;
+      const nextSlug = input.name === undefined ? existing.slug : normalizeTaxonomySlug(input.name);
+      if (input.name !== undefined) {
+        const conflict = list.find((tag) => tag.slug === nextSlug && tag.id !== existing.id);
+        if (conflict !== undefined) {
+          throw new ConflictError(`标签已存在：${conflict.name}`, {
+            code: 'TAG_ALREADY_EXISTS',
+            details: {
+              id: conflict.id,
+              repoName: name,
+              slug: nextSlug,
+              deletedAt: conflict.deletedAt,
+            },
+          });
+        }
+      }
+      const updated: RepoTagView = {
+        ...existing,
+        name: nextName,
+        slug: nextSlug,
+        color: input.color === undefined ? existing.color : input.color,
+        updatedAt: tick(),
+      };
+      list[index] = updated;
+      recordEvent({
+        repoName: name,
+        entityType: 'repo_tag',
+        entityId: updated.id,
+        action: 'repo_tag_updated',
+        summary: `更新标签：${updated.name}`,
+        details: { id: updated.id, repoName: name },
+      });
+      return updated;
+    },
+    deleteTag(name: string, id: string) {
+      fake.calls.push({ method: 'deleteTag', args: [name, id] });
+      requireRepo(name);
+      const list = tagList(name);
+      const index = list.findIndex((tag) => tag.id === id);
+      const existing = index < 0 ? undefined : list[index];
+      if (existing === undefined) {
+        throw fakeTagMissing(name, id);
+      }
+      if (existing.deletedAt !== null) {
+        return existing;
+      }
+      const now = tick();
+      const deleted: RepoTagView = { ...existing, deletedAt: now, updatedAt: now, docCount: 0 };
+      list[index] = deleted;
+      recordEvent({
+        repoName: name,
+        entityType: 'repo_tag',
+        entityId: deleted.id,
+        action: 'repo_tag_deleted',
+        summary: `删除标签：${deleted.name}`,
+        details: { id: deleted.id, repoName: name },
+      });
+      return deleted;
+    },
+    restoreTag(name: string, id: string) {
+      fake.calls.push({ method: 'restoreTag', args: [name, id] });
+      requireRepo(name);
+      const list = tagList(name);
+      const index = list.findIndex((tag) => tag.id === id);
+      const existing = index < 0 ? undefined : list[index];
+      if (existing === undefined) {
+        throw fakeTagMissing(name, id);
+      }
+      if (existing.deletedAt === null) {
+        return existing;
+      }
+      const restored: RepoTagView = { ...existing, deletedAt: null, updatedAt: tick() };
+      list[index] = restored;
+      recordEvent({
+        repoName: name,
+        entityType: 'repo_tag',
+        entityId: restored.id,
+        action: 'repo_tag_restored',
+        summary: `恢复标签：${restored.name}`,
+        details: { id: restored.id, repoName: name },
+      });
+      return restored;
+    },
+    discoverTags(name: string) {
+      fake.calls.push({ method: 'discoverTags', args: [name] });
+      requireRepo(name);
+      return fake.discoverTagsResult;
+    },
+    importTags(name: string, input: RepoTagImportRequest): RepoTagImportResponse {
+      fake.calls.push({ method: 'importTags', args: [name, input] });
+      requireRepo(name);
+      const list = tagList(name);
+      const created: RepoTagView[] = [];
+      const skipped: RepoTagImportResponse['skipped'] = [];
+      const seen = new Set<string>();
+      for (const raw of input.names) {
+        const display = raw.trim();
+        if (display === '' || !taxonomyNameSchema.safeParse(display).success) {
+          skipped.push({ name: raw, reason: 'invalid_name' });
+          continue;
+        }
+        const slug = normalizeTaxonomySlug(display);
+        if (seen.has(slug)) {
+          skipped.push({ name: display, reason: 'duplicate' });
+          continue;
+        }
+        seen.add(slug);
+        const existing = list.find((tag) => tag.slug === slug);
+        if (existing !== undefined) {
+          skipped.push({
+            name: display,
+            reason: existing.deletedAt === null ? 'already_exists' : 'tombstone_exists',
+          });
+          continue;
+        }
+        const now = tick();
+        const tag: RepoTagView = {
+          id: nextId('repo-tag'),
+          repoName: name,
+          slug,
+          name: display,
+          color: null,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+          docCount: 0,
+        };
+        list.push(tag);
+        created.push(tag);
+        recordEvent({
+          repoName: name,
+          entityType: 'repo_tag',
+          entityId: tag.id,
+          action: 'repo_tag_imported',
+          summary: `导入标签：${tag.name}`,
+          details: { id: tag.id, repoName: name, name: tag.name, slug: tag.slug },
+        });
+      }
+      return { created, skipped };
+    },
+
+    history(name?: string, limit?: number) {
+      fake.calls.push({ method: 'history', args: [name, limit] });
+      const events =
+        name === undefined ? fake.events : fake.events.filter((event) => event.repoName === name);
+      return events.slice(0, limit ?? 50);
+    },
+
     listSourceRoots() {
       return fake.roots;
     },
   };
+
+  function requireRepo(name: string): DocRepoView {
+    const repo = fake.repos.find((view) => view.name === name);
+    if (repo === undefined) {
+      throw fakeRepoMissing(name);
+    }
+    return repo;
+  }
+
+  function tagList(name: string): RepoTagView[] {
+    const existing = fake.tags[name];
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created: RepoTagView[] = [];
+    fake.tags[name] = created;
+    return created;
+  }
+
+  function categoryWithCount(category: RepoCategoryView): RepoCategoryView {
+    return {
+      ...category,
+      repoCount: fake.repos.filter((repo) => repo.category?.id === category.id).length,
+    };
+  }
+
+  function findCategoryConflict(
+    name: string,
+    slug: string,
+    excludeId?: string,
+  ): RepoCategoryView | undefined {
+    return fake.categories.find(
+      (category) =>
+        category.id !== excludeId &&
+        (category.slug === slug ||
+          normalizeTaxonomySlug(category.name) === slug ||
+          category.name === name),
+    );
+  }
+
+  function recordEvent(event: Omit<TaxonomyEvent, 'id' | 'createdAt'>): void {
+    fake.events.unshift({
+      ...event,
+      id: nextId('tax-event'),
+      createdAt: tick(),
+    });
+  }
+
   return fake;
 }
 

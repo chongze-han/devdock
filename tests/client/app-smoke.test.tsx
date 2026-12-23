@@ -16,6 +16,7 @@ import {
   installApi,
   queryParam,
   renderApp,
+  repoCategoriesResponse,
   reposResponse,
   searchFixture,
   statsFixture,
@@ -32,7 +33,6 @@ function makeDetail(base: DocSummary, html: string, toc: DocDetail['toc']): DocD
       title: base.title,
       tags: base.tags,
       date: base.date,
-      category: base.category,
       description: base.description,
     },
   };
@@ -44,7 +44,6 @@ const docChinesePath: DocSummary = {
   path: '研究/笔记.md',
   directory: 'alpha/研究',
   title: '科研笔记：中文路径',
-  category: 'research',
   tags: ['机器学习', '实验'],
   date: '2026-12-20',
   description: '记录实验过程与结论。',
@@ -144,6 +143,9 @@ describe('文档库 `/`（仓库卡片 + 搜索结果）', () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
       if (request.url.startsWith('/api/v1/search?')) return { body: searchFixture };
       if (request.url.startsWith('/api/v1/docs?')) {
@@ -167,6 +169,12 @@ describe('文档库 `/`（仓库卡片 + 搜索结果）', () => {
     expect(requests.some((request) => request.url.startsWith('/api/v1/search'))).toBe(false);
     expect(screen.getAllByText('GitHub').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Gitea').length).toBeGreaterThan(0);
+    expect(document.querySelector('.repo-card .repo-category-badge')?.textContent).toContain(
+      '科研仓库',
+    );
+    expect(
+      document.querySelectorAll('.repo-card .repo-category-badge--none').length,
+    ).toBeGreaterThan(0);
     expect(screen.getByText('acme/alpha-docs')).toBeTruthy();
     expect(screen.getByText('study/notes')).toBeTruthy();
     expect(screen.getAllByText('docs').length).toBeGreaterThanOrEqual(2);
@@ -208,6 +216,10 @@ describe('文档库 `/`（仓库卡片 + 搜索结果）', () => {
     expect(screen.getByRole('link', { name: /机器学习实验记录/ }).getAttribute('href')).toBe(
       '/docs/alpha/research/project-alpha.md',
     );
+    // Old document-level category labels are gone; document tags remain.
+    expect(screen.queryByText('科研项目')).toBeNull();
+    expect(screen.queryByText('文献库')).toBeNull();
+    expect(screen.getByText('#机器学习')).toBeTruthy();
 
     // Clearing the search restores the repository cards without another /search request.
     fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
@@ -242,6 +254,10 @@ describe('文档详情 `/docs/*`', () => {
     expect(detailRequest?.url).toBe(detailStudyApiPath);
     expect(document.querySelector('.markdown-body h2#sec')?.textContent).toBe('实验章节');
     expect(document.querySelector('.markdown-body strong')?.textContent).toBe('重点');
+    // Retired document categories are not shown in the reader header/footer/info card.
+    expect(screen.queryByText('分类')).toBeNull();
+    expect(screen.queryByText('科研项目')).toBeNull();
+    expect(document.querySelector('.doc-info-list')?.textContent).not.toContain('分类');
 
     const tocLinks = screen.getAllByRole('link', { name: '实验章节' });
     expect(tocLinks.length).toBeGreaterThan(0);
@@ -580,6 +596,10 @@ describe('索引 `/index`', () => {
     expect(screen.queryByText('/home/dev/docs/sample')).toBeNull();
     expect(screen.getAllByText(/FTS5/).length).toBeGreaterThan(0);
     expect(screen.getByText(/LIKE 回退扫描/)).toBeTruthy();
+    // The retired fixed document-category panel is gone; tag distribution replaced it.
+    expect(screen.queryByText('分类分布')).toBeNull();
+    expect(screen.queryByText('科研项目')).toBeNull();
+    expect(screen.getByText('标签分布')).toBeTruthy();
 
     const statsBefore = requests.filter((request) => request.url === '/api/v1/docs/stats').length;
     fireEvent.click(screen.getByRole('button', { name: /重建索引/ }));
@@ -633,6 +653,9 @@ describe('主题切换（顶部栏集成）', () => {
     installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
       return {
         status: 404,

@@ -6,7 +6,6 @@ import { ApiErrorBanner, Banner } from '../components/banner';
 import { Icon, type IconName } from '../components/icon';
 import { Badge, ErrorState, Skeleton, Spinner } from '../components/ui';
 import { useDocumentTitle } from '../hooks/use-document-title';
-import { CATEGORY_LABELS, CATEGORY_ORDER } from '../lib/categories';
 import { cx } from '../lib/class-names';
 import {
   formatBytes,
@@ -14,7 +13,6 @@ import {
   formatDateTime,
   formatDuration,
   formatNumber,
-  formatPercent,
 } from '../lib/format';
 import { repoPath } from '../lib/repos';
 
@@ -93,9 +91,6 @@ export function IndexPage() {
   const indexingNow = stats?.indexing ?? false;
   const reindexDisabled = reindexing || indexingNow;
   const errorCount = stats?.errors.length ?? 0;
-  const activeCategories = stats
-    ? CATEGORY_ORDER.filter((category) => stats.byCategory[category] > 0).length
-    : 0;
 
   async function handleReindex(): Promise<void> {
     if (reindexDisabled) {
@@ -318,11 +313,11 @@ export function IndexPage() {
               note="按文档所在目录聚合"
             />
             <StatCard
-              icon="layers"
+              icon="git"
               tone="purple"
-              label="分类"
-              value={`${activeCategories} / ${CATEGORY_ORDER.length}`}
-              note="有文档的类别 / 全部类别"
+              label="仓库"
+              value={formatNumber(stats.repos.length)}
+              note="已导入的 GitHub / Gitea 仓库"
             />
             <StatCard
               icon="database"
@@ -483,47 +478,42 @@ export function IndexPage() {
           </div>
 
           <div className="index-grid">
-            <section className="card categories-card">
+            <section className="card tag-distribution-card">
               <div className="panel-head">
                 <div>
                   <h2 className="panel-title">
                     <span className="panel-icon">
-                      <Icon name="layers" size={17} />
+                      <Icon name="tag" size={17} />
                     </span>
-                    分类分布
+                    标签分布
                   </h2>
                   <p className="panel-desc">
-                    按文档分类统计，共 {formatNumber(stats.totalDocs)} 篇。
+                    按已索引文档的已定义标签聚合，共 {formatNumber(stats.totalDocs)} 篇文档、
+                    {formatNumber(stats.tags.length)} 项标签。
                   </p>
                 </div>
+                <Badge tone={stats.tags.length > 0 ? 'blue' : 'slate'}>
+                  {formatNumber(stats.tags.length)} 项
+                </Badge>
               </div>
-              <div className="category-bars">
-                {CATEGORY_ORDER.map((category) => {
-                  const count = stats.byCategory[category];
-                  const percent = formatPercent(count, stats.totalDocs);
-                  return (
-                    <div className="category-bar-row" key={category}>
-                      <span className="category-bar-label">
-                        <span className={cx('category-dot', `category-dot--${category}`)} />
-                        {CATEGORY_LABELS[category]}
-                      </span>
-                      <div className="category-bar-track">
-                        <div
-                          className={cx('category-bar-fill', `category-bar-fill--${category}`)}
-                          style={{ width: count > 0 ? `${Math.max(percent, 3)}%` : '0%' }}
-                        />
-                      </div>
-                      <span className="category-bar-count">
-                        {formatNumber(count)}
-                        <span className="category-bar-pct">{percent}%</span>
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-              {stats.totalDocs === 0 ? (
-                <p className="muted">暂无文档，重建索引后会显示分类分布。</p>
-              ) : null}
+              {stats.tags.length > 0 ? (
+                <ul className="tag-distribution-list" aria-label="标签分布">
+                  {stats.tags.map((tag) => (
+                    <li key={tag.value} className="tag-distribution-item">
+                      <span className="tag">#{tag.value}</span>
+                      <span className="tag-distribution-count">{formatNumber(tag.count)} 篇</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">
+                  暂无标签；文档 frontmatter 中定义且已登记的标签会显示在这里。
+                </p>
+              )}
+              <p className="tag-distribution-hint">
+                <Icon name="info" size={13} /> 文档标签来自原文
+                frontmatter，仅展示仓库标签字典中已定义的标签；可在仓库详情页管理仓库级标签。
+              </p>
             </section>
 
             <section className="card errors-card">

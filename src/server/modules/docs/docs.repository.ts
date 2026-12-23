@@ -7,11 +7,25 @@ import type {
   DocRepoDeleteResponse,
   DocRepoDiscoverRequest,
   DocRepoDiscoverResponse,
+  DocRepoListQuery,
   DocRepoView,
   DocRepoSyncResponse,
   DocSummary,
+  RepoCategoryCreateInput,
+  RepoCategoryDeleteResponse,
+  RepoCategoryListQuery,
+  RepoCategoryUpdateInput,
+  RepoCategoryView,
+  RepoTagCreateInput,
+  RepoTagDiscoverResponse,
+  RepoTagImportRequest,
+  RepoTagImportResponse,
+  RepoTagListQuery,
+  RepoTagUpdateInput,
+  RepoTagView,
   SearchQuery,
   SearchResponse,
+  TaxonomyEvent,
 } from '@shared/index.js';
 import type { DocsRow } from '@server/core/db/index.js';
 import type { RepoManagerLike, RepoSourceRoot, SearchEngineLike } from '../../types/app.js';
@@ -33,7 +47,6 @@ function toSummary(row: DocsRow): DocSummary {
     path: row.relPath,
     directory: row.directory,
     title: row.title,
-    category: row.category as DocSummary['category'],
     tags: Array.isArray(row.tags) ? row.tags : [],
     date: row.date ?? null,
     description: row.description ?? null,
@@ -55,13 +68,14 @@ export class DocsRepository {
     this.db = db;
   }
 
+  private static tagExists(tag: string): SQL {
+    return sql`EXISTS (SELECT 1 FROM json_each(${docs.tags}) AS je WHERE lower(je.value) = lower(${tag}))`;
+  }
+
   private buildFilters(
-    query: Pick<DocListQuery, 'directory' | 'tag' | 'category' | 'repo' | 'folder'>,
+    query: Pick<DocListQuery, 'directory' | 'tag' | 'tags' | 'repo' | 'folder'>,
   ): SQL[] {
     const filters: SQL[] = [];
-    if (query.category !== undefined) {
-      filters.push(eq(docs.category, query.category));
-    }
     if (query.repo !== undefined) {
       // A document's repository source is its root namespace (`docs.rootName`).
       filters.push(eq(docs.rootName, query.repo));
@@ -82,9 +96,12 @@ export class DocsRepository {
       );
     }
     if (query.tag !== undefined) {
-      filters.push(
-        sql`EXISTS (SELECT 1 FROM json_each(${docs.tags}) AS je WHERE lower(je.value) = lower(${query.tag}))`,
-      );
+      filters.push(DocsRepository.tagExists(query.tag));
+    }
+    // Multi-tag filter is AND: each requested tag must exist in docs.tags
+    // (case-insensitive, matching the core search filter).
+    for (const tag of query.tags ?? []) {
+      filters.push(DocsRepository.tagExists(tag));
     }
     return filters;
   }
@@ -153,8 +170,8 @@ export class RepoRepository {
     this.manager = manager;
   }
 
-  async list(): Promise<DocRepoView[]> {
-    return Promise.resolve(this.manager.list());
+  async list(query: DocRepoListQuery = {}): Promise<DocRepoView[]> {
+    return Promise.resolve(this.manager.list(query));
   }
 
   async discover(input: DocRepoDiscoverRequest): Promise<DocRepoDiscoverResponse> {
@@ -175,6 +192,62 @@ export class RepoRepository {
 
   async remove(name: string): Promise<DocRepoDeleteResponse> {
     return this.manager.remove(name);
+  }
+
+  async updateCategory(name: string, categoryId: string | null): Promise<DocRepoView> {
+    return Promise.resolve(this.manager.updateCategory(name, categoryId));
+  }
+
+  async listCategories(options: RepoCategoryListQuery = {}): Promise<RepoCategoryView[]> {
+    return Promise.resolve(this.manager.listCategories(options));
+  }
+
+  async createCategory(input: RepoCategoryCreateInput): Promise<RepoCategoryView> {
+    return Promise.resolve(this.manager.createCategory(input));
+  }
+
+  async updateCategoryDef(id: string, input: RepoCategoryUpdateInput): Promise<RepoCategoryView> {
+    return Promise.resolve(this.manager.updateCategoryDef(id, input));
+  }
+
+  async deleteCategory(id: string): Promise<RepoCategoryDeleteResponse> {
+    return Promise.resolve(this.manager.deleteCategory(id));
+  }
+
+  async restoreCategory(id: string): Promise<RepoCategoryView> {
+    return Promise.resolve(this.manager.restoreCategory(id));
+  }
+
+  async listTags(name: string, options: RepoTagListQuery = {}): Promise<RepoTagView[]> {
+    return Promise.resolve(this.manager.listTags(name, options));
+  }
+
+  async createTag(name: string, input: RepoTagCreateInput): Promise<RepoTagView> {
+    return Promise.resolve(this.manager.createTag(name, input));
+  }
+
+  async updateTag(name: string, id: string, input: RepoTagUpdateInput): Promise<RepoTagView> {
+    return Promise.resolve(this.manager.updateTag(name, id, input));
+  }
+
+  async deleteTag(name: string, id: string): Promise<RepoTagView> {
+    return Promise.resolve(this.manager.deleteTag(name, id));
+  }
+
+  async restoreTag(name: string, id: string): Promise<RepoTagView> {
+    return Promise.resolve(this.manager.restoreTag(name, id));
+  }
+
+  async discoverTags(name: string): Promise<RepoTagDiscoverResponse> {
+    return Promise.resolve(this.manager.discoverTags(name));
+  }
+
+  async importTags(name: string, input: RepoTagImportRequest): Promise<RepoTagImportResponse> {
+    return Promise.resolve(this.manager.importTags(name, input));
+  }
+
+  async history(name?: string, limit?: number): Promise<TaxonomyEvent[]> {
+    return Promise.resolve(this.manager.history(name, limit));
   }
 
   async listSourceRoots(): Promise<RepoSourceRoot[]> {

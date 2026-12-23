@@ -468,10 +468,19 @@ describe('Swagger /api/docs', () => {
       '/api/v1/docs': ['get'],
       '/api/v1/docs/stats': ['get'],
       '/api/v1/docs/reindex': ['post'],
+      '/api/v1/docs/repo-categories': ['get', 'post'],
+      '/api/v1/docs/repo-categories/{id}': ['patch', 'delete'],
+      '/api/v1/docs/repo-categories/{id}/restore': ['post'],
+      '/api/v1/docs/taxonomy/history': ['get'],
       '/api/v1/docs/repos': ['get', 'post'],
       '/api/v1/docs/repos/discover': ['post'],
-      '/api/v1/docs/repos/{name}': ['get', 'delete'],
+      '/api/v1/docs/repos/{name}': ['get', 'patch', 'delete'],
       '/api/v1/docs/repos/{name}/sync': ['post'],
+      '/api/v1/docs/repos/{name}/tags': ['get', 'post'],
+      '/api/v1/docs/repos/{name}/tags/discover': ['post'],
+      '/api/v1/docs/repos/{name}/tags/import': ['post'],
+      '/api/v1/docs/repos/{name}/tags/{id}': ['patch', 'delete'],
+      '/api/v1/docs/repos/{name}/tags/{id}/restore': ['post'],
       '/api/v1/docs/{*}': ['get'],
       '/api/v1/assets/{*}': ['get'],
       '/api/v1/search': ['get'],
@@ -495,8 +504,9 @@ describe('Swagger /api/docs', () => {
     // service-deployment endpoints are present.
     expect(Object.keys(spec.paths).sort()).toEqual(Object.keys(expectedPaths).sort());
     const repoPaths = Object.keys(spec.paths).filter((path) => path.includes('/docs/repos'));
-    expect(repoPaths).toHaveLength(4);
+    expect(repoPaths).toHaveLength(9);
     expect(spec.paths['/api/v1/docs/repos']?.['post']?.tags).toContain('repos');
+    expect(spec.paths['/api/v1/docs/repo-categories']?.['post']?.tags).toContain('repos');
 
     // Request bodies are derived from the shared zod schemas.
     expect(spec.paths['/api/v1/proxy/routes']?.['post']?.requestBody).toBeDefined();
@@ -504,6 +514,14 @@ describe('Swagger /api/docs', () => {
     expect(spec.paths['/api/v1/docs/repos']?.['post']?.requestBody).toBeDefined();
     expect(spec.paths['/api/v1/docs/repos/discover']?.['post']?.requestBody).toBeDefined();
     expect(spec.paths['/api/v1/docs/repos/{name}/sync']?.['post']?.requestBody).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repo-categories']?.['post']?.requestBody).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repo-categories/{id}/restore']?.['post']).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repos/{name}']?.['patch']?.requestBody).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repos/{name}/tags']?.['post']?.requestBody).toBeDefined();
+    expect(
+      spec.paths['/api/v1/docs/repos/{name}/tags/import']?.['post']?.requestBody,
+    ).toBeDefined();
+    expect(spec.paths['/api/v1/docs/repos/{name}/tags/{id}']?.['patch']?.requestBody).toBeDefined();
 
     const components = (
       json(specResponse) as { components?: { schemas?: Record<string, unknown> } }

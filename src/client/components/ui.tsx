@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
-import type { DocCategory } from '@shared/index.js';
 import { requestOpenTokenDialog } from '../lib/api';
-import { CATEGORY_LABELS } from '../lib/categories';
 import { cx } from '../lib/class-names';
 import { ApiError, getErrorMessage, getErrorHint } from '../lib/errors';
 import { Icon, type IconName } from './icon';
@@ -52,15 +50,6 @@ export function Badge({ tone = 'slate', dot = false, children, className }: Badg
     <span className={cx('badge', `badge--${tone}`, className)}>
       {dot ? <span className="badge-dot" aria-hidden="true" /> : null}
       {children}
-    </span>
-  );
-}
-
-export function CategoryBadge({ category }: { category: DocCategory }) {
-  return (
-    <span className={cx('badge', 'badge--cat', `badge--${category}`)}>
-      <span className="badge-dot" aria-hidden="true" />
-      {CATEGORY_LABELS[category]}
     </span>
   );
 }

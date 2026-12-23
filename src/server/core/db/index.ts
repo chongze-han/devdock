@@ -42,7 +42,14 @@ export function openDatabase(input: string | OpenDatabaseOptions): DatabaseHandl
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma(`busy_timeout = ${Math.max(0, options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS)}`);
   sqlite.pragma('synchronous = NORMAL');
-  applyMigrations(sqlite);
+  try {
+    applyMigrations(sqlite);
+  } catch (error) {
+    if (sqlite.open) {
+      sqlite.close();
+    }
+    throw error;
+  }
   const db = drizzle(sqlite, { schema });
   return {
     db,

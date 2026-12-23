@@ -10,6 +10,7 @@ import {
   installApi,
   jsonResponse,
   repoAlpha,
+  repoCategoriesResponse,
   type CapturedRequest,
 } from './test-utils';
 
@@ -51,6 +52,9 @@ describe('添加仓库 Modal', () => {
         return { status: 201, body: repoAlpha };
       }
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
     });
     const { onAdded } = renderModal();
@@ -63,10 +67,10 @@ describe('添加仓库 Modal', () => {
     ).not.toBeNull();
     expect(within(dialog).getByText(/仅支持远程仓库/)).toBeTruthy();
 
-    // Empty URL: client-side error, no network request.
+    // Empty URL: client-side error, no POST request.
     fireEvent.click(within(dialog).getByRole('button', { name: '确认添加' }));
     expect(await within(dialog).findByText('请填写仓库 URL')).toBeTruthy();
-    expect(requests).toHaveLength(0);
+    expect(postRepoRequests(requests)).toHaveLength(0);
 
     // Non-http value is rejected before calling the API.
     fireEvent.change(within(dialog).getByLabelText(/仓库 URL/), {
@@ -74,7 +78,7 @@ describe('添加仓库 Modal', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: '确认添加' }));
     expect(await within(dialog).findByText(/http:\/\/ 或 https:\/\/ 开头/)).toBeTruthy();
-    expect(requests).toHaveLength(0);
+    expect(postRepoRequests(requests)).toHaveLength(0);
 
     // Valid URL + ref + title, no discovery: folder is omitted (server auto-selects).
     fireEvent.change(within(dialog).getByLabelText(/仓库 URL/), {
@@ -95,6 +99,8 @@ describe('添加仓库 Modal', () => {
       url: 'https://github.com/acme/alpha-docs',
       ref: 'release/1.0',
       title: 'Alpha 资料',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     expect(requests.some((request) => request.url === '/api/v1/docs/repos/discover')).toBe(false);
     await waitFor(() => {
@@ -109,6 +115,9 @@ describe('添加仓库 Modal', () => {
       }
       if (request.method === 'POST' && request.url === '/api/v1/docs/repos') {
         return { status: 201, body: repoAlpha };
+      }
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
       }
       return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
     });
@@ -170,6 +179,8 @@ describe('添加仓库 Modal', () => {
       ref: 'main',
       title: '我的 Alpha',
       folder: 'docs',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     await waitFor(() => {
       expect(onAdded).toHaveBeenCalledWith(repoAlpha);
@@ -180,6 +191,9 @@ describe('添加仓库 Modal', () => {
     const requests = installApi((request) => {
       if (request.method === 'POST' && request.url === '/api/v1/docs/repos') {
         return { status: 201, body: repoAlpha };
+      }
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
       }
       return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
     });
@@ -197,7 +211,7 @@ describe('添加仓库 Modal', () => {
     expect(
       await within(dialog).findByText('请填写文件夹路径，例如 docs 或 CR-2026-001/docs'),
     ).toBeTruthy();
-    expect(requests).toHaveLength(0);
+    expect(postRepoRequests(requests)).toHaveLength(0);
 
     fireEvent.change(folderInput, { target: { value: '  CR-2026-001/docs  ' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '确认添加' }));
@@ -207,6 +221,8 @@ describe('添加仓库 Modal', () => {
     expect(postRepoRequests(requests)[0]?.body).toEqual({
       url: 'https://github.com/acme/alpha-docs',
       folder: 'CR-2026-001/docs',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     await waitFor(() => {
       expect(onAdded).toHaveBeenCalledWith(repoAlpha);
@@ -223,6 +239,9 @@ describe('添加仓库 Modal', () => {
       }
       if (request.method === 'POST' && request.url === '/api/v1/docs/repos') {
         return { status: 201, body: repoAlpha };
+      }
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
       }
       return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
     });
@@ -249,6 +268,8 @@ describe('添加仓库 Modal', () => {
     expect(postRepoRequests(requests)[0]?.body).toEqual({
       url: 'https://github.com/acme/alpha-docs',
       folder: 'docs',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     await waitFor(() => {
       expect(onAdded).toHaveBeenCalledWith(repoAlpha);
@@ -273,6 +294,9 @@ describe('添加仓库 Modal', () => {
         }
         return { status: 201, body: repoAlpha };
       }
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
     });
     const { onAdded } = renderModal();
@@ -292,6 +316,8 @@ describe('添加仓库 Modal', () => {
     // The recommended server candidate is preselected; the first request had no folder.
     expect(postRepoRequests(requests)[0]?.body).toEqual({
       url: 'https://github.com/acme/alpha-docs',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     const recommendedRadio = within(dialog).getByRole('radio', { name: /^CR-2026-001\/docs/ });
     const docsRadio = within(dialog).getByRole('radio', { name: /^docs Alpha Docs/ });
@@ -305,6 +331,8 @@ describe('添加仓库 Modal', () => {
     expect(postRepoRequests(requests)[1]?.body).toEqual({
       url: 'https://github.com/acme/alpha-docs',
       folder: 'docs',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     await waitFor(() => {
       expect(onAdded).toHaveBeenCalledWith(repoAlpha);
@@ -318,6 +346,9 @@ describe('添加仓库 Modal', () => {
       }
       if (request.method === 'POST' && request.url === '/api/v1/docs/repos') {
         return { status: 201, body: repoAlpha };
+      }
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
       }
       return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
     });
@@ -349,6 +380,8 @@ describe('添加仓库 Modal', () => {
     expect(postRepoRequests(requests)[0]?.body).toEqual({
       url: 'https://github.com/acme/alpha-docs',
       folder: 'docs',
+      categoryId: null,
+      autoRegisterTags: true,
     });
     await waitFor(() => {
       expect(onAdded).toHaveBeenCalledWith(repoAlpha);
@@ -359,12 +392,16 @@ describe('添加仓库 Modal', () => {
     const pending: Array<(response: Response) => void> = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
-            pending.push(resolve);
-          }),
-      ),
+      vi.fn((input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url === '/api/v1/docs/repo-categories') {
+          return Promise.resolve(jsonResponse(repoCategoriesResponse, 200));
+        }
+        return new Promise<Response>((resolve) => {
+          pending.push(resolve);
+        });
+      }),
     );
     const { onAdded } = renderModal();
     const dialog = await screen.findByRole('dialog');
@@ -399,6 +436,54 @@ describe('添加仓库 Modal', () => {
     await act(async () => {
       pending[1]?.(jsonResponse(repoAlpha, 201));
       await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(onAdded).toHaveBeenCalledWith(repoAlpha);
+    });
+  });
+
+  it('lets the user pick a repository category and toggle autoRegisterTags (default checked) in the payload', async () => {
+    const requests = installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
+      if (request.method === 'POST' && request.url === '/api/v1/docs/repos') {
+        return { status: 201, body: repoAlpha };
+      }
+      return { status: 500, body: errorBody('UNEXPECTED', `unexpected ${request.url}`) };
+    });
+    const { onAdded } = renderModal();
+    const dialog = await screen.findByRole('dialog');
+
+    const autoCheckbox = within(dialog).getByRole<HTMLInputElement>('checkbox', {
+      name: /自动登记新标签/,
+    });
+    expect(autoCheckbox.checked).toBe(true);
+    expect(
+      within(dialog).getByText(/仅导入时选择，开启后初始化及 sync 自动登记新标签/),
+    ).toBeTruthy();
+
+    const categorySelect = within(dialog).getByLabelText<HTMLSelectElement>(/仓库分类/);
+    expect(categorySelect.value).toBe('');
+    expect(categorySelect.options[0]?.textContent).toBe('未分类');
+    expect(await within(dialog).findByRole('option', { name: '课程笔记仓库' })).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText(/仓库 URL/), {
+      target: { value: 'https://github.com/acme/alpha-docs' },
+    });
+    fireEvent.change(categorySelect, { target: { value: 'cat-course' } });
+    fireEvent.click(autoCheckbox);
+    expect(autoCheckbox.checked).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认添加' }));
+
+    await waitFor(() => {
+      expect(postRepoRequests(requests)).toHaveLength(1);
+    });
+    expect(postRepoRequests(requests)[0]?.body).toEqual({
+      url: 'https://github.com/acme/alpha-docs',
+      categoryId: 'cat-course',
+      autoRegisterTags: false,
     });
     await waitFor(() => {
       expect(onAdded).toHaveBeenCalledWith(repoAlpha);

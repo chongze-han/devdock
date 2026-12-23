@@ -2,7 +2,6 @@
 title: '文献卡片：Attention Is All You Need'
 tags: ['文献卡片', 'Transformer', '注意力机制', 'NLP']
 date: '2026-02-20'
-category: 'literature'
 description: 'Vaswani 等 2017 年 Transformer 原始论文的阅读卡片：问题、方法、关键结果、局限与对本项目的启发。'
 ---
 

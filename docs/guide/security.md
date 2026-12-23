@@ -2,7 +2,7 @@
 
 > 适用于 sciwork **0.10.x**。相关：[README](../../README.md) · [配置参考](./configuration.md) · [反向代理](./proxy.md) · [故障排查](./troubleshooting.md) · [README MCP 章节](../../README.md#mcp-服务)。
 
-sciwork 是一个**单用户、本地优先、也可直接服务器部署**的文档与代理工具，不是面向公网的多租户平台。**v0.10.0 为当前单应用、无 CLI 版本**：所有配置/数据/协议/浏览器标识统一为 sciwork（`SCIWORK_*`、`~/.config/sciwork`、`~/.sciwork`、`sciwork.db`、`/sciwork`、`x-sciwork-workbench-path`、`sciwork.apiToken`/`sciwork.theme`、`sciwork-server`）；**旧前缀/旧默认路径/旧文件名不再读取、不自动迁移**，升级见 [README 迁移](../../README.md#从-v09x-升级到-v0100破坏性标识统一)；数据 schema 不变。v0.9.1 根 Dockerfile 单应用与 v0.9.0 单应用重构为历史基线；MCP（`/mcp`）与 HTTP 管理 API 复用同一 `server.apiToken` 与同一组 feature services。v0.7.0 起新配置默认网关 `0.0.0.0:80`（对网络可见）、控制 API/Web/MCP 仍只监听 `127.0.0.1:3001`（仅本机）；已有配置的显式值保留。
+sciwork 是一个**单用户、本地优先、也可直接服务器部署**的文档与代理工具，不是面向公网的多租户平台。**v0.10.0 为当前单应用、无 CLI 版本**：所有配置/数据/协议/浏览器标识统一为 sciwork（`SCIWORK_*`、`~/.config/sciwork`、`~/.sciwork`、`sciwork.db`、`/sciwork`、`x-sciwork-workbench-path`、`sciwork.apiToken`/`sciwork.theme`、`sciwork-server`）；**旧前缀/旧默认路径/旧文件名不再读取、不自动迁移**，升级见 [README 迁移](../../README.md#从-v09x-升级到-v0100破坏性标识统一)；该标识迁移本身 schema 不变。**当前工作区（0.10.0 同版本内）包含仓库分类/标签改造**（schema v3 自动迁移不可回滚，升级前备份 DB；旧文档分类移除、仓库分类字典与按仓库标签），迁移见 [README 仓库分类/标签迁移](../../README.md#从-v0100仓库分类标签改造前升级)。v0.9.1 根 Dockerfile 单应用与 v0.9.0 单应用重构为历史基线；MCP（`/mcp`）与 HTTP 管理 API 复用同一 `server.apiToken` 与同一组 feature services。v0.7.0 起新配置默认网关 `0.0.0.0:80`（对网络可见）、控制 API/Web/MCP 仍只监听 `127.0.0.1:3001`（仅本机）；已有配置的显式值保留。
 
 ## 1. 默认信任模型
 
@@ -31,9 +31,9 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 
 - 端点：`http://<host>/mcp`（**仅网关** :80；本机 `http://localhost/mcp`；**控制端 3001 无 `/mcp`**）；**Streamable HTTP，无状态、JSON 响应模式**（官方 `@modelcontextprotocol/sdk` 1.32.3；每次 POST 独立 Server/transport；无 session、非 SSE）；支持 `initialize`、`notifications/initialized`、`tools/list`、`tools/call`、`ping`；独立 JSON body 解析（≤1 MiB），不经过/不干扰普通代理转发。
 - 鉴权：复用 `server.apiToken`；`Authorization: Bearer <token>` 或 `x-api-token: <token>` 等价；**配置 token 时缺失/错误 → HTTP 401 + JSON-RPC error（-32001），回环也一样**；**未配置 token 时回环允许、远程 → HTTP 403 + JSON-RPC error（-32003）**；常量时间比较（SHA-256 digest + timingSafeEqual）；非 POST → 405（-32000）。**注意：未配置 token 且经同机反向代理时，远端请求对网关呈现为回环——对外必须配置 token。**
-- **17 个工具**覆盖文档/搜索、文档仓库、代理路由、系统状态（见 [README 17 工具](../../README.md#17-个工具精确名称)）；**与 HTTP API 共用同一组 `DocsService`/`ProxyService` 等 service 实例**（同一 DB/仓库管理器/索引器/registry），不经过内部 HTTP；权限边界与 HTTP 管理 API 相同——没有额外授权，能带 token 调用 MCP 就等于能调用 HTTP 管理 API；`create/update_proxy_route` 同样受 SSRF/保留前缀校验（`/sciwork`、`/mcp`）。
+- **31 个工具**覆盖文档/搜索、文档仓库、仓库分类与标签（14 个）、代理路由、系统状态（见 [README 31 工具](../../README.md#31-个工具精确名称)）；**与 HTTP API 共用同一组 `DocsService`/`ReposService`/`ProxyService` 等 service 实例**（同一 DB/仓库管理器/索引器/registry），不经过内部 HTTP；权限边界与 HTTP 管理 API 相同——没有额外授权，能带 token 调用 MCP 就等于能调用 HTTP 管理 API；`create/update_proxy_route` 同样受 SSRF/保留前缀校验（`/sciwork`、`/mcp`），分类/标签工具同样受 zod/限制/软删规则校验。
 - 错误：工具失败以结果 `isError: true` 返回（不抛未处理异常）；协议/鉴权错误返回 JSON 错误信封；**不泄漏堆栈、token、内部路径**；MCP 请求不写 token 到日志。`/mcp`/`/mcp/*` 为保留前缀，用户路由不可占用（`ROUTE_PREFIX_RESERVED`）；`/mcp` 不在门户/路由表中。
-- 工具本身是管理操作：`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo`/`reindex_docs`/`create/update/delete_proxy_route` 会真实改 DB/仓库/registry；只把 MCP 端点/token 给可信客户端。
+- 工具本身是管理操作：`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo`/`reindex_docs`、仓库分类/标签创建/更新/删除/恢复/赋值/导入、`create/update/delete_proxy_route` 会真实改 DB/仓库/registry；只把 MCP 端点/token 给可信客户端。
 
 ### 2.3 CORS 与安全头
 
@@ -47,6 +47,7 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 - **数学公式（v0.5.0）**：`$...$`/`$$...$$` 由 sciwork 自己解析、KaTeX 0.16.47 渲染为 HTML+MathML；_**原始 HTML `<math>` 仍被清洗**_；KaTeX 输出在 sanitize 之后用随机占位符注入，用户不能借公式绕过白名单；`trust:false`（`\href`/`\url`/`\htmlStyle`/`\htmlId` 等不生效）、`strict:'ignore'`、`throwOnError:false`、`maxExpand:1000`、`maxSize:20`；`\text{<script>...}` 等被转义；KaTeX CSS/字体由 Vite 本地打包、同源提供（无 CDN）；数学 TeX 源进搜索/摘要；不支持 `\(...\)`/`\[...\]`。
 - **文档资源**：`/api/v1/assets/*` 仅允许已导入仓库 docs 根内、扩展名白名单（图片/PDF/音视频/字体/txt/csv/json 等）的普通文件；`realpath` 越界校验、拒绝 symlink 逃逸；需要 token（图片由 Web 带 token fetch→blob）。
 - **文档仓库**：`doc_repos` 是唯一来源；服务端 git sparse clone 到 `<dataDir>/repos/<name>/<folder>`；仅校验 URL/路径安全，不执行仓库脚本/不构建上游代码；导入是显式出站访问（不受网关 SSRF 白名单限制）；私有仓库凭据用系统 git credential helper/SSH，勿写入 URL/日志/仓库。
+- **frontmatter 与标签**：前端只解析 `title`/`tags`/`date`/`description`，`category` 被忽略；标签只来自 Markdown frontmatter `tags`，在索引时按所属仓库 `repo_tags` 字典解析（未定义默认忽略，`autoRegisterTags` 开启时自动登记），删除为软删墓碑需显式恢复；**不提供修改文档标签归属的 API**；`taxonomy_events` 仅记录分类/标签/仓库生命周期审计，不是通用安全审计日志。
 - **文档 ID/路径**：`<repo>/<相对路径>`；路由 wildcard 做 URL 解码/规范化；`..`/越界/非法扩展名拒绝；`index_errors` 只记录安全摘要（不泄漏绝对路径/堆栈给未授权客户端）。
 
 ## 4. 网关安全
@@ -115,6 +116,7 @@ sciwork 是一个**单用户、本地优先、也可直接服务器部署**的�
 - [ ] `security.allowedUpstreamHosts` 最小化（避免通配/过宽 CIDR）；不把内部无认证服务挂公网网关；SSRF 显式白名单是信任决策。
 - [ ] `config.yaml` 0600、属主=运行用户；`.env`、Docker 挂载的 `<config-dir>`/`<data-dir>` 不进 Git；备份加密；`dataDir` 可写；`SCIWORK_LOG_FILE` 权限/脱敏。
 - [ ] **v0.9.x → v0.10.0 升级**：停服务→备份→按迁移步骤移动/重命名配置数据（`~/.config/sciwork/config.yaml`、`~/.sciwork`、`sciwork.db`）→更新 `SCIWORK_*`/systemd/Docker→重启→重新填 Web token/主题；旧前缀/旧默认路径/旧文件名不再读取。
+- [ ] **升级到含仓库分类/标签改造的 0.10.0**：先停服务并备份 `sciwork.db`（含 WAL/SHM）与 `repos/`；首次启动自动迁移 schema v3（不可回滚）；按 [仓库分类/标签迁移](../../README.md#从-v0100仓库分类标签改造前升级) 检查消费者（旧 `category` 查询已移除）。
 - [ ] systemd 加固项（NoNewPrivileges/ProtectSystem=strict/PrivateTmp/ReadWritePaths/限制 capability）；非 root 80 用 `CAP_NET_BIND_SERVICE`；定期更新 Node/pnpm/依赖/镜像/Gitea。
 - [ ] Docker 可选（根 Dockerfile 单应用）：`<config-dir>/sciwork.yaml` 0600、`<data-dir>` 权限/备份；仅映射网关 80 与宿主回环控制 3001；不挂 Docker socket；外部 Gitea 自行负责强密码/2FA/SSH 防火墙；不要把 token/config/data 提交或放进公开镜像/备份。
 - [ ] 私有仓库用 credential helper/SSH；定期检查旧 v0.2 配置残余凭据；旧 Docker 容器/卷由你处理。

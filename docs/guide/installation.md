@@ -71,7 +71,7 @@ node scripts/init-config.mjs --force        # 重新生成 token 并重写配置
 
 ### 2.2 添加第一个文档仓库（Web 或 curl；无 CLI）
 
-**Web**：`http://localhost/sciwork/` → 右上角填 token → 首页「添加仓库」→ 输入 GitHub/Gitea 仓库 URL → 选择候选 docs 文件夹 → 可选仓库分类与「自动登记新标签」开关 → 添加。添加成功后首页显示仓库卡片与文档；仓库详情 `/repos/<name>` 有文件夹树、分类切换、标签管理与多选标签筛选；`/index` 查看/重建索引；`/routes` 管理代理。
+**Web**：`http://localhost/sciwork/` → 右上角填 token → 首页「添加仓库」→ 输入 GitHub/Gitea 仓库 URL → 选择候选 docs 文件夹 → 可选仓库分类与「自动登记新标签」开关 → 添加。添加成功后首页显示仓库卡片与文档；仓库详情 `/repos/<name>` 有目录与文件树（含 Markdown 文件）、分类切换、标签管理与多选标签筛选；`/index` 查看/重建索引；`/routes` 管理代理。
 
 **curl（服务端本机；token 来自配置）**：
 

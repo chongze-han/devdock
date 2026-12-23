@@ -74,6 +74,20 @@ function treeSelectOrNull(label: string): HTMLButtonElement | null {
   );
 }
 
+function treeFile(label: string): HTMLAnchorElement {
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.tree-file'));
+  const match = links.find((link) => link.querySelector('.tree-name')?.textContent === label);
+  if (!match) {
+    throw new Error(`tree file not found: ${label}`);
+  }
+  return match;
+}
+
+function treeFileOrNull(label: string): HTMLAnchorElement | null {
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.tree-file'));
+  return links.find((link) => link.querySelector('.tree-name')?.textContent === label) ?? null;
+}
+
 function folderTile(label: string): HTMLButtonElement {
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.folder-tile'));
   const match = buttons.find(
@@ -159,6 +173,17 @@ describe('仓库详情 `/repos/:name`', () => {
     expect(treeSelect('research').getAttribute('aria-current')).toBe('true');
     expect(treeSelect('course')).toBeTruthy();
     expect(treeSelect('notes')).toBeTruthy();
+    // The right-hand tree lists Markdown files alongside folders.
+    expect(document.querySelector('.repo-sidebar-title')?.textContent).toContain('目录与文件');
+    expect(treeFile('README.md').getAttribute('href')).toBe('/docs/alpha/README.md');
+    expect(treeFile('project-alpha.md').getAttribute('href')).toBe(
+      '/docs/alpha/research/project-alpha.md',
+    );
+    expect(treeFileOrNull('reading.md')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '展开 notes' }));
+    expect(treeFile('reading.md').getAttribute('href')).toBe(
+      '/docs/alpha/research/notes/reading.md',
+    );
     expect(document.querySelector('.repo-breadcrumb')?.textContent).toContain('Alpha 知识库');
     expect(document.querySelector('.repo-breadcrumb')?.textContent).toContain('research');
     expect(document.querySelector('.repo-breadcrumb')?.textContent).not.toContain('notes');
@@ -233,6 +258,13 @@ describe('仓库详情 `/repos/:name`', () => {
       folders,
       rootDocs: 0,
       counts: { ...repoAlpha.counts, docs: 2, folders: 4, tags: 2 },
+      files: [
+        {
+          id: `deep/${deepFolder}/paper.md`,
+          path: `${deepFolder}/paper.md`,
+          title: 'Niu2022 精读',
+        },
+      ],
     };
     const deepDoc: DocSummary = {
       id: `deep/${deepFolder}/paper.md`,

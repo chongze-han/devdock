@@ -8,7 +8,9 @@ import type { DocRepoRow } from '../db/index.js';
 
 /** Minimal per-document fields needed to aggregate a repository view. */
 export interface RepoDocSummary {
+  id?: string;
   relPath: string;
+  title?: string;
   tags: readonly string[];
 }
 
@@ -22,6 +24,8 @@ export interface BuildDocRepoViewOptions {
   category?: RepoCategoryView | null;
   /** Number of active `repo_tags` definitions for this repository. */
   activeTagCount?: number;
+  /** Include the full Markdown file list (detail view; omitted from list cards). */
+  includeFiles?: boolean;
 }
 
 function comparePaths(a: string, b: string): number {
@@ -82,8 +86,24 @@ export function buildDocRepoView(
   docs: readonly RepoDocSummary[],
   options: BuildDocRepoViewOptions = {},
 ): DocRepoView {
-  const { folders, rootDocs } = buildRepoFolderTree(docs);
+  const normalizedDocs = docs.map((doc) => ({
+    ...doc,
+    relPath: doc.relPath.replace(/^\.\//, ''),
+  }));
+  const { folders, rootDocs } = buildRepoFolderTree(normalizedDocs);
   const limitedFolders = folders.slice(0, 5000);
+  const files = options.includeFiles
+    ? normalizedDocs
+        .map((doc) => {
+          const fallbackTitle = doc.relPath.split('/').pop() ?? doc.relPath;
+          return {
+            id: doc.id ?? `${row.name}/${doc.relPath}`,
+            path: doc.relPath,
+            title: doc.title ?? fallbackTitle,
+          };
+        })
+        .sort((a, b) => comparePaths(a.path, b.path))
+    : undefined;
   return docRepoViewSchema.parse({
     name: row.name,
     title: row.title,
@@ -109,5 +129,6 @@ export function buildDocRepoView(
     },
     folders: limitedFolders,
     rootDocs,
+    ...(files === undefined ? {} : { files }),
   });
 }

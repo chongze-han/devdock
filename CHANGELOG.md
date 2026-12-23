@@ -44,6 +44,7 @@
   `set_repo_category`、`list_repo_tags`、`create_repo_tag`、`update_repo_tag`、`delete_repo_tag`、
   `restore_repo_tag`、`discover_repo_tags`、`import_repo_tags`、`list_taxonomy_history`；与 HTTP API
   共用同一组 feature service 实例。
+- **仓库详情文件树**：`DocRepoView.files`（详情响应）提供已索引 Markdown 文件清单 `{ id, path, title }`；右侧目录树在文件夹（含根目录）下展示可点击的 `.md` 文件链接，顶层/当前目录默认展开，可逐级折叠/展开。
 - **Web 界面**：仓库卡片分类徽标与分类筛选、「分类管理」Modal、添加仓库时的分类下拉与自动登记
   标签开关、仓库详情分类切换/「管理标签」Modal（CRUD/软删恢复/发现导入/历史）与多选标签筛选
   （AND，URL `?tags=a,b`）；首页改为标签分布，文档详情展示已解析标签。
@@ -105,7 +106,7 @@
 ### Verified
 
 - **Lead 全量 gates（当前工作区）**：`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm test` 通过；
-  `pnpm test` **56 files / 681 tests**（server 35 files / 480 tests，含 core 309；shared 1 / 17；
+  `pnpm test` **56 files / 682 tests**（server 35 files / 481 tests，含 core 310；shared 1 / 17；
   client 20 files / 184 tests）；`pnpm exec prettier --check .` 与 `node scripts/check-docs.mjs`
   （0 errors / 0 warnings）通过。
 - **release 子代理改动检查**：`node --check tests/e2e/smoke.mjs` 通过；

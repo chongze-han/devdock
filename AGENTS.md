@@ -3,10 +3,10 @@
 > 给在本仓库工作的 AI / 人类协作者。先读本文件；需要拆分并行任务时读
 > [`.agent/README.md`](.agent/README.md)，再按角色使用 `.agent/agents/*.md`。
 >
-> 写入时状态（2026-12-23）：当前功能分支 `feat/custom-repo-taxonomy`（基线 `main` = `41a4c03`）；
-> 版本仍 **0.10.0**；已完成仓库分类/标签改造（SQLite schema **v3**、MCP **31** 工具、56 files / 681 tests、
-> smoke **21** checks），改动尚未提交。之前 tag `v0.10.0` 指向 `c45c001`；PR #1（单应用重构 + MCP）与
-> PR #2（标识统一）已合并。以实际 `git log` / `package.json` 为准，状态会继续演进。
+> 写入时状态（2026-12-23）：当前分支 `feat/repo-sidebar-md-files`（基线 `main` = `badb1de`，含已合并的
+> 仓库分类/标签改造 PR #3）；版本仍 **0.10.0**；已完成仓库分类/标签改造（SQLite schema **v3**、
+> MCP **31** 工具、56 files / 682 tests、smoke **21** checks）；当前分支新增仓库详情右侧目录树展示
+> Markdown 文件。以实际 `git log` / `package.json` 为准，状态会继续演进。
 
 ---
 
@@ -234,7 +234,7 @@ pnpm start
 # 质量门槛（最终提交前全部跑）
 pnpm typecheck          # tsc server + client 两个 config
 pnpm lint               # eslint . --max-warnings=0 --ignore-pattern src/client/public/theme-boot.js
-pnpm test               # vitest 三 project：server（35 files/480 tests，含 core 18/309、shared 1/17）、client（20/184）→ 56 files / 681 tests
+pnpm test               # vitest 三 project：server（35 files/481 tests，含 core 18/310、shared 1/17）、client（20/184）→ 56 files / 682 tests
 pnpm build
 pnpm exec prettier --check .
 node scripts/check-docs.mjs

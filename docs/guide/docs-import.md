@@ -19,7 +19,7 @@ v0.4.0 起，sciwork 的文档来源**只有 GitHub / Gitea 仓库**：在 Web �
 1. 按 [installation.md](./installation.md) 方式一启动（`node scripts/init-config.mjs` → `pnpm build` → `node dist/server/index.js` 或 systemd）；
 2. 打开 `http://localhost/sciwork/`（或服务器 `http://<域名>/sciwork/`；根 `/` 为导航门户）；首次在右上角「**API 令牌**」填入配置中的 `server.apiToken`；
 3. 首页点「添加仓库」→ 输入 GitHub/Gitea 仓库 URL（可带 ref）→ 点发现/等待候选 docs 文件夹（推荐项）→ 选择/手动输入 folder → 可选仓库分类与「自动登记新标签」开关 → 添加；
-4. 成功后首页出现仓库卡片（含仓库分类徽标/标签定义数）；点卡片进入 `/repos/<name>` 浏览文件夹树/文档、切换分类、管理标签、按标签多选筛选；`/` 搜索；`/index` 查看索引/错误/重建；卡片有同步/移除。
+4. 成功后首页出现仓库卡片（含仓库分类徽标/标签定义数）；点卡片进入 `/repos/<name>` 浏览目录与文件树（文件夹与 Markdown 文件）/文档、切换分类、管理标签、按标签多选筛选；`/` 搜索；`/index` 查看索引/错误/重建；卡片有同步/移除。
 
 ### 方式 B：curl（服务端本机；token 来自配置）
 

@@ -6101,6 +6101,45 @@ mark {
   color: var(--accent-700);
 }
 
+.tree-files {
+  margin-top: 2px;
+  border-left-color: var(--border-soft);
+}
+
+.tree-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 29px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  text-decoration: none;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.tree-file > .icon {
+  flex-shrink: 0;
+  color: var(--text-soft);
+}
+
+.tree-file:hover,
+.tree-file:focus-visible {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+  outline: none;
+}
+
+.tree-file:hover > .icon,
+.tree-file:focus-visible > .icon {
+  color: var(--accent-700);
+}
+
 .tree-empty {
   margin: 6px 4px;
   font-size: 0.72rem;

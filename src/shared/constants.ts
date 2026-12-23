@@ -28,6 +28,9 @@ export const LIMITS = {
   docTitleMax: 200,
   tagsPerDocMax: 40,
   tagLengthMax: 60,
+  taxonomyNameMax: 60,
+  repoTagsMax: 500,
+  repoCategoriesMax: 100,
   queryMax: 200,
   pageSizeDefault: 20,
   pageSizeMax: 100,
@@ -40,47 +43,6 @@ export const LIMITS = {
 export const FTS_TOKENIZER = 'trigram' as const;
 export const FTS_MIN_MATCH_LENGTH = 3 as const;
 export const FTS_FALLBACK = 'like' as const;
-
-export const DOC_CATEGORIES = ['research', 'course', 'literature', 'book', 'other'] as const;
-
-export type DocCategory = (typeof DOC_CATEGORIES)[number];
-
-export const DOC_CATEGORY_LABELS: Record<DocCategory, string> = {
-  research: '科研项目',
-  course: '课程笔记',
-  literature: '文献库',
-  book: '图书',
-  other: '其他',
-};
-
-export const DOC_CATEGORY_ALIASES: Record<string, DocCategory> = {
-  research: 'research',
-  科研: 'research',
-  科研项目: 'research',
-  项目: 'research',
-  project: 'research',
-  course: 'course',
-  courses: 'course',
-  课程: 'course',
-  课程笔记: 'course',
-  本科: 'course',
-  研究生: 'course',
-  lecture: 'course',
-  notes: 'course',
-  literature: 'literature',
-  文献: 'literature',
-  文献库: 'literature',
-  paper: 'literature',
-  papers: 'literature',
-  references: 'literature',
-  book: 'book',
-  books: 'book',
-  图书: 'book',
-  书籍: 'book',
-  reading: 'book',
-  other: 'other',
-  其他: 'other',
-};
 
 export const PROXY_HOP_BY_HOP_HEADERS = [
   'connection',

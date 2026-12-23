@@ -6638,3 +6638,536 @@ mark {
     font-size: 0.72rem;
   }
 }
+/* taxonomy additions */
+.repo-category-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 23px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.repo-category-badge-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--taxonomy-color, var(--text-soft));
+}
+
+.repo-category-badge--colored {
+  border-color: color-mix(in srgb, var(--taxonomy-color) 35%, var(--border));
+  background: color-mix(in srgb, var(--taxonomy-color) 10%, var(--surface));
+}
+
+.repo-category-badge--none {
+  color: var(--text-muted);
+}
+
+.taxonomy-color-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--taxonomy-color, var(--text-soft));
+}
+
+.taxonomy-color-dot--muted {
+  background: var(--border-strong);
+}
+
+.library-category-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.library-category-chip {
+  cursor: pointer;
+}
+
+.library-category-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  color: var(--warning-text);
+}
+
+.repo-category-control {
+  gap: 6px;
+}
+
+.repo-category-select {
+  width: auto;
+  min-width: 128px;
+  max-width: 220px;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 0.73rem;
+}
+
+.repo-meta-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--warning-text);
+}
+
+.repo-auto-tags-status--on {
+  color: var(--success-text);
+}
+
+.repo-auto-tags-status--off {
+  color: var(--text-muted);
+}
+
+.repo-auto-tags-field {
+  justify-content: flex-start;
+}
+
+.repo-tag-filter {
+  gap: 10px;
+}
+
+.repo-tag-filter-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.repo-tag-filter-mode {
+  font-size: 0.66rem;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+
+.repo-tag-filter-empty {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.repo-tag-filter-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.repo-tag-filter-chip {
+  cursor: pointer;
+}
+
+.repo-tag-selected {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.repo-tag-selected-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.repo-tag-selected-tag {
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.repo-tag-selected-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.repo-tag-selected-remove:hover {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.taxonomy-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.taxonomy-section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-bottom: 16px;
+  border-bottom: 1px dashed var(--border-soft);
+}
+
+.taxonomy-section:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.taxonomy-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.taxonomy-section-head--row {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.taxonomy-section-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.taxonomy-section-desc {
+  margin: 0;
+  font-size: 0.71rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.taxonomy-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.taxonomy-form-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.taxonomy-color-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.taxonomy-color-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.taxonomy-color-input {
+  width: 40px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-input);
+  cursor: pointer;
+}
+
+.taxonomy-color-value {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.taxonomy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.taxonomy-row {
+  padding: 9px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  font-size: 0.76rem;
+}
+
+.taxonomy-row--deleted {
+  opacity: 0.85;
+}
+
+.taxonomy-row-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.taxonomy-row-identity {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.taxonomy-row-name {
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.taxonomy-row-slug {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  overflow-wrap: anywhere;
+}
+
+.taxonomy-row-meta {
+  font-size: 0.69rem;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.taxonomy-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.taxonomy-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.taxonomy-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.taxonomy-delete-confirm p {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.6;
+  color: var(--danger-text-strong);
+}
+
+.taxonomy-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.taxonomy-empty {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.taxonomy-discover {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.taxonomy-discover-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taxonomy-discover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 7px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+
+.taxonomy-discover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.taxonomy-discover-item:hover {
+  background: var(--surface-hover);
+}
+
+.taxonomy-discover-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.76rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.taxonomy-skipped-list {
+  margin: 5px 0 0;
+  padding-left: 18px;
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+
+.taxonomy-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.taxonomy-history-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+
+.taxonomy-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.taxonomy-history-action {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-50);
+  color: var(--accent-700);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+}
+
+.taxonomy-history-time {
+  font-size: 0.66rem;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.taxonomy-history-summary {
+  margin: 4px 0 0;
+  font-size: 0.73rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.tag-distribution-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 22px;
+}
+
+.tag-distribution-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  max-height: 200px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.tag-distribution-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tag-distribution-count {
+  font-size: 0.66rem;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-distribution-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  font-size: 0.69rem;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
+
+select.input {
+  appearance: auto;
+}
+
+@media (max-width: 760px) {
+  .taxonomy-section-head--row {
+    flex-direction: column;
+  }
+
+  .taxonomy-row-actions {
+    width: 100%;
+  }
+
+  .taxonomy-row-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .repo-category-select {
+    max-width: 100%;
+  }
+}

@@ -15,7 +15,17 @@ import {
   proxyRouteUrl,
   proxyRoutesUrl,
   reindexUrl,
+  repoCategoriesUrl,
+  repoCategoryRestoreUrl,
+  repoCategoryUrl,
+  repoTagRestoreUrl,
+  repoTagUrl,
+  repoTagsDiscoverUrl,
+  repoTagsImportUrl,
+  repoTagsUrl,
   searchUrl,
+  serializeTags,
+  taxonomyHistoryUrl,
 } from '@client/lib/api-url';
 
 function searchParamsOf(url: string): URLSearchParams {
@@ -28,7 +38,7 @@ describe('buildQueryString', () => {
       buildQueryString({
         page: 2,
         pageSize: 20,
-        category: undefined,
+        tags: undefined,
         directory: '',
         tag: null,
         q: '机器学习',
@@ -56,12 +66,13 @@ describe('buildApiUrl', () => {
   });
 
   it('appends encoded query parameters', () => {
-    const url = buildApiUrl('/docs', { page: 2, category: 'research', tag: '机器学习' });
+    const url = buildApiUrl('/docs', { page: 2, tags: 'a,b', tag: '机器学习' });
     expect(url.startsWith('/api/v1/docs?')).toBe(true);
     const params = searchParamsOf(url);
     expect(params.get('page')).toBe('2');
-    expect(params.get('category')).toBe('research');
+    expect(params.get('tags')).toBe('a,b');
     expect(params.get('tag')).toBe('机器学习');
+    expect(url).toContain('tags=a%2Cb');
   });
 
   it('does not double-encode an already encoded path', () => {
@@ -76,14 +87,20 @@ describe('resource URL builders', () => {
     expect(docStatsUrl()).toBe('/api/v1/docs/stats');
     expect(reindexUrl()).toBe('/api/v1/docs/reindex');
 
-    const list = docsListUrl({ page: 2, pageSize: 20, category: 'course', tag: '线代' });
+    const list = docsListUrl({
+      page: 2,
+      pageSize: 20,
+      tags: ['机器学习', '实验'],
+      tag: '线代',
+    });
     expect(list.startsWith('/api/v1/docs?')).toBe(true);
     const listParams = searchParamsOf(list);
     expect(listParams.get('page')).toBe('2');
     expect(listParams.get('pageSize')).toBe('20');
-    expect(listParams.get('category')).toBe('course');
+    expect(listParams.get('tags')).toBe('机器学习,实验');
     expect(listParams.get('tag')).toBe('线代');
     expect(listParams.get('directory')).toBeNull();
+    expect(searchParamsOf(docsListUrl({ tags: [] })).get('tags')).toBeNull();
 
     expect(docsListUrl()).toBe('/api/v1/docs?page=1&pageSize=20');
 
@@ -107,11 +124,44 @@ describe('resource URL builders', () => {
 
   it('builds repository, discovery and sync URLs', () => {
     expect(docReposUrl()).toBe('/api/v1/docs/repos');
+    expect(searchParamsOf(docReposUrl({ category: '科研 仓库' })).get('category')).toBe(
+      '科研 仓库',
+    );
     expect(docRepoDiscoverUrl()).toBe('/api/v1/docs/repos/discover');
     expect(docRepoUrl('alpha')).toBe('/api/v1/docs/repos/alpha');
     expect(docRepoUrl('a b/c')).toBe('/api/v1/docs/repos/a%20b%2Fc');
     expect(docRepoSyncUrl('alpha')).toBe('/api/v1/docs/repos/alpha/sync');
     expect(docRepoSyncUrl('a b/c')).toBe('/api/v1/docs/repos/a%20b%2Fc/sync');
+  });
+
+  it('builds repository category, tag and taxonomy history URLs', () => {
+    expect(repoCategoriesUrl()).toBe('/api/v1/docs/repo-categories');
+    expect(repoCategoriesUrl(true)).toBe('/api/v1/docs/repo-categories?includeDeleted=true');
+    expect(repoCategoryUrl('id with/slash')).toBe('/api/v1/docs/repo-categories/id%20with%2Fslash');
+    expect(repoCategoryRestoreUrl('a b')).toBe('/api/v1/docs/repo-categories/a%20b/restore');
+
+    expect(repoTagsUrl('alpha')).toBe('/api/v1/docs/repos/alpha/tags');
+    expect(repoTagsUrl('a b', true)).toBe('/api/v1/docs/repos/a%20b/tags?includeDeleted=true');
+    expect(repoTagUrl('alpha', 'tag/1')).toBe('/api/v1/docs/repos/alpha/tags/tag%2F1');
+    expect(repoTagRestoreUrl('alpha', 'tag 1')).toBe(
+      '/api/v1/docs/repos/alpha/tags/tag%201/restore',
+    );
+    expect(repoTagsDiscoverUrl('alpha')).toBe('/api/v1/docs/repos/alpha/tags/discover');
+    expect(repoTagsImportUrl('alpha')).toBe('/api/v1/docs/repos/alpha/tags/import');
+
+    expect(taxonomyHistoryUrl()).toBe('/api/v1/docs/taxonomy/history');
+    expect(searchParamsOf(taxonomyHistoryUrl({ repo: 'alpha', limit: 50 })).get('repo')).toBe(
+      'alpha',
+    );
+    expect(searchParamsOf(taxonomyHistoryUrl({ repo: 'alpha', limit: 20 })).get('limit')).toBe(
+      '20',
+    );
+  });
+
+  it('serialises tag selections by trimming, de-duplicating and skipping empties', () => {
+    expect(serializeTags([])).toBeUndefined();
+    expect(serializeTags([' ', ''])).toBeUndefined();
+    expect(serializeTags([' 机器学习 ', '实验', '机器学习'])).toBe('机器学习,实验');
   });
 
   it('passes repo/folder filters to /docs but only repo (never folder) to /search', () => {

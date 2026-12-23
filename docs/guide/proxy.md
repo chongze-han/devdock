@@ -87,7 +87,7 @@ healthCheck:
 - **内置工作台 `/sciwork/`**：`/sciwork` → **308** `/sciwork/`；`/sciwork/` 是同一 Web 构建（server 按 `x-sciwork-workbench-path` 注入 `<base href="/sciwork/">`、相对资源、SPA 深链）；`/sciwork/theme-boot.js`、`/sciwork/assets/...` 正常；`/sciwork/api/*` 去前缀代理到控制端 `127.0.0.1:3001`（不经用户路由、不占 upstream 轮询）。文档 HTML 中 `/docs/`→`/sciwork/docs/`、`/api/v1/assets/`→`/sciwork/api/v1/assets/`（直连保持原路径，不写回 DB；无双重前缀）。
 - **工作台鉴权**：`/sciwork/api/v1/health` 免 token；配置 `server.apiToken` 后其余 `/sciwork/api/*` 与直连 3001 一样按管理 API 校验（缺失 401、错误 403）；**未配置 token** 时网关对 `/sciwork/api/*`（health 豁免）返回 **403 `WORKBENCH_TOKEN_REQUIRED`**，静态页面仍可加载但数据 API 被拒；本机 3001 直连在未配置时仍可用。Web 右上角「API 令牌」填入后，本机直连与网关工作台共用同一 token；无 CLI 自动读配置。
 - **自定义 `workbenchPath`**：`server.workbenchPath` 或 `SCIWORK_WORKBENCH_PATH`（如 `/console`）；必须非根、以 `/` 开头、无尾斜杠、无 `.`/`..`、URL 安全字符；保留路径随之改变，`/sciwork` 此时可作普通路由。
-- **`/mcp` 保留前缀（v0.9.0）**：`/mcp` 与 `/mcp/*` 归 MCP（Streamable HTTP，见 [README MCP](../../README.md#mcp-服务)）；`GET/POST /mcp` 在用户动态路由之前处理；用户路由 `prefix` 不能等于或位于 `/mcp` 之下（`/mcp`、`/mcp/x` 拒绝；`/mcp-extra` 允许）。`/mcp` 不是代理路由、不在 `proxy_routes` 表/门户卡片里。MCP 与 HTTP 共用 `DocsService`/`ProxyService` 等服务；MCP 的 `create_proxy_route`/`update_proxy_route` 同样校验 SSRF 与保留前缀。
+- **`/mcp` 保留前缀（v0.9.0）**：`/mcp` 与 `/mcp/*` 归 MCP（Streamable HTTP，见 [README MCP](../../README.md#mcp-服务)）；`GET/POST /mcp` 在用户动态路由之前处理；用户路由 `prefix` 不能等于或位于 `/mcp` 之下（`/mcp`、`/mcp/x` 拒绝；`/mcp-extra` 允许）。`/mcp` 不是代理路由、不在 `proxy_routes` 表/门户卡片里。MCP 与 HTTP 共用 `DocsService`/`ReposService`/`ProxyService` 等服务；MCP 的 `create_proxy_route`/`update_proxy_route` 同样校验 SSRF 与保留前缀；仓库分类/标签工具同样走同一 `ReposService` 校验。
 - **保留前缀错误**：API 返回 **400 `ROUTE_PREFIX_RESERVED`**（中文错误，说明 `/sciwork`/workbenchPath 或 `/mcp` 为保留前缀；不写 DB、不 refresh、不触发上游）；Web `/routes` 保存时显示错误。旧 CLI 的预校验已随 CLI 删除。`/gitea`、`/sciwork-extra`、`/mcp-extra`、`/`（根/host 路由）允许。
 - **自动创建**：除内置工作台/门户/MCP 外**无自动路由**；`init-config`/server 启动不会创建 `gitea` 等路由。
 
@@ -162,7 +162,7 @@ curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
 - 路由创建/更新时与**每次连接/探测前**校验；非白名单主机名解析全部 A/AAAA，**所有**地址都必须在允许范围；端口不参与策略（允许主机可指向任意端口）；不允许的目标不会被实际请求（探测记为失败）。
 - 拒绝：`UPSTREAM_NOT_ALLOWED`（非法 URL/协议/凭据 400；不在范围 403）；`details.reason` 可能为 `invalid-url`、`unsupported-protocol`、`credentials-not-allowed`、`address-not-allowed`、`resolved-address-not-allowed`、`dns-resolution-failed`；连接时多候选拒绝原因汇总于 `details.refusals`。
 - 边界：不是通用出口防火墙；upstream 自身发起的请求不由网关策略覆盖；健康探针不跟随重定向；代理响应 3xx 原样返回。
-- **文档仓库导入不受网关 SSRF 白名单限制**：`docs` 仓库 discover/add/sync 是用户显式 git 出站操作（仅校验 http(s) URL、拒绝 URL 内凭据/查询串/片段/`..`/反斜杠/通配符；凭据由服务端 git credential helper/SSH 处理）；不要把仓库导入/API 暴露给不可信用户输入，它不能像网关白名单那样限制目标主机。MCP 的仓库工具同理。
+- **文档仓库导入不受网关 SSRF 白名单限制**：`docs` 仓库 discover/add/sync 是用户显式 git 出站操作（仅校验 http(s) URL、拒绝 URL 内凭据/查询串/片段/`..`/反斜杠/通配符；凭据由服务端 git credential helper/SSH 处理）；不要把仓库导入/API 暴露给不可信用户输入，它不能像网关白名单那样限制目标主机。MCP 的仓库/分类/标签工具同理。
 - 查看白名单：`GET /api/v1/proxy/whitelist`（或 MCP `get_proxy_whitelist`）；示例配置：
 
   ```yaml

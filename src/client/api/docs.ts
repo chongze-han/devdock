@@ -17,7 +17,19 @@ import type {
   DocRepoView,
   DocStats,
   ReindexResponse,
+  RepoCategoryCreateInput,
+  RepoCategoryDeleteResponse,
+  RepoCategoryListResponse,
+  RepoCategoryUpdateInput,
+  RepoCategoryView,
+  RepoTagCreateInput,
+  RepoTagDiscoverResponse,
+  RepoTagImportResponse,
+  RepoTagListResponse,
+  RepoTagUpdateInput,
+  RepoTagView,
   SearchResponse,
+  TaxonomyHistoryResponse,
 } from '@shared/index.js';
 import { apiRequest } from '../lib/api';
 import {
@@ -30,14 +42,25 @@ import {
   docStatsUrl,
   docsListUrl,
   reindexUrl,
+  repoCategoriesUrl,
+  repoCategoryRestoreUrl,
+  repoCategoryUrl,
+  repoTagRestoreUrl,
+  repoTagUrl,
+  repoTagsDiscoverUrl,
+  repoTagsImportUrl,
+  repoTagsUrl,
   searchUrl,
+  taxonomyHistoryUrl,
   type DocQueryParams,
 } from '../lib/api-url';
 import { queryKeys } from './keys';
 
 /**
- * Repository mutations (add/sync/remove/reindex) can change the repo list,
- * repo details, document lists, search results and statistics at once.
+ * Repository/taxonomy mutations can change the repo list, repo details,
+ * document lists, search results, statistics, category/tag dictionaries and
+ * audit history at once. Every mutation invalidates this shared prefix set so
+ * no screen shows stale taxonomy data; nothing polls in the background.
  */
 async function invalidateDocData(queryClient: QueryClient): Promise<void> {
   await Promise.all([
@@ -45,6 +68,8 @@ async function invalidateDocData(queryClient: QueryClient): Promise<void> {
     queryClient.invalidateQueries({ queryKey: queryKeys.docs.all }),
     queryClient.invalidateQueries({ queryKey: queryKeys.search.all }),
     queryClient.invalidateQueries({ queryKey: queryKeys.stats }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.repoCategories.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.taxonomy.all }),
   ]);
 }
 
@@ -56,10 +81,16 @@ export function useDocStats() {
   });
 }
 
-export function useDocRepos() {
+/** Repository sources; an optional category slug filters server-side. */
+export function useDocRepos(category?: string) {
+  const normalizedCategory = category?.trim() || undefined;
   return useQuery({
-    queryKey: queryKeys.repos.list,
-    queryFn: ({ signal }) => apiRequest<DocRepoListResponse>(docReposUrl(), { signal }),
+    queryKey: queryKeys.repos.list(normalizedCategory),
+    queryFn: ({ signal }) =>
+      apiRequest<DocRepoListResponse>(
+        docReposUrl(normalizedCategory ? { category: normalizedCategory } : undefined),
+        { signal },
+      ),
     staleTime: 10_000,
   });
 }
@@ -80,11 +111,13 @@ export interface RepoDocsQueryOptions {
 /**
  * Direct documents of one folder inside a repository. The server does not
  * recurse: subfolders are represented by `repo.folders` / the folder tree.
+ * `tags` applies AND semantics (documents must contain all selected tags).
  */
 export function useRepoDocs(
   repo: string | null,
   folder: string,
   page: number,
+  tags: string[] = [],
   options: RepoDocsQueryOptions = {},
 ) {
   const params: DocQueryParams = {
@@ -92,6 +125,7 @@ export function useRepoDocs(
     pageSize: DEFAULT_PAGE_SIZE,
     repo: repo ?? undefined,
     folder: folder || undefined,
+    tags: tags.length > 0 ? tags : undefined,
   };
   return useQuery({
     queryKey: queryKeys.docs.list(params),
@@ -115,6 +149,7 @@ export interface SearchDocsParams {
   page: number;
   pageSize?: number;
   repo?: string;
+  tags?: string[];
 }
 
 /**
@@ -127,6 +162,7 @@ export function useSearchDocs(query: string, params: SearchDocsParams) {
     page: params.page,
     pageSize: params.pageSize ?? DEFAULT_PAGE_SIZE,
     repo: params.repo,
+    tags: params.tags && params.tags.length > 0 ? params.tags : undefined,
   };
   return useQuery({
     queryKey: queryKeys.search.results(trimmed, queryParams),
@@ -192,5 +228,175 @@ export function useReindex() {
     onSuccess: async () => {
       await invalidateDocData(queryClient);
     },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Repository category dictionary
+// ---------------------------------------------------------------------------
+
+export function useRepoCategories(includeDeleted = false) {
+  return useQuery({
+    queryKey: queryKeys.repoCategories.list(includeDeleted),
+    queryFn: ({ signal }) =>
+      apiRequest<RepoCategoryListResponse>(repoCategoriesUrl(includeDeleted), { signal }),
+    staleTime: 10_000,
+  });
+}
+
+export function useCreateRepoCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RepoCategoryCreateInput) =>
+      apiRequest<RepoCategoryView>(repoCategoriesUrl(), { method: 'POST', body: input }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useUpdateRepoCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: RepoCategoryUpdateInput }) =>
+      apiRequest<RepoCategoryView>(repoCategoryUrl(id), { method: 'PATCH', body: input }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useDeleteRepoCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<RepoCategoryDeleteResponse>(repoCategoryUrl(id), { method: 'DELETE' }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useRestoreRepoCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<RepoCategoryView>(repoCategoryRestoreUrl(id), { method: 'POST' }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+/** Assign a repository to a category (or clear it with `categoryId: null`). */
+export function useSetRepoCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, categoryId }: { name: string; categoryId: string | null }) =>
+      apiRequest<DocRepoView>(docRepoUrl(name), {
+        method: 'PATCH',
+        body: { categoryId },
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.repos.detail(data.name), data);
+    },
+    onSettled: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Per-repository tag definitions
+// ---------------------------------------------------------------------------
+
+export function useRepoTags(repo: string | null, includeDeleted = false) {
+  return useQuery({
+    queryKey: queryKeys.repos.tags(repo ?? '', includeDeleted),
+    queryFn: ({ signal }) =>
+      apiRequest<RepoTagListResponse>(repoTagsUrl(repo ?? '', includeDeleted), { signal }),
+    enabled: Boolean(repo),
+    staleTime: 5_000,
+  });
+}
+
+export function useCreateRepoTag() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ repo, input }: { repo: string; input: RepoTagCreateInput }) =>
+      apiRequest<RepoTagView>(repoTagsUrl(repo), { method: 'POST', body: input }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useUpdateRepoTag() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ repo, id, input }: { repo: string; id: string; input: RepoTagUpdateInput }) =>
+      apiRequest<RepoTagView>(repoTagUrl(repo, id), { method: 'PATCH', body: input }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useDeleteRepoTag() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ repo, id }: { repo: string; id: string }) =>
+      apiRequest<RepoTagView>(repoTagUrl(repo, id), { method: 'DELETE' }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useRestoreRepoTag() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ repo, id }: { repo: string; id: string }) =>
+      apiRequest<RepoTagView>(repoTagRestoreUrl(repo, id), { method: 'POST' }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+export function useDiscoverRepoTags() {
+  return useMutation({
+    mutationFn: (repo: string) =>
+      apiRequest<RepoTagDiscoverResponse>(repoTagsDiscoverUrl(repo), { method: 'POST' }),
+  });
+}
+
+export function useImportRepoTags() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ repo, names }: { repo: string; names: string[] }) =>
+      apiRequest<RepoTagImportResponse>(repoTagsImportUrl(repo), {
+        method: 'POST',
+        body: { names },
+      }),
+    onSuccess: async () => {
+      await invalidateDocData(queryClient);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Taxonomy audit history
+// ---------------------------------------------------------------------------
+
+export function useTaxonomyHistory(repo?: string | null, limit = 50) {
+  const normalizedRepo = repo?.trim() || undefined;
+  return useQuery({
+    queryKey: queryKeys.taxonomy.history(normalizedRepo, limit),
+    queryFn: ({ signal }) =>
+      apiRequest<TaxonomyHistoryResponse>(taxonomyHistoryUrl({ repo: normalizedRepo, limit }), {
+        signal,
+      }),
+    staleTime: 5_000,
   });
 }

@@ -5,6 +5,7 @@ import { buildRepoFolderTree } from '../lib/repo-tree';
 import { formatDateTime, formatNumber } from '../lib/format';
 import { Icon } from './icon';
 import { ProviderBadge } from './repo-badge';
+import { RepoCategoryBadge } from './repo-category-badge';
 import { Badge, Spinner } from './ui';
 
 const TOP_FOLDER_PREVIEW_LIMIT = 6;
@@ -60,6 +61,7 @@ export function RepoCard({ repo, syncing = false, onSync, onRemove }: RepoCardPr
         <div className="repo-card-heading">
           <div className="repo-card-badges">
             <ProviderBadge provider={repo.provider} />
+            <RepoCategoryBadge category={repo.category} showUncategorized />
             <RepoStatusBadge repo={repo} />
           </div>
           <h2 className="repo-card-title">

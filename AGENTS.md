@@ -3,9 +3,10 @@
 > 给在本仓库工作的 AI / 人类协作者。先读本文件；需要拆分并行任务时读
 > [`.agent/README.md`](.agent/README.md)，再按角色使用 `.agent/agents/*.md`。
 >
-> 写入时状态（2026-12-22）：`main` = `7bd184c`（`Preserve client Host header when proxying`）；
-> 版本 **0.10.0**；tag `v0.10.0` 指向 `c45c001`；PR #1（单应用重构 + MCP）与 PR #2（标识统一）
-> 已合并。以实际 `git log` / `package.json` 为准，状态会继续演进。
+> 写入时状态（2026-12-23）：当前功能分支 `feat/custom-repo-taxonomy`（基线 `main` = `41a4c03`）；
+> 版本仍 **0.10.0**；已完成仓库分类/标签改造（SQLite schema **v3**、MCP **31** 工具、56 files / 681 tests、
+> smoke **21** checks），改动尚未提交。之前 tag `v0.10.0` 指向 `c45c001`；PR #1（单应用重构 + MCP）与
+> PR #2（标识统一）已合并。以实际 `git log` / `package.json` 为准，状态会继续演进。
 
 ---
 
@@ -19,13 +20,14 @@ v0.9.0 起为**单应用**（一个 Node 服务进程 + 一份 React 静态前�
 
 - **文档库**：从 GitHub / Gitea 仓库导入 `docs` 文件夹（服务端 `git sparse-checkout`）；SQLite
   - Drizzle + FTS5 trigram 中文全文搜索（短词 LIKE 回退）；Markdown + frontmatter + sanitize；
-    KaTeX 数学公式（服务端渲染 HTML/MathML，字体本地打包）；仓库卡片/文件夹树/标签分类。
+    KaTeX 数学公式（服务端渲染 HTML/MathML，字体本地打包）；仓库卡片/文件夹树、全局仓库分类字典、
+    按仓库隔离的自定义标签字典与多选标签筛选。
 - **反向代理网关**：默认 `0.0.0.0:80`；动态路由（prefix/host、上游池、stripPrefix、自定义头、
   健康探测、热更新、SSE/WebSocket）；SSRF 防护白名单；手动添加路由，**不自动创建任何用户路由**。
 - **工作台与门户**：`/sciwork/` 是内置工作台（去前缀反代到控制端），`/` 是服务端渲染导航门户
   （无 JS/外链、One Light/Dark、Gitea 式卡片）；根路由（`/` 用户路由/host 路由）存在时优先于门户。
 - **MCP 服务**：网关 `:80/mcp`（与 `/mcp/`）提供官方 SDK 的 Streamable HTTP（stateless、JSON
-  响应）；**17 个工具**；与 HTTP API 共用同一组 feature service 实例。
+  响应）；**31 个工具**（含仓库分类/标签/历史管理）；与 HTTP API 共用同一组 feature service 实例。
 - **API 令牌**：`server.apiToken` 保护除 `/api/v1/health` 外的管理 API（含 `/mcp`）；未配置 token
   时仅本机回环可用。
 - **部署**：主推**方式一：服务器直接运行 Node 进程**（`node dist/server/index.js`，systemd）；
@@ -68,7 +70,7 @@ sciwork/
 │   │   ├── core/               # 原 packages/core 测试
 │   │   └── shared/             # 原 packages/shared 测试
 │   ├── client/                 # 原 apps/web 测试（jsdom）
-│   └── e2e/smoke.mjs           # 对已启动实例的黑盒 smoke（20 checks，含 MCP）
+│   └── e2e/smoke.mjs           # 对已启动实例的黑盒 smoke（21 checks，含 MCP 与 taxonomy）
 ├── scripts/
 │   ├── init-config.mjs         # 方式一唯一配置初始化入口（不启动/不构建）
 │   └── check-docs.mjs          # 文档链接/示例自检
@@ -109,12 +111,17 @@ sciwork/
 
 ### 3.2 HTTP API 与路由顺序
 
-- 全部业务 API 在 `/api/v1`：`/health`、`/docs`、`/docs/stats`、`/docs/reindex`、`/docs/repos`、
-  `/docs/repos/discover`、`/docs/repos/:name`（GET/DELETE）、`/docs/repos/:name/sync`（POST）、
-  `/docs/*`（详情）、`/assets/*`、`/search`、`/proxy/routes`（GET/POST）、
-  `/proxy/routes/:id`（GET/PUT/DELETE）、`/proxy/whitelist`；`/api/docs` 为 Swagger UI。
-- **注册顺序**：`/docs/repos*` 必须在 `/docs/*` 通配前注册；`modules/docs/docs.routes.ts` 的
-  `registerDocsRoutes` 固定按 repos → docs → search 注册。不要破坏这个顺序。
+- 全部业务 API 在 `/api/v1`：`/health`、`/docs`、`/docs/stats`、`/docs/reindex`、`/docs/repo-categories`
+  （GET/POST）、`/docs/repo-categories/:id`（PATCH/DELETE）、`/docs/repo-categories/:id/restore`（POST）、
+  `/docs/taxonomy/history`、`/docs/repos`（GET 支持 `?category=` / POST）、`/docs/repos/discover`、
+  `/docs/repos/:name`（GET/PATCH/DELETE）、`/docs/repos/:name/sync`（POST）、`/docs/repos/:name/tags`
+  （GET/POST）、`/docs/repos/:name/tags/:id`（PATCH/DELETE）、`/docs/repos/:name/tags/:id/restore`、
+  `/docs/repos/:name/tags/discover`、`/docs/repos/:name/tags/import`、`/docs/*`（详情）、`/assets/*`、
+  `/search`、`/proxy/routes`（GET/POST）、`/proxy/routes/:id`（GET/PUT/DELETE）、`/proxy/whitelist`；
+  `/api/docs` 为 Swagger UI。
+- **注册顺序**：`/docs/repo-categories*`、`/docs/taxonomy/history` 与 `/docs/repos*` 必须在 `/docs/*`
+  通配前注册；`modules/docs/docs.routes.ts` 的 `registerDocsRoutes` 固定按 taxonomy+repos → docs → search
+  注册。不要破坏这个顺序。
 - 错误统一信封 `{error:{code,message,details?,requestId}}`；错误处理/限流/鉴权中间件在
   `src/server/middlewares/`；`local-only-guard` 规则：
   - 配置 `server.apiToken` 时，除 `/api/v1/health` 外都需要 `x-api-token` 或
@@ -151,12 +158,17 @@ sciwork/
   `tools/call`、`ping`。无 session/GET SSE。
 - 鉴权在 `mcp/auth.ts`：配置 `server.apiToken` 时缺/错 token → 401 `-32001`（+`WWW-Authenticate:
 Bearer`）；未配置 token 时仅回环允许、远程 403 `-32003`；SHA-256 digest + `timingSafeEqual`。
-- 17 个工具（精确名称）：`search_docs`、`list_docs`、`get_doc`、`get_doc_stats`、`reindex_docs`、
-  `list_doc_repos`、`discover_doc_repo`、`add_doc_repo`、`sync_doc_repo`、`remove_doc_repo`、
-  `list_proxy_routes`、`get_proxy_route`、`create_proxy_route`、`update_proxy_route`、`delete_proxy_route`、
-  `get_proxy_whitelist`、`get_status`。入参由 `src/shared` zod schema 校验并转 JSON Schema；
-  `update_proxy_route` 入参 `{id, route}`；`search_docs` **没有 folder**（用 `directory`）；
-  `get_status` 返回 `{status,name,version,uptimeSeconds,timestamp,docs:DocStats,proxy:{gateway,routeCount}}`。
+- **31 个工具**（精确名称）：文档/搜索 10 个 `search_docs`、`list_docs`、`get_doc`、`get_doc_stats`、
+  `reindex_docs`、`list_doc_repos`、`discover_doc_repo`、`add_doc_repo`、`sync_doc_repo`、`remove_doc_repo`；
+  仓库分类/标签/历史 14 个 `list_repo_categories`、`create_repo_category`、`update_repo_category`、
+  `delete_repo_category`、`restore_repo_category`、`set_repo_category`、`list_repo_tags`、`create_repo_tag`、
+  `update_repo_tag`、`delete_repo_tag`、`restore_repo_tag`、`discover_repo_tags`、`import_repo_tags`、
+  `list_taxonomy_history`；代理 6 个 `list_proxy_routes`、`get_proxy_route`、`create_proxy_route`、
+  `update_proxy_route`、`delete_proxy_route`、`get_proxy_whitelist`；系统 1 个 `get_status`。
+  入参由 `src/shared` zod schema 校验并转 JSON Schema；`update_proxy_route` 入参 `{id, route}`；
+  `search_docs` **没有 folder**（用 `directory`），`search_docs`/`list_docs` 用 `tag`/`tags`（AND）而
+  无 `category`；`list_doc_repos` 支持 `category`（仓库分类 slug）；`get_status` 返回
+  `{status,name,version,uptimeSeconds,timestamp,docs:DocStats,proxy:{gateway,routeCount}}`。
 - 工具成功 `{content:[{type:'text',text:JSON}], structuredContent?}`；未知工具/参数/业务错误
   `isError:true`；错误文本脱敏（不泄漏堆栈/token/内部路径；保留 `/mcp`、`/gitea` 等路由前缀）。
 - HTTP 与 MCP 共用 `createFeatureServices(deps)` 返回的 **同一组** `{docs,repos,search,proxy}`；
@@ -179,8 +191,16 @@ Bearer`）；未配置 token 时仅回环允许、远程 403 `-32003`；SHA-256 
 
 - 配置 schema 在 `src/shared/config.ts`（`version:1`、`dataDir`、`docs`、`server`、`gateway`、
   `security`）；`core/config` 负责 load/parse/save/paths；旧配置/旧数据需手工迁移（v0.10.0 为
-  **破坏性标识统一**，数据 schema/字段结构未变，不自动读取旧前缀/旧默认路径/旧 DB 名/旧工作台路径/
-  旧 localStorage 键）。
+  **破坏性标识统一**，不自动读取旧前缀/旧默认路径/旧 DB 名/旧工作台路径/旧 localStorage 键）。
+- **数据 schema v3（仓库分类/标签改造）**：`repo_categories`（全局仓库分类，默认种子 `research` 科研仓库/
+  `software` 软件仓库/`course` 课程笔记仓库，仓库单选可空、软删/恢复、历史事件）、`repo_tags`（按仓库
+  隔离标签定义，软删墓碑不自动复活）、`taxonomy_events`（审计历史）；`doc_repos` 增 `category_id` 与
+  `auto_register_tags`（仅导入时选择，默认 true，sync 自动登记新标签）；`docs` 移除 `category`、增
+  `raw_tags`。文档标签只来自 Markdown frontmatter 且不提供修改归属的接口；未定义标签忽略（或按仓库
+  开关自动登记）；标签创建/改名/软删/恢复/导入触发 `refreshRepoDocsTags`。旧文档 `category`/枚举/别名/
+  路径推断全部删除；旧分类分布迁移为 `legacy_doc_categories` 历史事件，旧 `docs.tags` 转为各仓库
+  active `repo_tags`。查询过滤：`/docs` 与 `/search` 用 `tag`/`tags`（多选 AND，逗号或重复参数）
+  无 `category`；`/docs/repos?category=<slug>` 按仓库分类过滤；`DocStats` 无 `byCategory`。
 - `scripts/init-config.mjs`（**唯一 init 入口**；无 CLI/daemon/status 功能）：`node
 scripts/init-config.mjs [--config --data-dir --host --port --gateway-host --gateway-port
 --workbench-path --force --help]`，也支持 `SCIWORK_CONFIG`；默认 `~/.config/sciwork/config.yaml`、
@@ -214,7 +234,7 @@ pnpm start
 # 质量门槛（最终提交前全部跑）
 pnpm typecheck          # tsc server + client 两个 config
 pnpm lint               # eslint . --max-warnings=0 --ignore-pattern src/client/public/theme-boot.js
-pnpm test               # vitest 三 project：server（34 files/467 tests，含 core/shared）、client（20/176）→ 54 files / 643 tests
+pnpm test               # vitest 三 project：server（35 files/480 tests，含 core 18/309、shared 1/17）、client（20/184）→ 56 files / 681 tests
 pnpm build
 pnpm exec prettier --check .
 node scripts/check-docs.mjs
@@ -222,9 +242,9 @@ node scripts/check-docs.mjs
 
 - 黑盒 smoke（需已启动实例 + 本地 git 仓库 fixture；见 `tests/e2e/smoke.mjs` 头部）：
   `E2E_CONTROL_URL`、`E2E_GATEWAY_URL`、`E2E_API_TOKEN`、`E2E_REPO_URL`、`E2E_REPO_FOLDER`；当前
-  **20 checks**（含 MCP initialize/tools/list/tools/call/get_status）。用独立端口/临时数据。
-- `pnpm test` 的 server project 含 `tests/server/core`（17/297）、`tests/server/shared`（1/12）、
-  MCP（14）、init-config（8）；`tests/server/server-dist.test.ts` 依赖已构建的 `dist/server/index.js`
+  **21 checks**（含 MCP 31 工具、仓库分类/标签/历史与 refresh）。用独立端口/临时数据。
+- `pnpm test` 的 server project 含 `tests/server/core`（18/309）、`tests/server/shared`（1/17）、
+  MCP（17）、init-config（8）、taxonomy API（9）；`tests/server/server-dist.test.ts` 依赖已构建的 `dist/server/index.js`
   ——**改完代码先 `pnpm build` 再跑全量测试**，否则会读到旧 dist 误报。`start` 不构建。
 - `pnpm test` 可能因机器负载偶发端口/超时抖动；测试使用随机端口与独立 fork，`waitForHealth` 只接受
   符合 health 契约的 200 响应；出现失败先看具体 `tests/server/server-dist` 或并发端口占用。

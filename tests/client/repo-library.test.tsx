@@ -1,7 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { DocRepoView } from '@shared/index.js';
+import type { DocRepoView, RepoCategoryView } from '@shared/index.js';
 import {
+  categoryCourse,
+  categoryResearch,
+  categorySoftware,
   docAlphaResearch,
   errorBody,
   healthFixture,
@@ -11,15 +14,16 @@ import {
   renderApp,
   repoAlpha,
   repoBeta,
+  repoCategoriesResponse,
   reposResponse,
   statsFixture,
+  T0,
 } from './test-utils';
 
 const emptyStats = {
   ...statsFixture,
   totalDocs: 0,
   totalTags: 0,
-  byCategory: { research: 0, course: 0, literature: 0, book: 0, other: 0 },
   byDirectory: [],
   tags: [],
   lastIndexedAt: null,
@@ -41,6 +45,9 @@ describe('文档库仓库列表交互', () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === '/api/v1/docs/repos') return { body: { items: [] } };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/api/v1/docs/stats') return { body: emptyStats };
       return { status: 404, body: errorBody('NOT_FOUND', `unexpected ${request.url}`) };
     });
@@ -73,6 +80,9 @@ describe('文档库仓库列表交互', () => {
     let syncPosts = 0;
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos') {
         return {
           body: {
@@ -150,6 +160,9 @@ describe('文档库仓库列表交互', () => {
     let removed = false;
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos') {
         return { body: { items: removed ? [repoBeta] : [repoAlpha, repoBeta] } };
       }
@@ -201,9 +214,15 @@ describe('文档库仓库列表交互', () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha') {
         return { body: repoAlpha };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/alpha/tags') {
+        return { body: { items: [] } };
       }
       if (request.method === 'GET' && request.url.startsWith('/api/v1/docs?')) {
         return { body: makeListResponse([docAlphaResearch], { pageSize: 20 }) };
@@ -250,12 +269,17 @@ describe('文档库仓库列表交互', () => {
       sourceUrl: 'https://github.com/acme/new-docs',
       lastSyncedAt: null,
       lastCommit: null,
+      category: null,
+      autoRegisterTags: true,
       counts: { ...repoAlpha.counts, docs: 0, folders: 0, tags: 0 },
       folders: [],
       rootDocs: 0,
     };
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos') {
         return { body: reposResponse };
       }
@@ -264,6 +288,9 @@ describe('文档库仓库列表交互', () => {
       }
       if (request.method === 'GET' && request.url === '/api/v1/docs/repos/new-docs') {
         return { body: newRepo };
+      }
+      if (request.method === 'GET' && request.url === '/api/v1/docs/repos/new-docs/tags') {
+        return { body: { items: [] } };
       }
       if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
       if (request.method === 'GET' && request.url.startsWith('/api/v1/docs?')) {
@@ -287,7 +314,11 @@ describe('文档库仓库列表交互', () => {
         (request) => request.method === 'POST' && request.url === '/api/v1/docs/repos',
       );
       expect(post).toBeDefined();
-      expect(post?.body).toEqual({ url: 'https://github.com/acme/new-docs' });
+      expect(post?.body).toEqual({
+        url: 'https://github.com/acme/new-docs',
+        categoryId: null,
+        autoRegisterTags: true,
+      });
     });
     expect(await screen.findByRole('heading', { level: 1, name: '新文档仓库' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -299,5 +330,242 @@ describe('文档库仓库列表交互', () => {
       ).toBe(true);
     });
     expect(screen.getByText('这个文件夹暂无文档')).toBeTruthy();
+  });
+
+  it('filters repository cards by global category (all / uncategorized / each category) without extra repo requests', async () => {
+    const requests = installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
+      if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
+      return { status: 404, body: errorBody('NOT_FOUND', `unexpected ${request.url}`) };
+    });
+
+    renderApp('/');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Alpha 知识库' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Beta 学习笔记' })).toBeTruthy();
+    const filter = screen.getByRole('group', { name: '按仓库分类筛选' });
+    expect(within(filter).getByRole('button', { name: /^全部/ }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+
+    // Uncategorized shows only Beta; Alpha belongs to 科研仓库.
+    fireEvent.click(within(filter).getByRole('button', { name: /未分类/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 2, name: 'Alpha 知识库' })).toBeNull();
+    });
+    expect(screen.getByRole('heading', { level: 2, name: 'Beta 学习笔记' })).toBeTruthy();
+    expect(
+      within(filter)
+        .getByRole('button', { name: /未分类/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    // A category with no repositories renders a dedicated empty state.
+    fireEvent.click(within(filter).getByRole('button', { name: /课程笔记仓库/ }));
+    expect(await screen.findByText('分类「课程笔记仓库」下还没有仓库')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '查看全部仓库' })).toBeTruthy();
+
+    fireEvent.click(within(filter).getByRole('button', { name: /科研仓库/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Alpha 知识库' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Beta 学习笔记' })).toBeNull();
+
+    fireEvent.click(within(filter).getByRole('button', { name: /^全部/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Beta 学习笔记' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Alpha 知识库' })).toBeTruthy();
+    expect(
+      requests.filter(
+        (request) => request.method === 'GET' && request.url === '/api/v1/docs/repos',
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByText('科研项目')).toBeNull();
+    expect(screen.queryByText('文献库')).toBeNull();
+  });
+
+  it('opens the category manager to create, rename/recolor, delete with warning and restore categories', async () => {
+    let categories: RepoCategoryView[] = [categoryResearch, categorySoftware, categoryCourse];
+    const requests = installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
+      if (request.method === 'GET' && request.url.startsWith('/api/v1/docs/repo-categories')) {
+        return { body: { items: categories } };
+      }
+      if (request.method === 'POST' && request.url === '/api/v1/docs/repo-categories') {
+        const body = request.body as { name: string; color?: string | null };
+        if (body.name === '科研仓库') {
+          return {
+            status: 409,
+            body: errorBody(
+              'CATEGORY_ALREADY_EXISTS',
+              '分类「科研仓库」已存在',
+              undefined,
+              'req-cat',
+            ),
+          };
+        }
+        const created: RepoCategoryView = {
+          id: 'cat-lab',
+          slug: body.name.toLowerCase(),
+          name: body.name,
+          color: body.color ?? null,
+          sortOrder: categories.length,
+          createdAt: T0,
+          updatedAt: T0,
+          deletedAt: null,
+          repoCount: 0,
+        };
+        categories = [...categories, created];
+        return { status: 201, body: created };
+      }
+      const patchMatch = /^\/api\/v1\/docs\/repo-categories\/([^/]+)$/.exec(request.url);
+      if (request.method === 'PATCH' && patchMatch) {
+        const id = decodeURIComponent(patchMatch[1] ?? '');
+        const body = request.body as { name?: string; color?: string | null };
+        let updated: RepoCategoryView | undefined;
+        categories = categories.map((category) => {
+          if (category.id !== id) return category;
+          updated = {
+            ...category,
+            name: body.name ?? category.name,
+            slug: body.name ? body.name.toLowerCase() : category.slug,
+            color: body.color !== undefined ? body.color : category.color,
+            updatedAt: T0 + 60_000,
+          };
+          return updated;
+        });
+        if (!updated) {
+          return { status: 404, body: errorBody('CATEGORY_NOT_FOUND', '分类不存在') };
+        }
+        return { body: updated };
+      }
+      const deleteMatch = /^\/api\/v1\/docs\/repo-categories\/([^/]+)$/.exec(request.url);
+      if (request.method === 'DELETE' && deleteMatch) {
+        const id = decodeURIComponent(deleteMatch[1] ?? '');
+        categories = categories.map((category) =>
+          category.id === id
+            ? { ...category, deletedAt: T0 + 60_000, updatedAt: T0 + 60_000 }
+            : category,
+        );
+        return { body: { id, deleted: true, clearedRepos: 0 } };
+      }
+      const restoreMatch = /^\/api\/v1\/docs\/repo-categories\/([^/]+)\/restore$/.exec(request.url);
+      if (request.method === 'POST' && restoreMatch) {
+        const id = decodeURIComponent(restoreMatch[1] ?? '');
+        let restored: RepoCategoryView | undefined;
+        categories = categories.map((category) => {
+          if (category.id !== id) return category;
+          restored = { ...category, deletedAt: null, updatedAt: T0 + 120_000 };
+          return restored;
+        });
+        if (!restored) {
+          return { status: 404, body: errorBody('CATEGORY_NOT_FOUND', '分类不存在') };
+        }
+        return { body: restored };
+      }
+      return {
+        status: 404,
+        body: errorBody('NOT_FOUND', `unexpected ${request.method} ${request.url}`),
+      };
+    });
+
+    renderApp('/');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Alpha 知识库' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '分类管理' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: '管理仓库分类' })).toBeTruthy();
+    await waitFor(() => {
+      expect(within(dialog).getAllByText('科研仓库').length).toBeGreaterThan(0);
+    });
+
+    // Conflict error is surfaced without closing the dialog.
+    fireEvent.change(within(dialog).getByLabelText(/分类名称/), {
+      target: { value: '科研仓库' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新建分类' }));
+    expect(await within(dialog).findByText('分类操作失败')).toBeTruthy();
+    expect(await within(dialog).findByText('分类「科研仓库」已存在')).toBeTruthy();
+    const conflictPost = requests.find(
+      (request) => request.method === 'POST' && request.url === '/api/v1/docs/repo-categories',
+    );
+    expect(conflictPost?.body).toEqual({ name: '科研仓库' });
+
+    // Create with a custom colour.
+    fireEvent.change(within(dialog).getByLabelText(/分类名称/), {
+      target: { value: '实验仓库' },
+    });
+    fireEvent.click(within(dialog).getByLabelText('设置分类颜色'));
+    fireEvent.change(within(dialog).getByLabelText('分类颜色选择器'), {
+      target: { value: '#2f62c9' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新建分类' }));
+    await waitFor(() => {
+      const posts = requests.filter(
+        (request) => request.method === 'POST' && request.url === '/api/v1/docs/repo-categories',
+      );
+      expect(posts).toHaveLength(2);
+    });
+    expect(
+      requests.filter(
+        (request) => request.method === 'POST' && request.url === '/api/v1/docs/repo-categories',
+      )[1]?.body,
+    ).toEqual({ name: '实验仓库', color: '#2f62c9' });
+    await waitFor(() => {
+      expect(within(dialog).getAllByText('实验仓库').length).toBeGreaterThan(0);
+    });
+
+    // Rename + recolour an existing category.
+    fireEvent.click(within(dialog).getByRole('button', { name: '编辑分类 科研仓库' }));
+    const editInput = within(dialog).getByLabelText(/编辑分类名称/);
+    expect((editInput as HTMLInputElement).value).toBe('科研仓库');
+    fireEvent.change(editInput, { target: { value: '科研资料库' } });
+    fireEvent.change(within(dialog).getByLabelText('分类颜色选择器'), {
+      target: { value: '#2f62c9' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() => {
+      const patch = requests.find(
+        (request) =>
+          request.method === 'PATCH' && request.url === '/api/v1/docs/repo-categories/cat-research',
+      );
+      expect(patch).toBeDefined();
+      expect(patch?.body).toEqual({ name: '科研资料库', color: '#2f62c9' });
+    });
+    await waitFor(() => {
+      expect(within(dialog).getAllByText('科研资料库').length).toBeGreaterThan(0);
+    });
+
+    // Delete warns that repo membership is cleared, then restore from tombstones.
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除分类 软件仓库' }));
+    expect(await within(dialog).findByText(/清空 0 个仓库的分类归属/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'DELETE' &&
+            request.url === '/api/v1/docs/repo-categories/cat-software',
+        ),
+      ).toBe(true);
+    });
+    expect(await within(dialog).findByText('已删除分类')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复分类 软件仓库' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url === '/api/v1/docs/repo-categories/cat-software/restore',
+        ),
+      ).toBe(true);
+    });
+    expect(await within(dialog).findByRole('button', { name: '编辑分类 软件仓库' })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 });

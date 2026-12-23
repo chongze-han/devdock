@@ -3,12 +3,11 @@ import type { TocItem } from '@shared/index.js';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useDocDetail } from '../api/docs';
 import { Icon } from '../components/icon';
-import { CategoryBadge, ErrorState, Skeleton } from '../components/ui';
+import { ErrorState, Skeleton } from '../components/ui';
 import { TOC_ID_SEPARATOR, useActiveHeading } from '../hooks/use-active-heading';
 import { useAuthorizedImages } from '../hooks/use-authorized-images';
 import { useDocumentTitle } from '../hooks/use-document-title';
 import { useStoredApiToken } from '../hooks/use-stored-api-token';
-import { CATEGORY_LABELS } from '../lib/categories';
 import { stripBasePath } from '../lib/base-path';
 import { cx } from '../lib/class-names';
 import { docIdFromPathname } from '../lib/doc-id';
@@ -376,14 +375,13 @@ export function DocDetailPage() {
       <div className="doc-layout">
         <article className="doc-article card">
           <header className="doc-header">
-            <div className="doc-badge-row">
-              <CategoryBadge category={loadedDoc.category} />
-              {dateLabel ? (
+            {dateLabel ? (
+              <div className="doc-badge-row">
                 <span className="doc-date">
                   <Icon name="calendar" size={14} /> {dateLabel}
                 </span>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
             <h1 className="doc-title">{loadedDoc.title}</h1>
             {loadedDoc.description ? <p className="doc-lead">{loadedDoc.description}</p> : null}
             <div className="doc-meta">
@@ -445,9 +443,7 @@ export function DocDetailPage() {
             <Link to="/" className="back-link">
               <Icon name="arrow-left" size={16} /> 返回文档库
             </Link>
-            <span className="doc-footer-meta">
-              {CATEGORY_LABELS[loadedDoc.category]} · 最后更新 {formatDateTime(loadedDoc.mtimeMs)}
-            </span>
+            <span className="doc-footer-meta">最后更新 {formatDateTime(loadedDoc.mtimeMs)}</span>
           </footer>
         </article>
 
@@ -465,10 +461,6 @@ export function DocDetailPage() {
               <Icon name="info" size={15} /> 文档信息
             </div>
             <dl className="doc-info-list">
-              <div>
-                <dt>分类</dt>
-                <dd>{CATEGORY_LABELS[loadedDoc.category]}</dd>
-              </div>
               <div>
                 <dt>根目录</dt>
                 <dd className="mono">{loadedDoc.root}</dd>

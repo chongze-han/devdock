@@ -2,7 +2,6 @@
 title: '项目 Alpha：面向个人知识库的语义检索'
 tags: ['科研', '语义检索', '项目进度', 'RAG']
 date: '2026-03-18'
-category: 'research'
 description: '项目 Alpha 的阶段进展：问题定义、里程碑、参考文献、当前 IDEA 与下一步实验计划。'
 ---
 

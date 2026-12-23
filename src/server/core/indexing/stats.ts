@@ -1,10 +1,8 @@
 import {
-  DOC_CATEGORIES,
   FTS_FALLBACK,
   FTS_MIN_MATCH_LENGTH,
   FTS_TOKENIZER,
   docStatsSchema,
-  type DocCategory,
   type DocStats,
 } from '@shared/index.js';
 import { getDatabaseSizeBytes, type DatabaseHandle, type SciworkDb } from '../db/index.js';
@@ -17,11 +15,6 @@ export interface CollectDocStatsInput {
 }
 
 interface CountRow {
-  count?: number;
-}
-
-interface CategoryRow {
-  category?: string;
   count?: number;
 }
 
@@ -40,10 +33,6 @@ interface RepoCountRow {
   name?: unknown;
   title?: unknown;
   doc_count?: unknown;
-}
-
-function isDocCategory(value: string): value is DocCategory {
-  return (DOC_CATEGORIES as readonly string[]).includes(value);
 }
 
 function toNonNegativeInt(value: unknown): number {
@@ -69,26 +58,6 @@ export function collectDocStats(input: CollectDocStatsInput): DocStats {
     CountRow | undefined;
   const totalDocs = toNonNegativeInt(totalRow?.count);
 
-  const categoryRows = sqlite
-    .prepare('SELECT category AS category, COUNT(*) AS count FROM docs GROUP BY category')
-    .all() as CategoryRow[];
-  const byCategory: Record<DocCategory, number> = {
-    research: 0,
-    course: 0,
-    literature: 0,
-    book: 0,
-    other: 0,
-  };
-  for (const row of categoryRows) {
-    const count = toNonNegativeInt(row.count);
-    const category = row.category;
-    if (category !== undefined && isDocCategory(category)) {
-      byCategory[category] += count;
-    } else {
-      byCategory.other += count;
-    }
-  }
-
   const directoryRows = sqlite
     .prepare(
       'SELECT directory AS value, COUNT(*) AS count FROM docs GROUP BY directory ORDER BY count DESC, value ASC LIMIT 100',
@@ -96,15 +65,20 @@ export function collectDocStats(input: CollectDocStatsInput): DocStats {
     .all() as FacetRow[];
   const byDirectory = directoryRows.map(toFacet);
 
+  // Group tag facets case-insensitively so migrated documents that preserve
+  // legacy casing (e.g. AI vs ai) do not produce duplicate facets.
   const tagRows = sqlite
     .prepare(
-      'SELECT je.value AS value, COUNT(*) AS count FROM docs, json_each(docs.tags) AS je GROUP BY je.value ORDER BY count DESC, value ASC LIMIT 200',
+      'SELECT MIN(je.value) AS value, COUNT(DISTINCT docs.id) AS count FROM docs, json_each(docs.tags) AS je GROUP BY lower(je.value) ORDER BY count DESC, value ASC LIMIT 200',
     )
     .all() as FacetRow[];
   const tags = tagRows.map(toFacet);
 
+  // Distinct tag values currently used by at least one document.
   const totalTagRow = sqlite
-    .prepare('SELECT COUNT(DISTINCT je.value) AS count FROM docs, json_each(docs.tags) AS je')
+    .prepare(
+      'SELECT COUNT(DISTINCT lower(je.value)) AS count FROM docs, json_each(docs.tags) AS je',
+    )
     .get() as CountRow | undefined;
   const totalTags = toNonNegativeInt(totalTagRow?.count);
 
@@ -163,7 +137,6 @@ export function collectDocStats(input: CollectDocStatsInput): DocStats {
   return docStatsSchema.parse({
     totalDocs,
     totalTags,
-    byCategory,
     byDirectory,
     tags,
     lastIndexedAt,

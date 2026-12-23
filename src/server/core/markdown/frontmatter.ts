@@ -1,10 +1,7 @@
 import {
-  categoryFromPath,
   docFrontmatterInputSchema,
   docFrontmatterSchema,
   LIMITS,
-  normalizeCategory,
-  type DocCategory,
   type DocFrontmatter,
 } from '@shared/index.js';
 import matter from 'gray-matter';
@@ -26,7 +23,7 @@ interface IssueContainer {
 }
 
 const ALLOWED_FRONTMATTER_LANGUAGES = new Set(['', 'yaml', 'yml', 'json']);
-const OPTIONAL_KEYS = ['title', 'tags', 'date', 'category', 'description'] as const;
+const OPTIONAL_KEYS = ['title', 'tags', 'date', 'description'] as const;
 
 function formatIssues(error: IssueContainer): string[] {
   return error.issues.map((issue) => {
@@ -104,15 +101,12 @@ function normalizeDate(value: string | Date | undefined): string | null {
   return trimmed === '' ? null : trimmed;
 }
 
-function resolveCategory(rawCategory: string | undefined, relPath: string): DocCategory {
-  return normalizeCategory(rawCategory) ?? categoryFromPath(relPath);
-}
-
 /**
  * Parse + normalize YAML/JSON frontmatter. Validation problems are reported as
  * readable `ValidationError`s so the indexer can record them per document.
+ * `category` is intentionally ignored (document categories were removed).
  */
-export function parseFrontmatter(input: string, relPath: string): ParsedFrontmatter {
+export function parseFrontmatter(input: string, _relPath?: string): ParsedFrontmatter {
   let content = typeof input === 'string' ? input : '';
   if (content.startsWith('\uFEFF')) {
     content = content.slice(1);
@@ -156,7 +150,6 @@ export function parseFrontmatter(input: string, relPath: string): ParsedFrontmat
   const title = parsed.title;
   const tags = normalizeTags(parsed.tags);
   const date = normalizeDate(parsed.date);
-  const category = resolveCategory(parsed.category, relPath);
   const description =
     parsed.description === undefined || parsed.description === '' ? null : parsed.description;
 
@@ -164,7 +157,6 @@ export function parseFrontmatter(input: string, relPath: string): ParsedFrontmat
     ...(title !== undefined ? { title } : {}),
     tags,
     date,
-    category,
     description,
   });
   if (!normalizedResult.success) {

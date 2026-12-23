@@ -66,7 +66,6 @@ describe('server entry point (tsx source mode)', () => {
         '---',
         'title: Hello Sciwork',
         'tags: [demo, 中文]',
-        'category: research',
         'description: 入口测试文档',
         '---',
         '',

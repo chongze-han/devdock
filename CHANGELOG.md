@@ -3,6 +3,125 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的记录方式，版本号使用
 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+> 版本号仍为 **0.10.0**（未 bump、未打 tag）；本次是 0.10.0 同版本内的仓库分类/标签改造（SQLite
+> schema **v3**，含破坏性 API/数据迁移）。
+
+### Added
+
+- **全局仓库分类字典**：新增 `repo_categories` 表与默认种子三类：`research`（科研仓库，`#0969da`）、
+  `software`（软件仓库，`#8250df`）、`course`（课程笔记仓库，`#1a7f37`）；每个仓库单选、可为空。
+  支持列表（`includeDeleted=true` 含软删墓碑，每项带 `repoCount`）、创建/改名/改色/排序、软删
+  （清空引用该分类的仓库 `categoryId` 并返回 `clearedRepos`）、显式恢复（不会自动恢复已清空的
+  仓库引用）；活跃分类上限 100 个。
+- **按仓库隔离的标签字典**：新增 `repo_tags` 表；每个仓库独立维护标签定义（`name`/`slug`/颜色/
+  软删墓碑），支持列表（`includeDeleted` 含墓碑，每项带 `docCount`）、创建/改名/改色、软删、
+  显式恢复、只读发现未知原始标签（`discover`）与批量导入（`import`；非法/重复/已存在/墓碑/超限
+  项进入 `skipped`）；每个仓库活跃标签上限 500 个。
+- **`autoRegisterTags`（默认 `true`，仅导入时选择，之后不可修改）**：首次导入索引及后续 `sync`/
+  重建索引时，开启则自动登记文档 frontmatter `tags` 中尚未定义的合法标签并写入
+  `repo_tag_auto_registered` 事件；关闭时未定义标签在索引时忽略，只保留已定义标签；手动删除的
+  标签为软删墓碑，`sync`/reindex/refresh 不自动复活，需显式 `restore` 恢复。
+- **文档标签解析与刷新**：文档标签仍只来自 Markdown frontmatter `tags`（数组或字符串，逗号/空白
+  分隔、大小写不敏感去重），按所属仓库标签字典解析并保留 `raw_tags` 原文；标签创建/改名/删除/
+  恢复/导入会刷新该仓库文档标签快照（`docs.tags` 与 `frontmatter.tags`），未定义/已软删标签被忽略；
+  **不提供修改文档标签归属的 API**，要调整请改 frontmatter 后同步/重建或管理仓库标签定义。
+- **审计历史 `taxonomy_events`**：记录仓库增删、分类赋值/清空与分类/标签 CRUD/恢复/自动登记/导入
+  等事件（含迁移的 `legacy_doc_categories`）；`GET /api/v1/docs/taxonomy/history?repo=&limit=` 按
+  时间倒序返回（`limit` 1–200，默认 50）；移除仓库时写入 `repo_removed`（含标签快照），并**保留**
+  该仓库的 `repo_tags`（含墓碑）与历史事件用于审计。
+- **HTTP 端点（均 `/api/v1`）**：`/docs/repo-categories`（GET/POST）、`/docs/repo-categories/:id`
+  （PATCH/DELETE）、`/docs/repo-categories/:id/restore`（POST）、`/docs/taxonomy/history`（GET）、
+  `/docs/repos/:name/tags`（GET/POST）、`/docs/repos/:name/tags/:id`（PATCH/DELETE）、
+  `/docs/repos/:name/tags/:id/restore`（POST）、`/docs/repos/:name/tags/discover`（POST）、
+  `/docs/repos/:name/tags/import`（POST）。`POST /docs/repos` 支持 `categoryId`/`autoRegisterTags`，
+  `PATCH /docs/repos/:name` 接受 `{ categoryId: string | null }`，`GET /docs/repos?category=<slug>`
+  按仓库分类 slug 过滤（未知/已删分类返回空列表）；`GET /docs` 与 `/search` 支持 `tag`（单值）与
+  `tags`（多选 AND，逗号分隔或重复参数，大小写不敏感）。
+- **MCP 工具从 17 增至 31**：新增 14 个仓库分类/标签/历史工具：`list_repo_categories`、
+  `create_repo_category`、`update_repo_category`、`delete_repo_category`、`restore_repo_category`、
+  `set_repo_category`、`list_repo_tags`、`create_repo_tag`、`update_repo_tag`、`delete_repo_tag`、
+  `restore_repo_tag`、`discover_repo_tags`、`import_repo_tags`、`list_taxonomy_history`；与 HTTP API
+  共用同一组 feature service 实例。
+- **Web 界面**：仓库卡片分类徽标与分类筛选、「分类管理」Modal、添加仓库时的分类下拉与自动登记
+  标签开关、仓库详情分类切换/「管理标签」Modal（CRUD/软删恢复/发现导入/历史）与多选标签筛选
+  （AND，URL `?tags=a,b`）；首页改为标签分布，文档详情展示已解析标签。
+- **SQLite schema v3 自动迁移**：新增 `repo_categories`/`repo_tags`/`taxonomy_events` 表；`doc_repos`
+  新增 `category_id`（默认空）与 `auto_register_tags`（默认 `1`）；`docs` 移除 `category` 并新增
+  `raw_tags`（旧 `tags` 复制到 `raw_tags`），frontmatter JSON 移除 `$.category` 并重建 FTS 与触发器；
+  旧 `docs.tags` 按仓库转为 active `repo_tags` 定义（同仓库 slug 去重）；旧文档分类分布写入
+  `taxonomy_events` 的 `legacy_doc_categories` 事件（`details.categories`/`details.total`），**不会
+  自动映射为仓库分类**。
+
+### Changed
+
+- **文档列表/搜索过滤**：移除 `category` 查询参数（`docListQuerySchema`/`searchQuerySchema` 严格
+  校验，传入返回 `400 VALIDATION_ERROR`）；改用 `tag`（单值）或 `tags`（多选 AND，`?tags=a,b` 或
+  重复参数，大小写不敏感）；文档列表/详情/frontmatter 不再包含 `category`；搜索与列表只返回按仓库
+  标签字典解析后的标签。
+- **`DocStats`**：移除 `byCategory`（旧文档分类统计）；当前字段为 `totalDocs`、`totalTags`、
+  `byDirectory[]`、`tags[]`、`lastIndexedAt`、`indexing`、`errors[]`、`repos[{ name, title, docCount }]`、
+  `dbSizeBytes`、`fts`；`tags` 为已解析文档标签聚合（`{ value, count }`）。
+- **MCP 文档/仓库工具**：`search_docs`/`list_docs` 改用 `tags`（AND）并移除 `category`；
+  `list_doc_repos` 支持 `category`（仓库分类 slug）；`add_doc_repo` 支持 `categoryId`/
+  `autoRegisterTags`；`get_doc_stats` 返回新统计形状。
+- **`GET /api/v1/docs/repos?category=`** 语义改为仓库分类 slug（默认种子 `research`/`software`/
+  `course`）；文档仓库视图新增 `category`、`autoRegisterTags` 与 `counts.tags`（活跃仓库标签定义数）。
+- 前端移除旧文档分类徽标、首页旧分类分布/过滤与旧分类归一化逻辑，仓库卡片/详情改用仓库分类与
+  仓库标签。
+
+### Removed
+
+- **旧文档分类全部移除**：`DOC_CATEGORIES`/`DOC_CATEGORY_LABELS`/`DOC_CATEGORY_ALIASES`、
+  `docCategorySchema`/`normalizeCategory`/`categoryFromPath` 等枚举/归一化/路径推断逻辑；文档对象、
+  详情与 frontmatter 中的 `category` 字段（frontmatter 中的旧 `category` 被索引器忽略）；
+  `GET /docs` 与 `/search` 的 `category` 查询参数及 MCP `search_docs`/`list_docs` 的 `category`；
+  `DocStats.byCategory`/旧分类统计；Web 旧文档分类徽标、分类分布与旧分类管理/筛选。
+- **不再提供修改文档标签归属的 API**；旧标签不再直接作为文档数据写入（仅由 frontmatter `tags`
+  经所属仓库标签字典解析）。
+
+### Migration
+
+> 版本号仍为 **0.10.0**（未 bump），但数据 schema 升至 **v3**，且 HTTP/MCP/Web 行为有破坏性变化。
+> 升级前请**停止服务并完整备份** `sciwork.db`（含 `-wal`/`-shm`）、`repos/` 与 `config.yaml`；迁移
+> 在启动时自动执行并提交，**不可回滚**（回滚需恢复旧 DB 并切回旧代码）。配置字段
+> （`config.yaml` 的 `docs`/`server`/`gateway`/`security`）无需修改。
+
+1. **停服务并备份**：`sciwork.db` + WAL/SHM、`repos/`、`config.yaml`（或整个 `dataDir`）；不要在
+   迁移后只回滚代码而不恢复旧 DB。
+2. **启动新代码**（`node dist/server/index.js` 或 `pnpm dev`）自动执行 schema v3 迁移；核对启动
+   日志 / DB `user_version`。
+3. **查看旧分类历史**：`GET /api/v1/docs/taxonomy/history` 的 `legacy_doc_categories` 事件保存旧
+   `category → 篇数` 分布；旧分类**不会**自动映射为新的仓库分类，需在 Web/API/MCP 手动为仓库
+   设置 `categoryId`（默认种子 `research`/`software`/`course`）。
+4. **标签与自动登记**：旧 `docs.tags` 已按仓库转为 active `repo_tags` 定义，旧文档标签仍可搜索/
+   筛选；迁移后的仓库 `auto_register_tags=1`（默认开启）；新导入仓库默认 `autoRegisterTags=true`，
+   且仅导入时可选择，之后不可修改；必要时用标签 CRUD/discover/import 管理定义并刷新文档标签。
+5. **更新客户端**：移除 `category` 查询参数/字段依赖，改用 `tag`/`tags`（AND）、`categoryId`、
+   仓库分类与标签端点；依赖旧 17 工具清单的 MCP 客户端更新为 31 工具。
+6. **回滚**：恢复迁移前备份的旧 DB 与旧代码（schema v3 不可逆）。
+
+### Verified
+
+- **Lead 全量 gates（当前工作区）**：`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm test` 通过；
+  `pnpm test` **56 files / 681 tests**（server 35 files / 480 tests，含 core 309；shared 1 / 17；
+  client 20 files / 184 tests）；`pnpm exec prettier --check .` 与 `node scripts/check-docs.mjs`
+  （0 errors / 0 warnings）通过。
+- **release 子代理改动检查**：`node --check tests/e2e/smoke.mjs` 通过；
+  `pnpm exec prettier --check tests/e2e/smoke.mjs CHANGELOG.md` 通过（仅这两个文件在本次
+  release 写入范围内修改；未改业务源码/文档/版本）。
+- **黑盒 smoke（隔离实例实际运行）**：临时数据目录 + 隔离端口（127.0.0.1:13421 / 18421）+ 本地 git
+  fixture（`docs/sample` 作为 `docs/` 文件夹，URL 重写为 `https://github.com/acme/handbook`）启动
+  `dist/server/index.js` 并运行 `tests/e2e/smoke.mjs`：**All 21 smoke checks passed**
+  （`health=ok v0.10.0 | repo=handbook docs=13 | docs=13 tags=39 | toc=9 links=4 | fts=5 like=6`），
+  含 MCP `tools/list` 31 工具、仓库分类/赋值/筛选、标签软删/恢复 refresh、历史端点与 MCP
+  `list_repo_categories`；临时目录/端口/进程已清理，未触碰既有服务或用户数据。
+- **未运行项**：未重新构建/短测 Docker 镜像（仓库分类/标签改造未涉及 Dockerfile）；本子代理未跑
+  `node scripts/check-docs.mjs`（仅改 smoke 与 CHANGELOG，文档由 docs 子代理负责）；真实外部
+  GitHub/Gitea 仓库与无 token 模式下的 smoke 未单独执行（脚本保持沿用
+  `E2E_API_TOKEN`/`E2E_REPO_URL` 接口，无 token 分支由单元测试覆盖）。
+
 ## [0.10.0] - 2026-12-22
 
 ### Changed

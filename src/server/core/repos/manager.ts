@@ -3,17 +3,46 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
+  LIMITS,
   docRepoAddRequestSchema,
   docRepoDeleteResponseSchema,
   docRepoDiscoverRequestSchema,
+  docRepoListQuerySchema,
+  docRepoUpdateRequestSchema,
   docRepoSyncResponseSchema,
+  normalizeTaxonomySlug,
+  repoCategoryCreateSchema,
+  repoCategoryDeleteResponseSchema,
+  repoCategoryUpdateSchema,
+  repoTagCreateSchema,
+  repoTagDiscoverResponseSchema,
+  repoTagImportRequestSchema,
+  repoTagImportResponseSchema,
+  repoTagUpdateSchema,
+  taxonomyNameSchema,
+  taxonomyHistoryQuerySchema,
   type SciworkConfig,
   type DocRepoAddRequest,
   type DocRepoDeleteResponse,
   type DocRepoDiscoverRequest,
   type DocRepoDiscoverResponse,
+  type DocRepoListQuery,
+  type DocRepoUpdateRequest,
   type DocRepoSyncResponse,
   type DocRepoView,
+  type RepoCategoryCreateInput,
+  type RepoCategoryDeleteResponse,
+  type RepoCategoryUpdateInput,
+  type RepoCategoryView,
+  type RepoTagCreateInput,
+  type RepoTagDiscoverItem,
+  type RepoTagDiscoverResponse,
+  type RepoTagImportRequest,
+  type RepoTagImportResponse,
+  type RepoTagImportSkipped,
+  type RepoTagUpdateInput,
+  type RepoTagView,
+  type TaxonomyEvent,
   type ReindexResponse,
 } from '@shared/index.js';
 import {
@@ -24,7 +53,30 @@ import {
   type DocRepoInsert,
   type DocRepoRow,
 } from '../db/index.js';
-import { AppError, ConflictError, NotFoundError } from '../errors/index.js';
+import { AppError, ConflictError, NotFoundError, ValidationError } from '../errors/index.js';
+import { getSqliteClient } from '../indexing/sqlite.js';
+import {
+  countActiveCategoryRecords,
+  countActiveTags,
+  createTaxonomyId,
+  getCategoryRecord,
+  getCategoryRecordBySlug,
+  getTagRecord,
+  getTagRecordBySlug,
+  listCategoryRecords,
+  listTagRecords,
+  listTaxonomyEvents,
+  recordTaxonomyEvent,
+  refreshRepoDocsTags,
+  tagDocCount,
+  tagDocCounts,
+  toRepoCategoryView,
+  toRepoTagView,
+  categoryRepoCount,
+  categoryRepoCounts,
+  type RepoCategoryRecord,
+  type RepoTagRecord,
+} from '../taxonomy/index.js';
 import { discoverRepo } from './discover.js';
 import {
   GIT_TIMEOUT_MS,
@@ -76,6 +128,12 @@ export interface DocRepoManagerOptions {
   timeoutMs?: number;
 }
 
+interface RawDocTagsRow {
+  id?: unknown;
+  raw_tags?: unknown;
+  tags?: unknown;
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
@@ -112,6 +170,35 @@ function repoNotFound(name: string): NotFoundError {
   });
 }
 
+function categoryNotFound(id: string): NotFoundError {
+  return new NotFoundError('仓库分类不存在或已删除', {
+    code: 'CATEGORY_NOT_FOUND',
+    details: { id },
+  });
+}
+
+function tagNotFound(repoName: string, id: string): NotFoundError {
+  return new NotFoundError('标签不存在', {
+    code: 'TAG_NOT_FOUND',
+    details: { repoName, id },
+  });
+}
+
+function parseStringArray(raw: unknown): string[] {
+  if (typeof raw !== 'string') {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((item): item is string => typeof item === 'string');
+    }
+  } catch {
+    // Corrupt JSON: treat as no tags.
+  }
+  return [];
+}
+
 function emptyReindex(total: number, completedAt: number): ReindexResponse {
   return {
     indexed: 0,
@@ -125,21 +212,23 @@ function emptyReindex(total: number, completedAt: number): ReindexResponse {
 }
 
 /**
- * Manages repository-backed document sources stored in `doc_repos`.
+ * Manages repository-backed document sources stored in `doc_repos`, plus the
+ * repository category dictionary and per-repository tag definitions.
  *
  * - `discover` only reads the remote (temporary `.discover-*` clone, always removed);
  * - `add` sparse-clones into a staging directory, renames it to
  *   `<dataDir>/repos/<name>`, inserts the row, then reindexes; any failure rolls
- *   back DB rows/docs/errors and the checkout directory;
+ *   back DB rows/docs/errors/tags/events and the checkout directory;
  * - `sync` updates the checkout via fetch+reset, updates row metadata and
  *   reindexes; failures are recorded in `sync_error` and rethrown;
- * - `remove` deletes docs/index_errors/doc_repos in one transaction and removes
- *   the repository directory;
+ * - `remove` deletes docs/index_errors/doc_repos in one transaction, records a
+ *   `repo_removed` event, keeps `repo_tags`/history, and removes the checkout;
  * - `list`/`get`/`getView` aggregate folder trees and counts from `docs`.
  */
 export class DocRepoManager {
   private readonly config: SciworkConfig;
   private readonly db: SciworkDb;
+  private readonly sqlite: ReturnType<typeof getSqliteClient>;
   private readonly git: GitExec;
   private readonly indexer: RepoIndexer | undefined;
   private readonly now: () => number;
@@ -149,6 +238,7 @@ export class DocRepoManager {
   constructor(options: DocRepoManagerOptions) {
     this.config = options.config;
     this.db = options.db;
+    this.sqlite = getSqliteClient(options.db);
     this.git = options.git ?? createGitExec();
     this.indexer = options.indexer;
     this.now = options.now ?? Date.now;
@@ -170,10 +260,18 @@ export class DocRepoManager {
   /**
    * Add a repository as a document source. Folder precedence: explicit
    * `folder` > URL path hint > discovery (root docs, then a unique candidate,
-   * otherwise REPO_FOLDER_REQUIRED with candidates). Returns the aggregated view.
+   * otherwise REPO_FOLDER_REQUIRED with candidates). `categoryId` is validated
+   * before any git/disk work; `autoRegisterTags` defaults to true. Returns the
+   * aggregated view.
    */
   async add(input: DocRepoAddRequest): Promise<DocRepoView> {
     const request = parseRepoRequest(docRepoAddRequestSchema, input);
+    const categoryId = request.categoryId ?? null;
+    const autoRegisterTags = request.autoRegisterTags ?? true;
+    let category: RepoCategoryRecord | null = null;
+    if (categoryId !== null) {
+      category = this.requireActiveCategory(categoryId);
+    }
     let source = parseRepoUrl(request.url);
     const overrides: RepoSourceOverrides = {};
     if (request.folder !== undefined) {
@@ -244,12 +342,29 @@ export class DocRepoManager {
       pathHint: normalizedFolder,
     });
 
+    // A removed repository keeps its repo_tags and taxonomy events for audit.
+    // If a later add reuses the same name and fails, rollback must only delete
+    // rows created by this attempt, not preserved history from earlier repos.
+    const baselineTagIds = new Set(
+      (
+        this.sqlite.prepare('SELECT id FROM repo_tags WHERE repo_name = ?').all(name) as Array<{
+          id: string;
+        }>
+      ).map((row) => row.id),
+    );
+    const baselineEventIds = new Set(
+      (
+        this.sqlite
+          .prepare('SELECT id FROM taxonomy_events WHERE repo_name = ?')
+          .all(name) as Array<{ id: string }>
+      ).map((row) => row.id),
+    );
     let moved = false;
     let inserted = false;
     const cleanup = (): void => {
       if (inserted) {
         try {
-          this.deleteRepoData(name);
+          this.deleteRepoData(name, baselineTagIds, baselineEventIds);
         } catch (error) {
           this.log('error', '回滚文档仓库记录失败', { name, error: errorSummary(error) });
         }
@@ -313,6 +428,8 @@ export class DocRepoManager {
         sourceUrl: storedSourceUrl,
         ref: source.ref,
         folder: normalizedFolder,
+        categoryId,
+        autoRegisterTags,
         addedAt: timestamp,
         updatedAt: timestamp,
         lastSyncedAt: timestamp,
@@ -330,6 +447,41 @@ export class DocRepoManager {
           });
         }
         throw error;
+      }
+
+      this.recordEvent({
+        repoName: name,
+        entityType: 'repo',
+        entityId: name,
+        action: 'repo_added',
+        summary: `添加文档仓库：${name}`,
+        details: {
+          name,
+          title,
+          folder: normalizedFolder,
+          provider: source.provider,
+          owner: source.owner,
+          repo: source.repo,
+          categoryId,
+          autoRegisterTags,
+        },
+        createdAt: timestamp,
+      });
+      if (category !== null) {
+        this.recordEvent({
+          repoName: name,
+          entityType: 'repo',
+          entityId: name,
+          action: 'repo_category_assigned',
+          summary: `设置仓库分类：${category.name}`,
+          details: {
+            categoryId: category.id,
+            categoryName: category.name,
+            categorySlug: category.slug,
+            previousCategoryId: null,
+          },
+          createdAt: timestamp,
+        });
       }
 
       try {
@@ -458,12 +610,23 @@ export class DocRepoManager {
 
   /**
    * Remove a repository: delete its docs/index_errors/doc_repos rows in one
-   * transaction (FTS triggers follow docs deletes), then remove the checkout
-   * directory. Returns the number of removed documents.
+   * transaction (FTS triggers follow docs deletes), record a `repo_removed`
+   * audit event with a tag snapshot (repo_tags and taxonomy history are kept
+   * for audit), then remove the checkout directory.
    */
   remove(name: string): Promise<DocRepoDeleteResponse> {
     return Promise.resolve().then(() => {
       const row = this.requireRow(name);
+      const docCounts = tagDocCounts(this.sqlite, row.name);
+      const tagSnapshot = listTagRecords(this.sqlite, row.name, true).map((tag) => ({
+        id: tag.id,
+        slug: tag.slug,
+        name: tag.name,
+        color: tag.color,
+        deletedAt: tag.deletedAt,
+        docCount: docCounts.get(tag.slug) ?? 0,
+      }));
+      const timestamp = this.timestamp();
       const removedDocs = this.db.transaction((tx) => {
         const existing = tx
           .select({ id: docs.id })
@@ -473,6 +636,22 @@ export class DocRepoManager {
         tx.delete(indexErrors).where(eq(indexErrors.rootName, row.name)).run();
         tx.delete(docs).where(eq(docs.rootName, row.name)).run();
         tx.delete(docRepos).where(eq(docRepos.name, row.name)).run();
+        this.recordEvent({
+          repoName: row.name,
+          entityType: 'repo',
+          entityId: row.name,
+          action: 'repo_removed',
+          summary: `移除文档仓库：${row.name}`,
+          details: {
+            name: row.name,
+            title: row.title,
+            provider: row.provider,
+            folder: row.folder,
+            removedDocs: existing.length,
+            tags: tagSnapshot,
+          },
+          createdAt: timestamp,
+        });
         return existing.length;
       });
       const repoDir = getRepoDir(this.config.dataDir, row.name);
@@ -498,19 +677,30 @@ export class DocRepoManager {
   }
 
   /** All repositories with aggregated folders/counts, newest first. */
-  list(): DocRepoView[] {
+  list(query: { category?: string } = {}): DocRepoView[] {
+    const parsed: DocRepoListQuery = parseRepoRequest(docRepoListQuerySchema, query);
     const rows = this.db.select().from(docRepos).all().sort(compareRows);
     if (rows.length === 0) {
       return [];
     }
-    const names = new Set(rows.map((row) => row.name));
+    let filteredRows = rows;
+    if (parsed.category !== undefined) {
+      const category = getCategoryRecordBySlug(this.sqlite, parsed.category);
+      if (category === undefined || category.deletedAt !== null) {
+        return [];
+      }
+      filteredRows = rows.filter((row) => row.categoryId === category.id);
+      if (filteredRows.length === 0) {
+        return [];
+      }
+    }
+    const names = new Set(filteredRows.map((row) => row.name));
     const docsByRoot = new Map<string, RepoDocSummary[]>();
     const allDocs = this.db
       .select({
         rootName: docs.rootName,
         relPath: docs.relPath,
         tags: docs.tags,
-        category: docs.category,
       })
       .from(docs)
       .all();
@@ -523,9 +713,24 @@ export class DocRepoManager {
         bucket = [];
         docsByRoot.set(doc.rootName, bucket);
       }
-      bucket.push({ relPath: doc.relPath, tags: doc.tags, category: doc.category });
+      bucket.push({ relPath: doc.relPath, tags: doc.tags });
     }
-    return rows.map((row) => buildDocRepoView(row, docsByRoot.get(row.name) ?? []));
+    const categoryRecords = new Map<string, RepoCategoryRecord>();
+    for (const record of listCategoryRecords(this.sqlite, true)) {
+      categoryRecords.set(record.id, record);
+    }
+    const repoCounts = categoryRepoCounts(this.sqlite);
+    return filteredRows.map((row) => {
+      const record = row.categoryId === null ? undefined : categoryRecords.get(row.categoryId);
+      const categoryView =
+        record === undefined || record.deletedAt !== null
+          ? null
+          : toRepoCategoryView(record, repoCounts.get(record.id) ?? 0);
+      return buildDocRepoView(row, docsByRoot.get(row.name) ?? [], {
+        category: categoryView,
+        activeTagCount: countActiveTags(this.sqlite, row.name),
+      });
+    });
   }
 
   /** View for one repository, or undefined when it does not exist. */
@@ -534,7 +739,7 @@ export class DocRepoManager {
     if (row === undefined) {
       return undefined;
     }
-    return buildDocRepoView(row, this.loadRepoDocs(row.name));
+    return this.buildViewForRow(row, this.loadRepoDocs(row.name));
   }
 
   /** Alias of {@link get}; returns undefined when the repository is missing. */
@@ -549,6 +754,642 @@ export class DocRepoManager {
       throw repoNotFound(name);
     }
     return view;
+  }
+
+  /** Update the single category assigned to a repository (or clear it). */
+  updateCategory(name: string, categoryId: string | null): DocRepoView {
+    const row = this.requireRow(name);
+    const parsed: DocRepoUpdateRequest = parseRepoRequest(docRepoUpdateRequestSchema, {
+      categoryId,
+    });
+    const category =
+      parsed.categoryId === null ? null : this.requireActiveCategory(parsed.categoryId);
+    // Idempotent: assigning the current category must not add audit noise.
+    if ((row.categoryId ?? null) === (category?.id ?? null)) {
+      return this.buildViewForRow(row, this.loadRepoDocs(row.name));
+    }
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare('UPDATE doc_repos SET category_id = ?, updated_at = ? WHERE name = ?')
+        .run(parsed.categoryId, timestamp, row.name);
+      if (category !== null) {
+        this.recordEvent({
+          repoName: row.name,
+          entityType: 'repo',
+          entityId: row.name,
+          action: 'repo_category_assigned',
+          summary: `设置仓库分类：${category.name}`,
+          details: {
+            categoryId: category.id,
+            categoryName: category.name,
+            categorySlug: category.slug,
+            previousCategoryId: row.categoryId,
+          },
+          createdAt: timestamp,
+        });
+      } else {
+        this.recordEvent({
+          repoName: row.name,
+          entityType: 'repo',
+          entityId: row.name,
+          action: 'repo_category_cleared',
+          summary: `清空仓库分类：${row.name}`,
+          details: { previousCategoryId: row.categoryId },
+          createdAt: timestamp,
+        });
+      }
+    })();
+    return this.requireView(row.name);
+  }
+
+  // -------------------------------------------------------------------------
+  // Repository category dictionary CRUD
+  // -------------------------------------------------------------------------
+
+  listCategories(options: { includeDeleted?: boolean } = {}): RepoCategoryView[] {
+    const records = listCategoryRecords(this.sqlite, options.includeDeleted === true);
+    const counts = categoryRepoCounts(this.sqlite);
+    return records.map((record) => toRepoCategoryView(record, counts.get(record.id) ?? 0));
+  }
+
+  createCategory(input: RepoCategoryCreateInput): RepoCategoryView {
+    const parsed = parseRepoRequest(repoCategoryCreateSchema, input);
+    const slug = normalizeTaxonomySlug(parsed.name);
+    if (slug === '') {
+      throw new ValidationError('仓库分类名称无效', { details: { name: parsed.name } });
+    }
+    if (countActiveCategoryRecords(this.sqlite) >= LIMITS.repoCategoriesMax) {
+      throw new AppError(
+        400,
+        'CATEGORY_LIMIT_EXCEEDED',
+        `仓库分类数量不能超过 ${LIMITS.repoCategoriesMax} 个`,
+      );
+    }
+    const existing = this.findCategoryConflict(parsed.name, slug);
+    if (existing !== undefined) {
+      throw new ConflictError(`仓库分类已存在：${existing.name}`, {
+        code: 'CATEGORY_ALREADY_EXISTS',
+        details: {
+          id: existing.id,
+          name: existing.name,
+          slug: existing.slug,
+          deletedAt: existing.deletedAt,
+        },
+      });
+    }
+    const timestamp = this.timestamp();
+    const id = createTaxonomyId('repo-cat');
+    const color = parsed.color === undefined ? null : parsed.color;
+    const sortOrder = parsed.sortOrder ?? this.nextCategorySortOrder();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          `INSERT INTO repo_categories
+            (id, slug, name, color, sort_order, created_at, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(id, slug, parsed.name, color, sortOrder, timestamp, timestamp);
+      this.recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: id,
+        action: 'repo_category_created',
+        summary: `创建仓库分类：${parsed.name}`,
+        details: { id, name: parsed.name, slug, color, sortOrder },
+        createdAt: timestamp,
+      });
+    })();
+    return toRepoCategoryView(
+      {
+        id,
+        slug,
+        name: parsed.name,
+        color,
+        sortOrder,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        deletedAt: null,
+      },
+      0,
+    );
+  }
+
+  updateCategoryDef(id: string, input: RepoCategoryUpdateInput): RepoCategoryView {
+    const parsed = parseRepoRequest(repoCategoryUpdateSchema, input);
+    const record = getCategoryRecord(this.sqlite, id);
+    if (record === undefined || record.deletedAt !== null) {
+      throw categoryNotFound(id);
+    }
+    if (parsed.name === undefined && parsed.color === undefined && parsed.sortOrder === undefined) {
+      return toRepoCategoryView(record, categoryRepoCount(this.sqlite, record.id));
+    }
+    const nextName = parsed.name ?? record.name;
+    const nextSlug = parsed.name !== undefined ? normalizeTaxonomySlug(parsed.name) : record.slug;
+    if (nextSlug === '') {
+      throw new ValidationError('仓库分类名称无效', { details: { name: nextName } });
+    }
+    if (parsed.name !== undefined) {
+      const conflict = this.findCategoryConflict(nextName, nextSlug, record.id);
+      if (conflict !== undefined) {
+        throw new ConflictError(`仓库分类已存在：${conflict.name}`, {
+          code: 'CATEGORY_ALREADY_EXISTS',
+          details: {
+            id: conflict.id,
+            name: conflict.name,
+            slug: conflict.slug,
+            deletedAt: conflict.deletedAt,
+          },
+        });
+      }
+    }
+    const nextColor = parsed.color === undefined ? record.color : parsed.color;
+    const nextSortOrder = parsed.sortOrder ?? record.sortOrder;
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          `UPDATE repo_categories
+           SET name = ?, slug = ?, color = ?, sort_order = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(nextName, nextSlug, nextColor, nextSortOrder, timestamp, record.id);
+      this.recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: record.id,
+        action: 'repo_category_updated',
+        summary: `更新仓库分类：${nextName}`,
+        details: {
+          id: record.id,
+          previous: {
+            name: record.name,
+            slug: record.slug,
+            color: record.color,
+            sortOrder: record.sortOrder,
+          },
+          next: { name: nextName, slug: nextSlug, color: nextColor, sortOrder: nextSortOrder },
+        },
+        createdAt: timestamp,
+      });
+    })();
+    const updated: RepoCategoryRecord = {
+      ...record,
+      name: nextName,
+      slug: nextSlug,
+      color: nextColor,
+      sortOrder: nextSortOrder,
+      updatedAt: timestamp,
+    };
+    return toRepoCategoryView(updated, categoryRepoCount(this.sqlite, record.id));
+  }
+
+  deleteCategory(id: string): RepoCategoryDeleteResponse {
+    const record = getCategoryRecord(this.sqlite, id);
+    if (record === undefined) {
+      throw categoryNotFound(id);
+    }
+    if (record.deletedAt !== null) {
+      return repoCategoryDeleteResponseSchema.parse({ id, deleted: true, clearedRepos: 0 });
+    }
+    const timestamp = this.timestamp();
+    let clearedRepos = 0;
+    this.sqlite.transaction(() => {
+      const affectedRows = this.sqlite
+        .prepare('SELECT name FROM doc_repos WHERE category_id = ? ORDER BY name ASC')
+        .all(record.id) as Array<{ name?: unknown }>;
+      const affected: string[] = [];
+      for (const row of affectedRows) {
+        if (typeof row.name === 'string') {
+          affected.push(row.name);
+        }
+      }
+      const updateResult = this.sqlite
+        .prepare('UPDATE doc_repos SET category_id = NULL, updated_at = ? WHERE category_id = ?')
+        .run(timestamp, record.id);
+      clearedRepos = updateResult.changes;
+      this.sqlite
+        .prepare('UPDATE repo_categories SET deleted_at = ?, updated_at = ? WHERE id = ?')
+        .run(timestamp, timestamp, record.id);
+      this.recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: record.id,
+        action: 'repo_category_deleted',
+        summary: `删除仓库分类：${record.name}`,
+        details: {
+          id: record.id,
+          name: record.name,
+          slug: record.slug,
+          clearedRepos,
+          repos: affected,
+        },
+        createdAt: timestamp,
+      });
+      for (const repoName of affected) {
+        this.recordEvent({
+          repoName,
+          entityType: 'repo',
+          entityId: repoName,
+          action: 'repo_category_cleared',
+          summary: `清空仓库分类：${repoName}`,
+          details: {
+            categoryId: record.id,
+            categoryName: record.name,
+            categorySlug: record.slug,
+          },
+          createdAt: timestamp,
+        });
+      }
+    })();
+    return repoCategoryDeleteResponseSchema.parse({ id, deleted: true, clearedRepos });
+  }
+
+  restoreCategory(id: string): RepoCategoryView {
+    const record = getCategoryRecord(this.sqlite, id);
+    if (record === undefined) {
+      throw categoryNotFound(id);
+    }
+    if (record.deletedAt === null) {
+      return toRepoCategoryView(record, categoryRepoCount(this.sqlite, record.id));
+    }
+    if (countActiveCategoryRecords(this.sqlite) >= LIMITS.repoCategoriesMax) {
+      throw new AppError(
+        400,
+        'CATEGORY_LIMIT_EXCEEDED',
+        `仓库分类数量不能超过 ${LIMITS.repoCategoriesMax} 个`,
+      );
+    }
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare('UPDATE repo_categories SET deleted_at = NULL, updated_at = ? WHERE id = ?')
+        .run(timestamp, record.id);
+      this.recordEvent({
+        repoName: null,
+        entityType: 'repo_category',
+        entityId: record.id,
+        action: 'repo_category_restored',
+        summary: `恢复仓库分类：${record.name}`,
+        details: { id: record.id, name: record.name, slug: record.slug },
+        createdAt: timestamp,
+      });
+    })();
+    const updated: RepoCategoryRecord = { ...record, deletedAt: null, updatedAt: timestamp };
+    return toRepoCategoryView(updated, categoryRepoCount(this.sqlite, record.id));
+  }
+
+  // -------------------------------------------------------------------------
+  // Per-repository tag definitions CRUD
+  // -------------------------------------------------------------------------
+
+  listTags(name: string, options: { includeDeleted?: boolean } = {}): RepoTagView[] {
+    const row = this.requireRow(name);
+    const records = listTagRecords(this.sqlite, row.name, options.includeDeleted === true);
+    const counts = tagDocCounts(this.sqlite, row.name);
+    return records.map((record) => toRepoTagView(record, counts.get(record.slug) ?? 0));
+  }
+
+  createTag(name: string, input: RepoTagCreateInput): RepoTagView {
+    const row = this.requireRow(name);
+    const parsed = parseRepoRequest(repoTagCreateSchema, input);
+    const slug = normalizeTaxonomySlug(parsed.name);
+    if (slug === '') {
+      throw new ValidationError('标签名称无效', { details: { name: parsed.name } });
+    }
+    if (countActiveTags(this.sqlite, row.name) >= LIMITS.repoTagsMax) {
+      throw new AppError(
+        400,
+        'TAG_LIMIT_EXCEEDED',
+        `每个仓库的标签数量不能超过 ${LIMITS.repoTagsMax} 个`,
+        { details: { repoName: row.name } },
+      );
+    }
+    const existing = getTagRecordBySlug(this.sqlite, row.name, slug);
+    if (existing !== undefined) {
+      throw new ConflictError(`标签已存在：${existing.name}`, {
+        code: 'TAG_ALREADY_EXISTS',
+        details: {
+          id: existing.id,
+          repoName: row.name,
+          slug,
+          deletedAt: existing.deletedAt,
+        },
+      });
+    }
+    const timestamp = this.timestamp();
+    const id = createTaxonomyId('repo-tag');
+    const color = parsed.color === undefined ? null : parsed.color;
+    const record: RepoTagRecord = {
+      id,
+      repoName: row.name,
+      slug,
+      name: parsed.name,
+      color,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      deletedAt: null,
+    };
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          `INSERT INTO repo_tags
+            (id, repo_name, slug, name, color, created_at, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(
+          record.id,
+          record.repoName,
+          record.slug,
+          record.name,
+          record.color,
+          timestamp,
+          timestamp,
+        );
+      this.recordEvent({
+        repoName: row.name,
+        entityType: 'repo_tag',
+        entityId: record.id,
+        action: 'repo_tag_created',
+        summary: `创建标签：${record.name}`,
+        details: { id: record.id, repoName: row.name, name: record.name, slug: record.slug, color },
+        createdAt: timestamp,
+      });
+    })();
+    refreshRepoDocsTags(this.sqlite, row.name, timestamp);
+    return toRepoTagView(record, tagDocCount(this.sqlite, row.name, record.slug));
+  }
+
+  updateTag(name: string, id: string, input: RepoTagUpdateInput): RepoTagView {
+    const row = this.requireRow(name);
+    const parsed = parseRepoRequest(repoTagUpdateSchema, input);
+    const existing = getTagRecord(this.sqlite, row.name, id);
+    if (existing === undefined || existing.deletedAt !== null) {
+      throw tagNotFound(row.name, id);
+    }
+    if (parsed.name === undefined && parsed.color === undefined) {
+      return toRepoTagView(existing, tagDocCount(this.sqlite, row.name, existing.slug));
+    }
+    const nextName = parsed.name ?? existing.name;
+    const nextSlug = parsed.name !== undefined ? normalizeTaxonomySlug(parsed.name) : existing.slug;
+    if (nextSlug === '') {
+      throw new ValidationError('标签名称无效', { details: { name: nextName } });
+    }
+    if (nextSlug !== existing.slug) {
+      const conflict = getTagRecordBySlug(this.sqlite, row.name, nextSlug);
+      if (conflict !== undefined && conflict.id !== existing.id) {
+        throw new ConflictError(`标签已存在：${conflict.name}`, {
+          code: 'TAG_ALREADY_EXISTS',
+          details: {
+            id: conflict.id,
+            repoName: row.name,
+            slug: nextSlug,
+            deletedAt: conflict.deletedAt,
+          },
+        });
+      }
+    }
+    const nextColor = parsed.color === undefined ? existing.color : parsed.color;
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          `UPDATE repo_tags
+           SET name = ?, slug = ?, color = ?, updated_at = ?
+           WHERE repo_name = ? AND id = ?`,
+        )
+        .run(nextName, nextSlug, nextColor, timestamp, row.name, existing.id);
+      this.recordEvent({
+        repoName: row.name,
+        entityType: 'repo_tag',
+        entityId: existing.id,
+        action: 'repo_tag_updated',
+        summary: `更新标签：${nextName}`,
+        details: {
+          id: existing.id,
+          repoName: row.name,
+          previous: { name: existing.name, slug: existing.slug, color: existing.color },
+          next: { name: nextName, slug: nextSlug, color: nextColor },
+        },
+        createdAt: timestamp,
+      });
+    })();
+    refreshRepoDocsTags(this.sqlite, row.name, timestamp);
+    const updated: RepoTagRecord = {
+      ...existing,
+      name: nextName,
+      slug: nextSlug,
+      color: nextColor,
+      updatedAt: timestamp,
+    };
+    return toRepoTagView(updated, tagDocCount(this.sqlite, row.name, updated.slug));
+  }
+
+  deleteTag(name: string, id: string): RepoTagView {
+    const row = this.requireRow(name);
+    const existing = getTagRecord(this.sqlite, row.name, id);
+    if (existing === undefined) {
+      throw tagNotFound(row.name, id);
+    }
+    if (existing.deletedAt !== null) {
+      return toRepoTagView(existing, tagDocCount(this.sqlite, row.name, existing.slug));
+    }
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          'UPDATE repo_tags SET deleted_at = ?, updated_at = ? WHERE repo_name = ? AND id = ?',
+        )
+        .run(timestamp, timestamp, row.name, existing.id);
+      this.recordEvent({
+        repoName: row.name,
+        entityType: 'repo_tag',
+        entityId: existing.id,
+        action: 'repo_tag_deleted',
+        summary: `删除标签：${existing.name}`,
+        details: {
+          id: existing.id,
+          repoName: row.name,
+          name: existing.name,
+          slug: existing.slug,
+        },
+        createdAt: timestamp,
+      });
+    })();
+    refreshRepoDocsTags(this.sqlite, row.name, timestamp);
+    const updated: RepoTagRecord = { ...existing, deletedAt: timestamp, updatedAt: timestamp };
+    return toRepoTagView(updated, tagDocCount(this.sqlite, row.name, updated.slug));
+  }
+
+  restoreTag(name: string, id: string): RepoTagView {
+    const row = this.requireRow(name);
+    const existing = getTagRecord(this.sqlite, row.name, id);
+    if (existing === undefined) {
+      throw tagNotFound(row.name, id);
+    }
+    if (existing.deletedAt === null) {
+      return toRepoTagView(existing, tagDocCount(this.sqlite, row.name, existing.slug));
+    }
+    if (countActiveTags(this.sqlite, row.name) >= LIMITS.repoTagsMax) {
+      throw new AppError(
+        400,
+        'TAG_LIMIT_EXCEEDED',
+        `每个仓库的标签数量不能超过 ${LIMITS.repoTagsMax} 个`,
+        { details: { repoName: row.name } },
+      );
+    }
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      this.sqlite
+        .prepare(
+          'UPDATE repo_tags SET deleted_at = NULL, updated_at = ? WHERE repo_name = ? AND id = ?',
+        )
+        .run(timestamp, row.name, existing.id);
+      this.recordEvent({
+        repoName: row.name,
+        entityType: 'repo_tag',
+        entityId: existing.id,
+        action: 'repo_tag_restored',
+        summary: `恢复标签：${existing.name}`,
+        details: {
+          id: existing.id,
+          repoName: row.name,
+          name: existing.name,
+          slug: existing.slug,
+        },
+        createdAt: timestamp,
+      });
+    })();
+    refreshRepoDocsTags(this.sqlite, row.name, timestamp);
+    const updated: RepoTagRecord = { ...existing, deletedAt: null, updatedAt: timestamp };
+    return toRepoTagView(updated, tagDocCount(this.sqlite, row.name, updated.slug));
+  }
+
+  discoverTags(name: string): RepoTagDiscoverResponse {
+    const row = this.requireRow(name);
+    const knownSlugs = new Set(
+      listTagRecords(this.sqlite, row.name, true).map((record) => record.slug),
+    );
+    const rows = this.sqlite
+      .prepare('SELECT id, raw_tags, tags FROM docs WHERE root_name = ? ORDER BY id ASC')
+      .all(row.name) as RawDocTagsRow[];
+    const unknown = new Map<string, RepoTagDiscoverItem>();
+    for (const docRow of rows) {
+      const rawTags = parseStringArray(docRow.raw_tags);
+      const tags = rawTags.length > 0 ? rawTags : parseStringArray(docRow.tags);
+      const seenInDoc = new Set<string>();
+      for (const rawTag of tags) {
+        const display = rawTag.trim();
+        if (display === '') {
+          continue;
+        }
+        const slug = normalizeTaxonomySlug(display);
+        if (slug === '' || knownSlugs.has(slug) || seenInDoc.has(slug)) {
+          continue;
+        }
+        seenInDoc.add(slug);
+        const current = unknown.get(slug);
+        if (current === undefined) {
+          unknown.set(slug, { name: display, slug, docCount: 1 });
+        } else {
+          current.docCount += 1;
+        }
+      }
+    }
+    const items = [...unknown.values()].sort(
+      (a, b) => b.docCount - a.docCount || compareText(a.slug, b.slug),
+    );
+    return repoTagDiscoverResponseSchema.parse({ unknown: items });
+  }
+
+  importTags(name: string, input: RepoTagImportRequest): RepoTagImportResponse {
+    const row = this.requireRow(name);
+    const parsed = parseRepoRequest(repoTagImportRequestSchema, input);
+    const existingBySlug = new Map(
+      listTagRecords(this.sqlite, row.name, true).map((record) => [record.slug, record]),
+    );
+    let activeCount = countActiveTags(this.sqlite, row.name);
+    const seenInRequest = new Set<string>();
+    const createdRecords: RepoTagRecord[] = [];
+    const skipped: RepoTagImportSkipped[] = [];
+    const timestamp = this.timestamp();
+    this.sqlite.transaction(() => {
+      for (const rawName of parsed.names) {
+        const display = rawName.trim();
+        if (display === '' || !taxonomyNameSchema.safeParse(display).success) {
+          skipped.push({ name: rawName, reason: 'invalid_name' });
+          continue;
+        }
+        const slug = normalizeTaxonomySlug(display);
+        if (seenInRequest.has(slug)) {
+          skipped.push({ name: display, reason: 'duplicate' });
+          continue;
+        }
+        seenInRequest.add(slug);
+        const existing = existingBySlug.get(slug);
+        if (existing !== undefined) {
+          skipped.push({
+            name: display,
+            reason: existing.deletedAt === null ? 'already_exists' : 'tombstone_exists',
+          });
+          continue;
+        }
+        if (activeCount >= LIMITS.repoTagsMax) {
+          skipped.push({ name: display, reason: 'limit_exceeded' });
+          continue;
+        }
+        const id = createTaxonomyId('repo-tag');
+        const record: RepoTagRecord = {
+          id,
+          repoName: row.name,
+          slug,
+          name: display,
+          color: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          deletedAt: null,
+        };
+        this.sqlite
+          .prepare(
+            `INSERT INTO repo_tags
+              (id, repo_name, slug, name, color, created_at, updated_at, deleted_at)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, NULL)`,
+          )
+          .run(record.id, record.repoName, record.slug, record.name, timestamp, timestamp);
+        existingBySlug.set(slug, record);
+        activeCount += 1;
+        createdRecords.push(record);
+        this.recordEvent({
+          repoName: row.name,
+          entityType: 'repo_tag',
+          entityId: record.id,
+          action: 'repo_tag_imported',
+          summary: `导入标签：${record.name}`,
+          details: { id: record.id, repoName: row.name, name: record.name, slug: record.slug },
+          createdAt: timestamp,
+        });
+      }
+    })();
+    if (createdRecords.length > 0) {
+      refreshRepoDocsTags(this.sqlite, row.name, timestamp);
+    }
+    const counts = tagDocCounts(this.sqlite, row.name);
+    return repoTagImportResponseSchema.parse({
+      created: createdRecords.map((record) => toRepoTagView(record, counts.get(record.slug) ?? 0)),
+      skipped,
+    });
+  }
+
+  /** Newest-first taxonomy audit history, optionally filtered by repository. */
+  history(name?: string, limit?: number): TaxonomyEvent[] {
+    const parsed = parseRepoRequest(taxonomyHistoryQuerySchema, {
+      ...(name !== undefined ? { repo: name } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    });
+    return listTaxonomyEvents(this.sqlite, {
+      ...(parsed.repo !== undefined ? { repoName: parsed.repo } : {}),
+      limit: parsed.limit,
+    });
   }
 
   /** Absolute selected docs folder path for a repository (existence not checked). */
@@ -578,6 +1419,15 @@ export class DocRepoManager {
     return Math.max(0, Math.trunc(this.now()));
   }
 
+  private recordEvent(
+    input: Omit<Parameters<typeof recordTaxonomyEvent>[1], 'createdAt'> & { createdAt?: number },
+  ): void {
+    recordTaxonomyEvent(this.sqlite, {
+      ...input,
+      createdAt: input.createdAt ?? this.timestamp(),
+    });
+  }
+
   private getRow(name: string): DocRepoRow | undefined {
     return this.db.select().from(docRepos).where(eq(docRepos.name, name)).get();
   }
@@ -590,9 +1440,59 @@ export class DocRepoManager {
     return row;
   }
 
+  private requireActiveCategory(id: string): RepoCategoryRecord {
+    const record = getCategoryRecord(this.sqlite, id);
+    if (record === undefined || record.deletedAt !== null) {
+      throw categoryNotFound(id);
+    }
+    return record;
+  }
+
+  private findCategoryConflict(
+    name: string,
+    slug: string,
+    excludeId?: string,
+  ): RepoCategoryRecord | undefined {
+    const normalizedName = normalizeTaxonomySlug(name);
+    for (const record of listCategoryRecords(this.sqlite, true)) {
+      if (record.id === excludeId) {
+        continue;
+      }
+      if (record.slug === slug || normalizeTaxonomySlug(record.name) === normalizedName) {
+        return record;
+      }
+    }
+    return undefined;
+  }
+
+  private nextCategorySortOrder(): number {
+    const row = this.sqlite
+      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM repo_categories')
+      .get() as { max_sort?: unknown } | undefined;
+    const current =
+      typeof row?.max_sort === 'number' && Number.isFinite(row.max_sort)
+        ? Math.trunc(row.max_sort)
+        : -1;
+    return Math.max(0, current + 1);
+  }
+
+  private buildViewForRow(row: DocRepoRow, repoDocs: RepoDocSummary[]): DocRepoView {
+    let category: RepoCategoryView | null = null;
+    if (row.categoryId !== null) {
+      const record = getCategoryRecord(this.sqlite, row.categoryId);
+      if (record !== undefined && record.deletedAt === null) {
+        category = toRepoCategoryView(record, categoryRepoCount(this.sqlite, record.id));
+      }
+    }
+    return buildDocRepoView(row, repoDocs, {
+      category,
+      activeTagCount: countActiveTags(this.sqlite, row.name),
+    });
+  }
+
   private loadRepoDocs(name: string): RepoDocSummary[] {
     return this.db
-      .select({ relPath: docs.relPath, tags: docs.tags, category: docs.category })
+      .select({ relPath: docs.relPath, tags: docs.tags })
       .from(docs)
       .where(eq(docs.rootName, name))
       .all();
@@ -641,12 +1541,39 @@ export class DocRepoManager {
     return emptyReindex(rows.length, completedAt);
   }
 
-  private deleteRepoData(name: string): void {
-    this.db.transaction((tx) => {
-      tx.delete(indexErrors).where(eq(indexErrors.rootName, name)).run();
-      tx.delete(docs).where(eq(docs.rootName, name)).run();
-      tx.delete(docRepos).where(eq(docRepos.name, name)).run();
-    });
+  /**
+   * Rollback helper for failed `add`: removes the repository row plus any
+   * docs/errors and taxonomy rows/events created during the failed attempt.
+   * Pre-existing tag/event ids are preserved so a failed re-add with the same
+   * name cannot erase history retained by an earlier `remove`.
+   * `remove` intentionally does NOT use this helper (it preserves tags/history).
+   */
+  private deleteRepoData(
+    name: string,
+    baselineTagIds: ReadonlySet<string>,
+    baselineEventIds: ReadonlySet<string>,
+  ): void {
+    this.sqlite.transaction(() => {
+      const currentTags = this.sqlite
+        .prepare('SELECT id FROM repo_tags WHERE repo_name = ?')
+        .all(name) as Array<{ id: string }>;
+      for (const row of currentTags) {
+        if (!baselineTagIds.has(row.id)) {
+          this.sqlite.prepare('DELETE FROM repo_tags WHERE id = ?').run(row.id);
+        }
+      }
+      const currentEvents = this.sqlite
+        .prepare('SELECT id FROM taxonomy_events WHERE repo_name = ?')
+        .all(name) as Array<{ id: string }>;
+      for (const row of currentEvents) {
+        if (!baselineEventIds.has(row.id)) {
+          this.sqlite.prepare('DELETE FROM taxonomy_events WHERE id = ?').run(row.id);
+        }
+      }
+      this.sqlite.prepare('DELETE FROM index_errors WHERE root_name = ?').run(name);
+      this.sqlite.prepare('DELETE FROM docs WHERE root_name = ?').run(name);
+      this.sqlite.prepare('DELETE FROM doc_repos WHERE name = ?').run(name);
+    })();
   }
 
   private setSyncError(name: string, message: string): void {

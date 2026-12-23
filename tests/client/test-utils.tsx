@@ -9,7 +9,12 @@ import type {
   DocStats,
   DocSummary,
   HealthResponse,
+  RepoCategoryListResponse,
+  RepoCategoryView,
+  RepoTagListResponse,
+  RepoTagView,
   SearchResponse,
+  TaxonomyHistoryResponse,
 } from '@shared/index.js';
 import { createQueryClient } from '@client/api/query-client';
 import { App } from '@client/app';
@@ -155,7 +160,6 @@ export const docAlphaRoot: DocSummary = {
   path: 'README.md',
   directory: 'alpha',
   title: 'Alpha 导览',
-  category: 'other',
   tags: ['导览'],
   date: '2026-12-21',
   description: 'Alpha 仓库的入口文档。',
@@ -171,7 +175,6 @@ export const docAlphaResearch: DocSummary = {
   path: 'research/project-alpha.md',
   directory: 'alpha/research',
   title: '机器学习实验记录',
-  category: 'research',
   tags: ['机器学习', '实验'],
   date: '2026-12-20',
   description: '记录实验过程与结论。',
@@ -187,7 +190,6 @@ export const docAlphaNotes: DocSummary = {
   path: 'research/notes/reading.md',
   directory: 'alpha/research/notes',
   title: '论文阅读笔记',
-  category: 'literature',
   tags: ['论文', '阅读'],
   date: '2026-12-19',
   description: '文献阅读记录。',
@@ -203,7 +205,6 @@ export const docAlphaCourse: DocSummary = {
   path: 'course/linear-algebra.md',
   directory: 'alpha/course',
   title: '线性代数课程笔记',
-  category: 'course',
   tags: ['线代'],
   date: '2026-12-18',
   description: null,
@@ -219,7 +220,6 @@ export const docBetaRoot: DocSummary = {
   path: 'intro.md',
   directory: 'beta',
   title: 'Beta 使用指南',
-  category: 'other',
   tags: ['指南'],
   date: '2026-12-17',
   description: 'Beta 仓库的使用说明。',
@@ -227,6 +227,46 @@ export const docBetaRoot: DocSummary = {
   size: 700,
   mtimeMs: T0 - 180_000,
   indexedAt: T0 - 180_000,
+};
+
+export const categoryResearch: RepoCategoryView = {
+  id: 'cat-research',
+  slug: '科研仓库',
+  name: '科研仓库',
+  color: '#4078f2',
+  sortOrder: 0,
+  createdAt: T0 - 86_400_000,
+  updatedAt: T0,
+  deletedAt: null,
+  repoCount: 1,
+};
+
+export const categorySoftware: RepoCategoryView = {
+  id: 'cat-software',
+  slug: '软件仓库',
+  name: '软件仓库',
+  color: '#0184bc',
+  sortOrder: 1,
+  createdAt: T0 - 86_400_000,
+  updatedAt: T0,
+  deletedAt: null,
+  repoCount: 0,
+};
+
+export const categoryCourse: RepoCategoryView = {
+  id: 'cat-course',
+  slug: '课程笔记仓库',
+  name: '课程笔记仓库',
+  color: '#c18401',
+  sortOrder: 2,
+  createdAt: T0 - 86_400_000,
+  updatedAt: T0,
+  deletedAt: null,
+  repoCount: 0,
+};
+
+export const repoCategoriesResponse: RepoCategoryListResponse = {
+  items: [categoryResearch, categorySoftware, categoryCourse],
 };
 
 export const repoAlpha: DocRepoView = {
@@ -245,11 +285,12 @@ export const repoAlpha: DocRepoView = {
   lastSyncedAt: T0,
   lastCommit: 'a1b2c3d4e5f6a7b8',
   syncError: null,
+  category: categoryResearch,
+  autoRegisterTags: true,
   counts: {
     docs: 4,
     folders: 3,
     tags: 5,
-    categories: { research: 2, course: 1, literature: 1, book: 0, other: 1 },
   },
   folders: [
     { path: 'research', name: 'research', parent: null, docCount: 2, directDocs: 1 },
@@ -275,17 +316,83 @@ export const repoBeta: DocRepoView = {
   lastSyncedAt: T0 - 3_600_000,
   lastCommit: null,
   syncError: null,
+  category: null,
+  autoRegisterTags: false,
   counts: {
     docs: 1,
     folders: 0,
     tags: 1,
-    categories: { research: 0, course: 0, literature: 0, book: 0, other: 1 },
   },
   folders: [],
   rootDocs: 1,
 };
 
 export const reposResponse: DocRepoListResponse = { items: [repoAlpha, repoBeta] };
+
+export const tagMachineLearning: RepoTagView = {
+  id: 'tag-ml',
+  repoName: 'alpha',
+  slug: '机器学习',
+  name: '机器学习',
+  color: '#4078f2',
+  createdAt: T0 - 3_600_000,
+  updatedAt: T0,
+  deletedAt: null,
+  docCount: 1,
+};
+
+export const tagExperiment: RepoTagView = {
+  id: 'tag-exp',
+  repoName: 'alpha',
+  slug: '实验',
+  name: '实验',
+  color: '#c18401',
+  createdAt: T0 - 3_600_000,
+  updatedAt: T0,
+  deletedAt: null,
+  docCount: 1,
+};
+
+export const tagPaper: RepoTagView = {
+  id: 'tag-paper',
+  repoName: 'alpha',
+  slug: '论文',
+  name: '论文',
+  color: null,
+  createdAt: T0 - 3_600_000,
+  updatedAt: T0,
+  deletedAt: null,
+  docCount: 1,
+};
+
+export const repoAlphaTags: RepoTagView[] = [tagMachineLearning, tagExperiment, tagPaper];
+
+export const repoAlphaTagsResponse: RepoTagListResponse = { items: repoAlphaTags };
+
+export const taxonomyHistoryFixture: TaxonomyHistoryResponse = {
+  items: [
+    {
+      id: 'evt-tag-created',
+      repoName: 'alpha',
+      entityType: 'repo_tag',
+      entityId: tagMachineLearning.id,
+      action: 'repo_tag_created',
+      summary: '创建标签「机器学习」',
+      details: { name: '机器学习' },
+      createdAt: T0,
+    },
+    {
+      id: 'evt-category-assigned',
+      repoName: 'alpha',
+      entityType: 'repo',
+      entityId: 'alpha',
+      action: 'repo_category_assigned',
+      summary: '仓库「Alpha 知识库」归入分类「科研仓库」',
+      details: { categoryId: categoryResearch.id },
+      createdAt: T0 - 60_000,
+    },
+  ],
+};
 
 export function makeListResponse(
   items: DocSummary[],
@@ -309,7 +416,6 @@ export const searchFixture: SearchResponse = {
     {
       id: docAlphaResearch.id,
       title: docAlphaResearch.title,
-      category: 'research',
       tags: ['机器学习', '实验'],
       date: '2026-12-20',
       directory: 'alpha/research',
@@ -327,7 +433,6 @@ export const searchFixture: SearchResponse = {
 export const statsFixture: DocStats = {
   totalDocs: 5,
   totalTags: 6,
-  byCategory: { research: 2, course: 1, literature: 1, book: 0, other: 2 },
   byDirectory: [
     { value: 'alpha', count: 1 },
     { value: 'alpha/course', count: 1 },

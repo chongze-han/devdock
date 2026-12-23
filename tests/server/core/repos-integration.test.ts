@@ -32,6 +32,9 @@ describe('DocRepoManager + real DocIndexer integration', () => {
     const view = await manager.add({ url: 'https://github.com/acme/handbook' });
     expect(view.counts.docs).toBe(4);
     expect(view.counts.folders).toBe(3);
+    expect(view.counts.tags).toBe(5);
+    expect(view.category).toBeNull();
+    expect(view.autoRegisterTags).toBe(true);
     expect(view.rootDocs).toBe(1);
     expect(
       view.folders.map((folder) => [
@@ -46,7 +49,7 @@ describe('DocRepoManager + real DocIndexer integration', () => {
       ['sub/deep', 'sub', 1, 1],
     ]);
     const rows = env.db
-      .select({ id: docs.id, title: docs.title, category: docs.category })
+      .select({ id: docs.id, title: docs.title, tags: docs.tags, rawTags: docs.rawTags })
       .from(docs)
       .where(eq(docs.rootName, 'handbook'))
       .all();
@@ -57,6 +60,8 @@ describe('DocRepoManager + real DocIndexer integration', () => {
       'handbook/sub/deep/c.md',
     ]);
     expect(rows.find((row) => row.id === 'handbook/a.md')?.title).toBe('Alpha');
+    expect(rows.find((row) => row.id === 'handbook/a.md')?.tags).toEqual(['alpha', 'shared']);
+    expect(rows.find((row) => row.id === 'handbook/a.md')?.rawTags).toEqual(['alpha', 'shared']);
     expect(rows.find((row) => row.id === 'handbook/sub/deep/c.md')?.title).toBe('Gamma');
 
     // Sync: modify one file, add one, delete one — the real indexer follows.
@@ -100,6 +105,12 @@ describe('DocRepoManager + real DocIndexer integration', () => {
     const removed = await manager.remove('handbook');
     expect(removed).toEqual({ name: 'handbook', deleted: true, removedDocs: 4 });
     expect(env.db.select({ id: docs.id }).from(docs).all()).toEqual([]);
+    expect(
+      env.handle.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM repo_tags WHERE repo_name = 'handbook'")
+        .get(),
+    ).toEqual({ count: 5 });
+    expect(manager.history('handbook')[0]).toMatchObject({ action: 'repo_removed' });
     expect(
       env.db.select({ id: docs.id }).from(docs).where(eq(docs.rootName, 'handbook')).all(),
     ).toEqual([]);

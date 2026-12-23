@@ -5,7 +5,6 @@ import {
   LIMITS,
   searchQuerySchema,
   searchResponseSchema,
-  type DocCategory,
   type SearchQuery,
   type SearchResponse,
   type SearchResult,
@@ -43,7 +42,6 @@ function getSqliteClient(db: SciworkDb): BetterSqlite3.Database {
 interface FtsRow {
   id: string;
   title: string;
-  category: string;
   tags: string;
   date: string | null;
   directory: string;
@@ -55,7 +53,6 @@ interface FtsRow {
 interface LikeRow {
   id: string;
   title: string;
-  category: string;
   tags: string;
   date: string | null;
   directory: string;
@@ -85,20 +82,23 @@ function parseTags(raw: unknown): string[] {
   return [];
 }
 
+function addTagExactFilter(tag: string, clauses: string[], params: SqlParam[]): void {
+  clauses.push(
+    'EXISTS (SELECT 1 FROM json_each(d.tags) AS tag_filter WHERE lower(tag_filter.value) = lower(?))',
+  );
+  params.push(tag);
+}
+
 function addFilterClauses(query: SearchQuery, clauses: string[], params: SqlParam[]): void {
-  if (query.category !== undefined) {
-    clauses.push('d.category = ?');
-    params.push(query.category);
-  }
   if (query.repo !== undefined) {
     clauses.push('d.root_name = ?');
     params.push(query.repo);
   }
   if (query.tag !== undefined) {
-    clauses.push(
-      'EXISTS (SELECT 1 FROM json_each(d.tags) AS tag_filter WHERE lower(tag_filter.value) = lower(?))',
-    );
-    params.push(query.tag);
+    addTagExactFilter(query.tag, clauses, params);
+  }
+  for (const tag of query.tags ?? []) {
+    addTagExactFilter(tag, clauses, params);
   }
   if (query.directory !== undefined) {
     clauses.push("(d.directory = ? OR d.directory LIKE ? ESCAPE '\\')");
@@ -206,7 +206,7 @@ export class SearchService {
 
     const rows = sqlite
       .prepare(
-        `SELECT d.id AS id, d.title AS title, d.category AS category, d.tags AS tags, d.date AS date,
+        `SELECT d.id AS id, d.title AS title, d.tags AS tags, d.date AS date,
                 d.directory AS directory, d.body_text AS body_text,
                 snippet(docs_fts, 4, char(1), char(2), '…', ${FTS_SNIPPET_TOKENS}) AS snippet,
                 bm25(docs_fts, ${FTS_WEIGHTS}) AS rank
@@ -224,7 +224,6 @@ export class SearchService {
       return {
         id: row.id,
         title: row.title,
-        category: row.category as DocCategory,
         tags: parseTags(row.tags),
         date: row.date,
         directory: row.directory,
@@ -250,7 +249,7 @@ export class SearchService {
     const whereSql = clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`;
     const rows = sqlite
       .prepare(
-        `SELECT d.id AS id, d.title AS title, d.category AS category, d.tags AS tags, d.date AS date,
+        `SELECT d.id AS id, d.title AS title, d.tags AS tags, d.date AS date,
                 d.directory AS directory, d.body_text AS body_text, d.indexed_at AS indexed_at
          FROM docs d${whereSql}
          ORDER BY d.indexed_at DESC, d.id ASC
@@ -273,7 +272,6 @@ export class SearchService {
       matched.push({
         id: row.id,
         title: row.title,
-        category: row.category as DocCategory,
         tags,
         date: row.date,
         directory: row.directory,

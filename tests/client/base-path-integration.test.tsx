@@ -13,6 +13,8 @@ import {
   queryParam,
   renderApp,
   repoAlpha,
+  repoAlphaTagsResponse,
+  repoCategoriesResponse,
   reposResponse,
   statsFixture,
   T0,
@@ -36,7 +38,6 @@ function makeDetail(base: DocSummary, html: string): DocDetail {
       title: base.title,
       tags: base.tags,
       date: base.date,
-      category: base.category,
       description: base.description,
     },
   };
@@ -47,9 +48,15 @@ describe('runtime base `/sciwork` integration', () => {
     const requests = installApi((request) => {
       if (request.url === '/sciwork/api/v1/health') return { body: healthFixture };
       if (request.url === '/sciwork/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/sciwork/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/sciwork/api/v1/docs/stats') return { body: statsFixture };
       if (request.method === 'GET' && request.url === '/sciwork/api/v1/docs/repos/alpha') {
         return { body: repoAlpha };
+      }
+      if (request.method === 'GET' && request.url === '/sciwork/api/v1/docs/repos/alpha/tags') {
+        return { body: repoAlphaTagsResponse };
       }
       if (request.method === 'GET' && request.url.startsWith('/sciwork/api/v1/docs?')) {
         return {
@@ -155,7 +162,6 @@ describe('runtime base `/sciwork` integration', () => {
       path: 'research/base-demo.md',
       directory: 'alpha/research',
       title: 'Base 路径文档',
-      category: 'research',
       tags: ['base'],
       date: '2026-12-22',
       description: 'Base 路径文档。',
@@ -170,7 +176,6 @@ describe('runtime base `/sciwork` integration', () => {
       path: 'course/one.md',
       directory: 'alpha/course',
       title: '链接 One',
-      category: 'course',
     };
     const twoDoc: DocSummary = {
       ...baseDoc,
@@ -178,7 +183,6 @@ describe('runtime base `/sciwork` integration', () => {
       path: 'course/two.md',
       directory: 'alpha/course',
       title: '链接 Two',
-      category: 'course',
     };
     const baseDetail = makeDetail(
       baseDoc,
@@ -200,6 +204,9 @@ describe('runtime base `/sciwork` integration', () => {
     const requests = installApi((request) => {
       if (request.method === 'GET' && request.url === '/sciwork/api/v1/health') {
         return { body: healthFixture };
+      }
+      if (request.method === 'GET' && request.url === '/sciwork/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
       }
       if (
         request.method === 'GET' &&

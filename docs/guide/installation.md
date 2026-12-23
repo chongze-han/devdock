@@ -7,7 +7,8 @@ sciwork 是一个**单应用、单 package** 的本地开发坞：GitHub / Gitea
 - **没有 CLI**：旧 CLI（v0.8 及更早的命令）已删除，不再提供；`apps/cli` 不存在。
 - **主推方式一 Node**：`pnpm install --frozen-lockfile` → `node scripts/init-config.mjs` → `pnpm build` → `node dist/server/index.js`；配置/令牌用 `init-config`，进程守护用 systemd/supervisor，日常管理用 **Web / HTTP API / MCP**。
 - **Docker 可选（v0.9.1：根 Dockerfile 单应用）**：`docker build -t sciwork:local .`；只运行 sciwork（不含其它服务容器/部署脚本）；挂载 `/config/sciwork.yaml` 与 `/data`；Gitea 等外部服务自行运行并手动加 `/gitea` 路由。详见 §7。
-- **v0.10.0 标识统一（破坏性）**：`SCIWORK_*`、`~/.config/sciwork/config.yaml`、`~/.sciwork`、`/sciwork`、`sciwork.db`、`x-sciwork-workbench-path`、`sciwork.apiToken`/`sciwork.theme`、日志 service `sciwork-server` 等为当前值。**旧前缀/旧默认路径/旧文件名不再读取，不自动迁移**；旧配置显式 `workbenchPath` 旧值需改 `/sciwork`；请按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 与 [README 迁移步骤](../../README.md#从-v09x-升级到-v0100破坏性标识统一) 停服务→备份→移动/重命名→更新 env/systemd/Docker→重启→Web 重新填 token/主题；数据 schema 不变。
+- **v0.10.0 标识统一（破坏性）**：`SCIWORK_*`、`~/.config/sciwork/config.yaml`、`~/.sciwork`、`/sciwork`、`sciwork.db`、`x-sciwork-workbench-path`、`sciwork.apiToken`/`sciwork.theme`、日志 service `sciwork-server` 等为当前值。**旧前缀/旧默认路径/旧文件名不再读取，不自动迁移**；旧配置显式 `workbenchPath` 旧值需改 `/sciwork`；请按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 与 [README 迁移步骤](../../README.md#从-v09x-升级到-v0100破坏性标识统一) 停服务→备份→移动/重命名→更新 env/systemd/Docker→重启→Web 重新填 token/主题；该标识迁移本身 schema 不变。
+- **仓库分类/标签改造（0.10.0 同版本内，schema v3）**：旧文档分类已移除；新增全局仓库分类字典（默认种子 科研仓库/软件仓库/课程笔记仓库；仓库单选可空）与按仓库标签定义；MCP 31 工具；首次启动含该改造的 0.10.0 构建会自动执行 schema v3 迁移（**不可回滚，升级前备份 DB/dataDir**）；详见 [配置参考 §7.1.1](./configuration.md#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移) 与 [README 迁移](../../README.md#从-v0100仓库分类标签改造前升级)。
 
 ## 1. 前置条件
 
@@ -70,7 +71,7 @@ node scripts/init-config.mjs --force        # 重新生成 token 并重写配置
 
 ### 2.2 添加第一个文档仓库（Web 或 curl；无 CLI）
 
-**Web**：`http://localhost/sciwork/` → 右上角填 token → 首页「添加仓库」→ 输入 GitHub/Gitea 仓库 URL → 选择候选 docs 文件夹 → 添加。添加成功后首页显示仓库卡片与文档；仓库详情 `/repos/<name>` 有文件夹树；`/index` 查看/重建索引；`/routes` 管理代理。
+**Web**：`http://localhost/sciwork/` → 右上角填 token → 首页「添加仓库」→ 输入 GitHub/Gitea 仓库 URL → 选择候选 docs 文件夹 → 可选仓库分类与「自动登记新标签」开关 → 添加。添加成功后首页显示仓库卡片与文档；仓库详情 `/repos/<name>` 有文件夹树、分类切换、标签管理与多选标签筛选；`/index` 查看/重建索引；`/routes` 管理代理。
 
 **curl（服务端本机；token 来自配置）**：
 
@@ -80,18 +81,18 @@ TOKEN='<server.apiToken>'
 curl -sS -X POST http://127.0.0.1:3001/api/v1/docs/repos/discover \
   -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
   -d '{"url":"https://github.com/owner/repo"}'
-# 添加（folder 可省略；自动选推荐/唯一 docs；title/ref/description 可选）
+# 添加（folder 可省略；自动选推荐/唯一 docs；title/ref/description/categoryId/autoRegisterTags 可选）
 curl -sS -X POST http://127.0.0.1:3001/api/v1/docs/repos \
   -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
-  -d '{"url":"https://github.com/owner/repo","folder":"docs"}'
-# 列表 / 同步 / 移除
-curl -sS -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos
+  -d '{"url":"https://github.com/owner/repo","folder":"docs","categoryId":"repo-cat-research","autoRegisterTags":true}'
+# 列表（可按仓库分类 slug 过滤）/ 同步 / 移除
+curl -sS -H "x-api-token: $TOKEN" "http://127.0.0.1:3001/api/v1/docs/repos?category=research"
 curl -sS -X POST -H "x-api-token: $TOKEN" -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:3001/api/v1/docs/repos/<name>/sync
 curl -sS -X DELETE -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos/<name>
 ```
 
-> 旧 CLI 的文档命令已随 CLI 删除；MCP 的 `list_doc_repos`/`discover_doc_repo`/`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo` 也可用。Git 私有仓库用服务端运行用户的 credential helper/SSH；文档仓库导入是显式出站访问，不受网关 SSRF 白名单限制。
+> 旧 CLI 的文档命令已随 CLI 删除；MCP 的 `list_doc_repos`/`discover_doc_repo`/`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo` 以及 14 个仓库分类/标签/历史工具（共 31 个）也可用。Git 私有仓库用服务端运行用户的 credential helper/SSH；文档仓库导入是显式出站访问，不受网关 SSRF 白名单限制。
 
 ### 2.3 验证首次启动
 
@@ -123,7 +124,7 @@ curl -sS -X POST http://127.0.0.1:3001/api/v1/proxy/routes \
 ### 2.5 停止、重启、升级
 
 - 前台运行：`Ctrl+C`（SIGINT 优雅退出）；后台请用 systemd（§5）或 supervisor。**没有** `serve --stop`/pid 命令。
-- 升级：`git pull`/更新代码 → `pnpm install --frozen-lockfile` → `pnpm build` → 重启进程/systemd；同版本小版本通常无需重跑 `init-config`（要轮换 token 或改端口才需要）。**从 v0.9.x 升级到 v0.10.0 是破坏性标识统一**：旧前缀/旧默认路径/旧 DB 文件名不再读取，必须按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 手工迁移配置/数据/env/systemd/Docker 并重新填 Web token/主题。
+- 升级：`git pull`/更新代码 → `pnpm install --frozen-lockfile` → `pnpm build` → 重启进程/systemd；同版本小版本通常无需重跑 `init-config`（要轮换 token 或改端口才需要）。**从 v0.9.x 升级到 v0.10.0 是破坏性标识统一**：旧前缀/旧默认路径/旧 DB 文件名不再读取，必须按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 手工迁移配置/数据/env/systemd/Docker 并重新填 Web token/主题。**升级到含仓库分类/标签改造的 0.10.0** 时，停服务并备份 `sciwork.db`（含 WAL/SHM）与 dataDir 后启动，会自动执行 schema v3 迁移（不可回滚；旧文档分类仅以 `taxonomy_events` 历史事件保留，不自动映射为仓库分类）；详见 [配置参考 §7.1.1](./configuration.md#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)。
 - 日志：默认 stdout（systemd → journald）；可设 `SCIWORK_LOG_FILE=/var/log/sciwork/server.log`（写文件、不再 stdout；目录需可写）。`SCIWORK_LOG_LEVEL` 调级别。
 
 ## 3. 开发模式
@@ -151,7 +152,7 @@ curl -sS http://localhost/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl-demo","version":"0.1.0"}}}'
 ```
 
-MCP 端点 `http://<host>/mcp`（**仅网关**，本机 `http://localhost/mcp`；控制端 3001 无 `/mcp`）；无状态 JSON 响应（无 session）；17 个工具；Bearer/`x-api-token`；配置 token 时缺失/错误 401，未配置 token 仅回环（远程 403）。详见 [README 的 MCP 服务](../../README.md#mcp-服务)、[troubleshooting MCP 段](./troubleshooting.md#mcp-服务问题)。
+MCP 端点 `http://<host>/mcp`（**仅网关**，本机 `http://localhost/mcp`；控制端 3001 无 `/mcp`）；无状态 JSON 响应（无 session）；**31 个工具**（10 文档/搜索 + 14 仓库分类/标签 + 6 代理 + 1 系统）；Bearer/`x-api-token`；配置 token 时缺失/错误 401，未配置 token 仅回环（远程 403）。详见 [README 的 MCP 服务](../../README.md#mcp-服务)、[troubleshooting MCP 段](./troubleshooting.md#mcp-服务问题)。
 
 ## 5. systemd 服务（Linux 服务器）
 
@@ -224,7 +225,7 @@ sudo systemctl restart sciwork
 - `ExecStart` 的 node 路径按 `command -v node` 替换；`WorkingDirectory` 需含 `dist/server/index.js` 与 `dist/public`（或设 `SCIWORK_WEB_DIST_DIR`）。若 Node 装在 nvm/volta 下，systemd 默认 PATH 可能找不到，请用绝对路径。
 - 权限：`/etc/sciwork/config.yaml` 0600、属主 `sciwork`（在 ext4 上 `chmod 600` 应保留；WSL `/mnt/c` 可能不保留）；`/var/lib/sciwork` 可写（SQLite/WAL、`repos/`）。`ProtectSystem=strict` 下只有 `ReadWritePaths` 可写；如 dataDir 改到 `/home/...` 需调整 `ProtectHome`；如日志写文件，将日志目录加入 `ReadWritePaths`。
 - 80：`AmbientCapabilities=CAP_NET_BIND_SERVICE`（systemd 支持时）；或 root 运行（不推荐）/前置代理转发到非 80 网关端口（改 `gatewayPort`/`SCIWORK_GATEWAY_PORT`）。
-- 升级：以 sciwork 用户执行 `pnpm install --frozen-lockfile && pnpm build` → `sudo systemctl restart sciwork`；同结构升级配置/DB 保留。**v0.9.x → v0.10.0** 需先按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 迁移默认路径/DB 文件名/env/systemd；回滚切回旧代码重建/重启并恢复备份。日志默认 journald（`journalctl -u sciwork`）；`SCIWORK_LOG_FILE` 设置后写文件、不再 stdout。停止：`sudo systemctl stop sciwork`（SIGTERM 优雅退出）。旧 v0.8 的 `serve --stop`/pid 已随 CLI 删除。
+- 升级：以 sciwork 用户执行 `pnpm install --frozen-lockfile && pnpm build` → `sudo systemctl restart sciwork`；同结构升级配置/DB 保留。**v0.9.x → v0.10.0** 需先按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 迁移默认路径/DB 文件名/env/systemd；**升级到含仓库分类/标签改造的 0.10.0** 前先停服务备份 `sciwork.db`（含 WAL/SHM）与 dataDir，首次启动自动迁移 schema v3（不可回滚）；回滚切回旧代码重建/重启并恢复备份与旧 DB。日志默认 journald（`journalctl -u sciwork`）；`SCIWORK_LOG_FILE` 设置后写文件、不再 stdout。停止：`sudo systemctl stop sciwork`（SIGTERM 优雅退出）。旧 v0.8 的 `serve --stop`/pid 已随 CLI 删除。
 
 ## 6. 反向代理 / 域名 / HTTPS（摘要）
 
@@ -266,7 +267,7 @@ docker logs -f sciwork
 
 - **路径**：镜像 `ENV SCIWORK_CONFIG=/config/sciwork.yaml`；宿主 `<config-dir>` → `/config`，即宿主机 `./sciwork-config/sciwork.yaml` 对应容器 **`/config/sciwork.yaml`**；数据目录 **`/data`**（配置 `dataDir: /data`；宿主 `<data-dir>` → `/data`，含 `sciwork.db`、`repos/`）。如改配置文件名需自行 `-e SCIWORK_CONFIG=/config/<name>`；推荐保持 `sciwork.yaml`。
 - **`init-config` 必须在宿主机执行**：`scripts/` 被 `.dockerignore` 排除，镜像内没有 init-config；它只写配置/令牌、不启动服务；`--config` 用宿主机路径，`--data-dir /data` 是容器内路径。已有 token 默认不覆盖/不重印；`--force` 轮换后 `docker restart sciwork` 并更新 Web/MCP 客户端。token 查看 `<config-dir>/sciwork.yaml` 的 `server.apiToken`（0600，勿外传）。
-- **访问入口**（与方式一相同）：`http://localhost/` 门户、`http://localhost/sciwork/` 工作台（右上角填 token）、`http://localhost/mcp` MCP（无状态 JSON Streamable HTTP、17 工具；仅网关）、`http://127.0.0.1:3001/` 控制端直连（仅宿主回环）。`/mcp` 与 `/sciwork` 保留前缀。80 被占用可 `-p 18080:80`，访问 `http://localhost:18080/sciwork/` 与 `http://localhost:18080/mcp`（容器内仍 80）。
+- **访问入口**（与方式一相同）：`http://localhost/` 门户、`http://localhost/sciwork/` 工作台（右上角填 token）、`http://localhost/mcp` MCP（无状态 JSON Streamable HTTP、31 工具；仅网关）、`http://127.0.0.1:3001/` 控制端直连（仅宿主回环）。`/mcp` 与 `/sciwork` 保留前缀。80 被占用可 `-p 18080:80`，访问 `http://localhost:18080/sciwork/` 与 `http://localhost:18080/mcp`（容器内仍 80）。
 - **手动 `/gitea` 路由（无 CLI；不自动）**：Gitea 自行运行；Web `/routes` 或宿主机 curl：
 
   ```bash
@@ -278,9 +279,9 @@ docker logs -f sciwork
 
   upstream 必须是**容器内可达的 Gitea 地址**（Gitea 在宿主机可用 `http://host.docker.internal:3000`，Linux 可在 `docker run` 加 `--add-host=host.docker.internal:host-gateway`；或宿主机内网 IP/其他地址；不要写宿主 `127.0.0.1`）。Gitea `ROOT_URL` 与外部地址一致；带子路径（如 `https://example.com/gitea/`）时路由用 `stripPrefix: true`；健康路径 `/api/healthz`。`/gitea` 200 后门户出现卡片；`/sciwork`、`/mcp` 保留前缀拒。
 
-- **备份/升级/清理**：备份宿主 `<config-dir>` 与 `<data-dir>`；`docker rm -f sciwork` 不会删除 bind mount 数据；重建镜像后重新 `docker run`；修改配置后 `docker restart sciwork`。旧 v0.9.0 及更早的多容器 Docker 部署已在 v0.9.1 移除，仅 CHANGELOG 历史；如仍在使用，备份后改用根 Dockerfile 或方式一；旧 Gitea 数据不由本项目接管。**v0.10.0** Docker 结构不变，但宿主机 config/data/DB 文件名与 env/SCIWORK 标识需按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 迁移（DB 改名 `sciwork.db`、env `SCIWORK_*`）。
+- **备份/升级/清理**：备份宿主 `<config-dir>` 与 `<data-dir>`；`docker rm -f sciwork` 不会删除 bind mount 数据；重建镜像后重新 `docker run`；修改配置后 `docker restart sciwork`。旧 v0.9.0 及更早的多容器 Docker 部署已在 v0.9.1 移除，仅 CHANGELOG 历史；如仍在使用，备份后改用根 Dockerfile 或方式一；旧 Gitea 数据不由本项目接管。**v0.10.0** Docker 结构不变，但宿主机 config/data/DB 文件名与 env/SCIWORK 标识需按 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一) 迁移（DB 改名 `sciwork.db`、env `SCIWORK_*`）。**仓库分类/标签改造的 schema v3 迁移**在容器首次启动新镜像时自动执行（不可回滚）；升级前备份宿主 `<data-dir>` 中的 `sciwork.db`（含 WAL/SHM），详见 [配置参考 §7.1.1](./configuration.md#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)。
 - **安全**：容器内以 root 运行；只暴露网关 80 所需网络，控制端 `127.0.0.1:3001` 仅宿主回环，**不要**映射到 `0.0.0.0`；挂载的 config/data 权限/备份加密；`docker inspect` 可能暴露 token；用户路由（Gitea 等）无 sciwork 认证，由外部服务自身认证 + TLS/防火墙保护；工作台 API 与 `/mcp` 由 token 保护；镜像/基础镜像更新由部署者负责。HTTPS 见上一节（反代到宿主 80，透传 `/mcp`、`/sciwork`、`/gitea` 与鉴权头）。
-- 镜像真实构建/短测数字见 [README 验证表](../../README.md#验证方法与结果)：v0.9.1 根 Dockerfile 实测约 405 MB、token 401/200、MCP 等保留为历史；**v0.10.0 未重跑 Docker 镜像构建（仅 env/路径标识同步；方式一 smoke 20/20 已实测）**。
+- 镜像真实构建/短测数字见 [README 验证表](../../README.md#验证方法与结果)：v0.9.1 根 Dockerfile 实测约 405 MB、token 401/200、MCP 等保留为历史；**v0.10.0 未重跑 Docker 镜像构建（仅 env/路径标识同步；方式一 smoke 20/20 为改造前历史基线；仓库分类/标签改造后的 Docker/smoke 待 Lead 复跑）**。
 
 ## 8. 卸载 / 重置 / WSL 注意
 
@@ -295,7 +296,7 @@ rm -f /etc/sciwork/config.yaml   # 或 ~/.config/sciwork/config.yaml
 - 上游 GitHub/Gitea 仓库不在本机；删除 `dataDir` 不会删上游，但本机导入登记/路由/索引会丢，需要重新添加。
 - **WSL/Windows**：推荐在 WSL 完成安装/构建/运行；Windows 只开浏览器 `http://localhost/sciwork/`。`/mnt/c` 上 git 克隆/大量小文件较慢且可能不保留 0600/chown；生产或长期运行请放 WSL 原生文件系统/Linux ext4。配置中的路径用 WSL 视角（`/mnt/c/...` 或 `~/...`）；不要 Windows Node 与 WSL Node 混跑（better-sqlite3 原生模块不匹配）。`~` 是 WSL 用户家目录，不是 `C:\Users\...`。`*.localhost` 不解析时在 Windows hosts 加 `127.0.0.1 app.localhost` 或改用 `/prefix` 路由。
 - 旧 v0.2 Docker 容器/卷与旧多容器 Docker 部署不属于当前单应用；不要误删不属于你的旧容器；根 Dockerfile 单应用的数据在宿主 `<data-dir>`（挂载 `/data`），配置在 `<config-dir>/sciwork.yaml`。
-- **从旧版本升级**见 [配置参考 §7](./configuration.md#7-从旧版升级到-v0100) 与 [README 已知限制/升级](../../README.md#已知限制与历史升级)；**v0.10.0 标识统一迁移见 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一)**。
+- **从旧版本升级**见 [配置参考 §7](./configuration.md#7-从旧版升级到-v0100) 与 [README 已知限制/升级](../../README.md#已知限制与历史升级)；**v0.10.0 标识统一迁移见 [配置参考 §7.1](./configuration.md#71-从-v09x-升级到-v0100破坏性标识统一)**；**仓库分类/标签改造（schema v3）迁移见 [配置参考 §7.1.1](./configuration.md#711-同版本内升级仓库分类与标签改造破坏性-api数据迁移)**。
 
 ## 9. 下一步
 

@@ -4,6 +4,7 @@ import {
   docListQuerySchema,
   docRepoAddRequestSchema,
   docRepoDiscoverRequestSchema,
+  docRepoListQuerySchema,
   docRepoNameSchema,
   reindexRequestSchema,
   searchQuerySchema,
@@ -22,13 +23,13 @@ const docRepoNameArgsSchema = z.object({ name: docRepoNameSchema }).strict();
 export const DOC_TOOLS: McpToolDefinition[] = [
   defineTool(
     'search_docs',
-    '全文搜索已索引文档。支持 q（≥3 字符走 FTS5 trigram，短 token 走 LIKE）、page/pageSize，以及 repo/directory/tag/category 过滤。',
+    '全文搜索已索引文档。支持 q（≥3 字符走 FTS5 trigram，短 token 走 LIKE）、page/pageSize，以及 repo/directory/tag/tags 过滤；tags 为多标签 AND，未在标签字典中定义的标签在索引时忽略。',
     searchQuerySchema,
     (input, context) => context.services.search.search(input),
   ),
   defineTool(
     'list_docs',
-    '分页列出已索引文档摘要（不含 html 正文）。支持 repo+folder 精确目录过滤、directory 前缀、tag、category 过滤。',
+    '分页列出已索引文档摘要（不含 html 正文）。支持 repo+folder 精确目录过滤、directory 前缀、tag/tags 过滤（tags 多标签 AND；未定义标签索引时忽略）。',
     docListQuerySchema,
     (input, context) => context.services.docs.list(input),
   ),
@@ -40,7 +41,7 @@ export const DOC_TOOLS: McpToolDefinition[] = [
   ),
   defineTool(
     'get_doc_stats',
-    '获取文档索引统计：文档/标签/目录/分类聚合、索引状态、错误、数据库大小与 FTS 配置。',
+    '获取文档索引统计：文档总数、标签/目录聚合、索引状态、错误、数据库大小与 FTS 配置。',
     emptyArgsSchema,
     (_input, context) => context.services.docs.stats(),
   ),
@@ -52,9 +53,9 @@ export const DOC_TOOLS: McpToolDefinition[] = [
   ),
   defineTool(
     'list_doc_repos',
-    '列出已导入的 GitHub / Gitea 文档仓库来源，包括所选文件夹、文件夹树、计数与最近同步状态。',
-    emptyArgsSchema,
-    (_input, context) => context.services.repos.list(),
+    '列出已导入的 GitHub / Gitea 文档仓库来源，包括所选文件夹、文件夹树、分类、计数与最近同步状态；可传 category（分类 slug）过滤。',
+    docRepoListQuerySchema,
+    (input, context) => context.services.repos.list(input),
   ),
   defineTool(
     'discover_doc_repo',
@@ -64,7 +65,7 @@ export const DOC_TOOLS: McpToolDefinition[] = [
   ),
   defineTool(
     'add_doc_repo',
-    '添加一个文档仓库来源：sparse clone、写入 doc_repos 并触发索引。省略 folder 时由系统自动选择候选；返回完整仓库视图。',
+    '添加一个文档仓库来源：sparse clone、写入 doc_repos 并触发索引。省略 folder 时由系统自动选择候选；支持 categoryId 与 autoRegisterTags（默认 true，自动登记 frontmatter 标签，false 忽略未定义标签）；返回完整仓库视图。',
     docRepoAddRequestSchema,
     (input, context) => context.services.repos.add(input),
   ),

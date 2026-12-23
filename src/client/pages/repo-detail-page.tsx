@@ -1,27 +1,42 @@
 import { Fragment, useState } from 'react';
 import type { DocSummary } from '@shared/index.js';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useDocRepo, useRemoveRepo, useRepoDocs, useSyncRepo } from '../api/docs';
+import {
+  useDocRepo,
+  useRemoveRepo,
+  useRepoCategories,
+  useRepoDocs,
+  useRepoTags,
+  useSetRepoCategory,
+  useSyncRepo,
+} from '../api/docs';
 import { ApiErrorBanner, Banner } from '../components/banner';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { DocRow, type DocRowModel } from '../components/doc-row';
 import { Icon } from '../components/icon';
 import { Pagination } from '../components/pagination';
 import { ProviderBadge } from '../components/repo-badge';
+import { RepoCategoryBadge } from '../components/repo-category-badge';
 import { RepoFolderTree } from '../components/repo-folder-tree';
+import { TagManagerModal } from '../components/tag-manager-modal';
 import { Badge, EmptyState, ErrorState, Skeleton, Spinner } from '../components/ui';
 import { useDocumentTitle } from '../hooks/use-document-title';
 import { cx } from '../lib/class-names';
-import { ApiError } from '../lib/errors';
+import { ApiError, getErrorMessage, toApiError } from '../lib/errors';
 import { formatDateTime, formatNumber } from '../lib/format';
 import { formatCommit, parseRepoPage, repoQueryParams } from '../lib/repos';
 import { findRepoFolder, getChildFolders, getFolderBreadcrumb } from '../lib/repo-tree';
+import {
+  categoryColorStyle,
+  hasSelectedTag,
+  parseTagList,
+  toggleTagSelection,
+} from '../lib/taxonomy';
 
 function toRepoDocRow(doc: DocSummary): DocRowModel {
   return {
     id: doc.id,
     title: doc.title,
-    category: doc.category,
     tags: doc.tags,
     date: doc.date,
     directory: doc.directory,
@@ -91,32 +106,65 @@ export function RepoDetailPage() {
   const navigate = useNavigate();
   const folder = searchParams.get('folder') ?? '';
   const page = parseRepoPage(searchParams.get('page'));
+  const selectedTags = parseTagList(searchParams.get('tags'));
   const repoQuery = useDocRepo(repoName || null);
+  const categoriesQuery = useRepoCategories();
+  const tagsQuery = useRepoTags(repoName || null);
   const repo = repoQuery.data;
   useDocumentTitle(repo?.title ? `${repo.title} · 仓库` : '仓库详情');
 
   const notFound = repoQuery.error instanceof ApiError && repoQuery.error.isNotFound;
   const folderExists = !repo || folder === '' || repo.folders.some((item) => item.path === folder);
-  const docsQuery = useRepoDocs(repoName || null, folder, page, {
+  const docsQuery = useRepoDocs(repoName || null, folder, page, selectedTags, {
     enabled: repoQuery.isSuccess && folderExists,
   });
   const syncRepo = useSyncRepo();
   const removeRepo = useRemoveRepo();
+  const setRepoCategory = useSetRepoCategory();
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [categoryError, setCategoryError] = useState<ApiError | null>(null);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const syncing = syncRepo.isPending;
 
   function selectFolder(nextFolder: string): void {
-    setSearchParams(repoQueryParams(nextFolder, 1), { replace: false });
+    setSearchParams(repoQueryParams(nextFolder, 1, selectedTags), { replace: false });
     setTreeOpen(false);
   }
 
   function changePage(nextPage: number): void {
-    setSearchParams(repoQueryParams(folder, nextPage), { replace: false });
+    setSearchParams(repoQueryParams(folder, nextPage, selectedTags), { replace: false });
     window.requestAnimationFrame(() => {
       document.getElementById('repo-docs')?.scrollIntoView({ block: 'start' });
     });
+  }
+
+  function toggleTag(tagName: string): void {
+    const nextTags = toggleTagSelection(selectedTags, tagName);
+    setSearchParams(repoQueryParams(folder, 1, nextTags), { replace: false });
+    window.requestAnimationFrame?.(() => {
+      document.getElementById('repo-docs')?.scrollIntoView({ block: 'start' });
+    });
+  }
+
+  function clearTags(): void {
+    setSearchParams(repoQueryParams(folder, 1, []), { replace: false });
+  }
+
+  async function handleCategoryChange(nextCategoryId: string): Promise<void> {
+    if (!repo || setRepoCategory.isPending) {
+      return;
+    }
+    setCategoryError(null);
+    try {
+      await setRepoCategory.mutateAsync({
+        name: repo.name,
+        categoryId: nextCategoryId || null,
+      });
+    } catch (caught) {
+      setCategoryError(toApiError(caught));
+    }
   }
 
   async function handleSync(): Promise<void> {
@@ -201,6 +249,14 @@ export function RepoDetailPage() {
   const docs = docsQuery.data?.items ?? [];
   const docsTotal = docsQuery.data?.total ?? currentDirectCount;
   const commitLabel = formatCommit(repo.lastCommit);
+  const categories = (categoriesQuery.data?.items ?? []).filter(
+    (category) => category.deletedAt === null,
+  );
+  const categoryOptions =
+    repo.category && !categories.some((category) => category.id === repo.category?.id)
+      ? [repo.category, ...categories]
+      : categories;
+  const activeTags = (tagsQuery.data?.items ?? []).filter((tag) => tag.deletedAt === null);
 
   return (
     <div className="repo-detail">
@@ -233,6 +289,15 @@ export function RepoDetailPage() {
           }}
         />
       ) : null}
+      {categoryError ? (
+        <ApiErrorBanner
+          error={categoryError}
+          title="修改仓库分类失败"
+          onClose={() => {
+            setCategoryError(null);
+          }}
+        />
+      ) : null}
 
       <header className="repo-hero card">
         <div className="repo-hero-main">
@@ -243,6 +308,7 @@ export function RepoDetailPage() {
             <div className="repo-hero-heading">
               <div className="repo-hero-badges">
                 <ProviderBadge provider={repo.provider} />
+                <RepoCategoryBadge category={repo.category} showUncategorized />
                 {repo.syncError ? (
                   <Badge tone="red" dot>
                     同步失败
@@ -287,6 +353,49 @@ export function RepoDetailPage() {
               <Icon name="clock" size={14} />{' '}
               {repo.lastSyncedAt ? `最近同步 ${formatDateTime(repo.lastSyncedAt)}` : '尚未同步'}
             </span>
+            <span className="repo-meta-item repo-category-control">
+              <Icon name="layers" size={14} />
+              <label htmlFor="repo-category-select" className="sr-only">
+                修改仓库分类
+              </label>
+              <select
+                id="repo-category-select"
+                className="input repo-category-select"
+                value={repo.category?.id ?? ''}
+                onChange={(event) => {
+                  void handleCategoryChange(event.target.value);
+                }}
+                disabled={setRepoCategory.isPending || categoriesQuery.isPending}
+                aria-label="修改仓库分类"
+              >
+                <option value="">未分类</option>
+                {categoryOptions.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+              {categoriesQuery.isError ? (
+                <span className="repo-meta-warn">
+                  <Icon name="alert" size={13} /> 分类列表加载失败
+                </span>
+              ) : null}
+            </span>
+            <span className="repo-meta-item">
+              <Icon name="tag" size={14} /> 自动登记标签：
+              <span
+                className={cx(
+                  'repo-auto-tags-status',
+                  repo.autoRegisterTags
+                    ? 'repo-auto-tags-status--on'
+                    : 'repo-auto-tags-status--off',
+                )}
+              >
+                {repo.autoRegisterTags
+                  ? '已开启（初始化与 sync 时自动登记新标签）'
+                  : '已关闭（仅使用已定义标签）'}
+              </span>
+            </span>
           </div>
           {repo.syncError ? (
             <p className="repo-hero-sync-error" role="alert">
@@ -304,6 +413,16 @@ export function RepoDetailPage() {
           >
             <Icon name="external" size={16} /> 打开源仓库
           </a>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setTagManagerOpen(true);
+            }}
+            disabled={syncing}
+          >
+            <Icon name="tag" size={16} /> 管理标签
+          </button>
           <button
             type="button"
             className="btn btn-secondary"
@@ -428,6 +547,89 @@ export function RepoDetailPage() {
             </div>
           ) : (
             <>
+              <section className="repo-section card repo-tag-filter" aria-label="按标签筛选文档">
+                <div className="repo-section-head">
+                  <h2 className="repo-tag-filter-title">
+                    <Icon name="tag" size={15} /> 标签筛选
+                    <span className="repo-tag-filter-mode">多选 AND（同时包含）</span>
+                  </h2>
+                  {selectedTags.length > 0 ? (
+                    <button type="button" className="link-btn" onClick={clearTags}>
+                      <Icon name="x" size={13} /> 清空标签筛选
+                    </button>
+                  ) : null}
+                </div>
+                {tagsQuery.isPending ? (
+                  <div className="taxonomy-state" role="status">
+                    <Spinner size="sm" label="正在加载标签" /> 正在加载标签…
+                  </div>
+                ) : tagsQuery.isError ? (
+                  <div className="results-inline-error" role="alert">
+                    <Icon name="alert" size={15} /> 标签加载失败：{getErrorMessage(tagsQuery.error)}
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => {
+                        void tagsQuery.refetch();
+                      }}
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : activeTags.length === 0 ? (
+                  <p className="repo-tag-filter-empty">
+                    还没有已定义的仓库标签；可在「管理标签」中新建、导入或恢复标签。
+                  </p>
+                ) : (
+                  <div className="repo-tag-filter-chips" role="group" aria-label="选择标签（AND）">
+                    {activeTags.map((tag) => {
+                      const active = hasSelectedTag(selectedTags, tag.name);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          className={cx('chip', 'repo-tag-filter-chip', active && 'active')}
+                          aria-pressed={active}
+                          onClick={() => {
+                            toggleTag(tag.name);
+                          }}
+                          title={`#${tag.name} · ${formatNumber(tag.docCount)} 篇文档`}
+                        >
+                          <span
+                            className="taxonomy-color-dot"
+                            style={categoryColorStyle(tag.color)}
+                            aria-hidden="true"
+                          />
+                          <span className="chip-text">#{tag.name}</span>
+                          <span className="chip-count">{formatNumber(tag.docCount)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {selectedTags.length > 0 ? (
+                  <div className="repo-tag-selected" aria-live="polite">
+                    <span className="repo-tag-selected-label">已选标签：</span>
+                    {selectedTags.map((tag) => (
+                      <span key={tag} className="tag repo-tag-selected-tag">
+                        #{tag}
+                        <button
+                          type="button"
+                          className="repo-tag-selected-remove"
+                          aria-label={`移除标签筛选 ${tag}`}
+                          onClick={() => {
+                            toggleTag(tag);
+                          }}
+                        >
+                          <Icon name="x" size={11} />
+                        </button>
+                      </span>
+                    ))}
+                    <span className="field-hint">文档需同时包含以上全部标签</span>
+                  </div>
+                ) : null}
+              </section>
+
               {childFolders.length > 0 ? (
                 <section className="repo-section" aria-label="子文件夹">
                   <div className="repo-section-head">
@@ -498,12 +700,29 @@ export function RepoDetailPage() {
                 ) : docs.length === 0 ? (
                   <div className="repo-empty card">
                     <EmptyState
-                      icon="file-text"
-                      title="这个文件夹暂无文档"
+                      icon={selectedTags.length > 0 ? 'tag' : 'file-text'}
+                      title={
+                        selectedTags.length > 0
+                          ? '没有同时包含所选标签的文档'
+                          : '这个文件夹暂无文档'
+                      }
                       description={
-                        folder
-                          ? '该文件夹下没有直接收录的 Markdown 文档；可以进入上方的子文件夹，或从文件夹树切换位置。'
-                          : '当前仓库的文档根目录里没有直接收录的 Markdown 文档；可以查看子文件夹，或点击「同步仓库」重新拉取。'
+                        selectedTags.length > 0
+                          ? '当前文件夹中没有同时包含所选标签的文档；可以减少或清空标签筛选后再试。'
+                          : folder
+                            ? '该文件夹下没有直接收录的 Markdown 文档；可以进入上方的子文件夹，或从文件夹树切换位置。'
+                            : '当前仓库的文档根目录里没有直接收录的 Markdown 文档；可以查看子文件夹，或点击「同步仓库」重新拉取。'
+                      }
+                      action={
+                        selectedTags.length > 0 ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={clearTags}
+                          >
+                            <Icon name="x" size={14} /> 清空标签筛选
+                          </button>
+                        ) : undefined
                       }
                     />
                   </div>
@@ -545,6 +764,16 @@ export function RepoDetailPage() {
           />
         </aside>
       </div>
+
+      {tagManagerOpen ? (
+        <TagManagerModal
+          repoName={repo.name}
+          repoTitle={repo.title}
+          onClose={() => {
+            setTagManagerOpen(false);
+          }}
+        />
+      ) : null}
 
       {confirmRemoveOpen ? (
         <ConfirmDialog

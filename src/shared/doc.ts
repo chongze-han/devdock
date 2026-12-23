@@ -1,55 +1,5 @@
 import { z } from 'zod';
-import {
-  DOC_CATEGORIES,
-  DOC_CATEGORY_ALIASES,
-  FTS_FALLBACK,
-  FTS_MIN_MATCH_LENGTH,
-  FTS_TOKENIZER,
-  LIMITS,
-  type DocCategory,
-} from './constants.js';
-
-export const docCategorySchema = z.enum(DOC_CATEGORIES);
-
-export function normalizeCategory(value: string | null | undefined): DocCategory | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const key = value.trim().toLowerCase();
-  return DOC_CATEGORY_ALIASES[key];
-}
-
-const CATEGORY_MATCHERS: ReadonlyArray<readonly [string, DocCategory]> = [
-  ['文献', 'literature'],
-  ['literature', 'literature'],
-  ['科研', 'research'],
-  ['research', 'research'],
-  ['课程', 'course'],
-  ['course', 'course'],
-  ['本科', 'course'],
-  ['研究生', 'course'],
-  ['图书', 'book'],
-  ['书籍', 'book'],
-  ['book', 'book'],
-];
-
-/** Infer a category from the directory segments of a root-relative path. */
-export function categoryFromPath(relPath: string): DocCategory {
-  const segments = relPath.split('/').slice(0, -1);
-  for (const segment of segments) {
-    const lower = segment.toLowerCase();
-    const exact = DOC_CATEGORY_ALIASES[lower];
-    if (exact) {
-      return exact;
-    }
-    for (const [keyword, category] of CATEGORY_MATCHERS) {
-      if (lower.includes(keyword)) {
-        return category;
-      }
-    }
-  }
-  return 'other';
-}
+import { FTS_FALLBACK, FTS_MIN_MATCH_LENGTH, FTS_TOKENIZER, LIMITS } from './constants.js';
 
 export const docTagSchema = z.string().trim().min(1).max(LIMITS.tagLengthMax);
 export const docTagsSchema = z
@@ -59,12 +9,45 @@ export const docTagsSchema = z
     message: '标签不能重复（不区分大小写）',
   });
 
+/**
+ * Multi-tag query filter. Accepts either a comma-separated string (e.g.
+ * `?tags=AI,科研`) or repeated parameters (`?tags=AI&tags=科研`); Fastify's
+ * default parser yields a string for the former and an array for the latter.
+ * Empty segments are ignored, duplicates are removed case-insensitively, and
+ * the parsed output is always `string[] | undefined`.
+ */
+export const docTagsQuerySchema = z.preprocess((value) => {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  const values = Array.isArray(value) ? value : [value];
+  const output: string[] = [];
+  const seen = new Set<string>();
+  for (const item of values) {
+    if (typeof item !== 'string') {
+      return value;
+    }
+    for (const piece of item.split(',')) {
+      const trimmed = piece.trim();
+      if (trimmed === '') {
+        continue;
+      }
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      output.push(trimmed);
+    }
+  }
+  return output.length === 0 ? undefined : output;
+}, z.array(docTagSchema).max(LIMITS.tagsPerDocMax).optional());
+
 export const docFrontmatterInputSchema = z
   .object({
     title: z.string().trim().min(1).max(LIMITS.docTitleMax).optional(),
     tags: z.union([z.string().trim().max(2000), z.array(z.string().max(200)).max(100)]).optional(),
     date: z.union([z.string().trim().max(50), z.date()]).optional(),
-    category: z.string().trim().max(30).optional(),
     description: z.string().trim().max(4000).optional(),
   })
   .strip();
@@ -75,7 +58,6 @@ export const docFrontmatterSchema = z.object({
   title: z.string().min(1).max(LIMITS.docTitleMax).optional(),
   tags: docTagsSchema,
   date: z.string().max(50).nullable(),
-  category: docCategorySchema,
   description: z.string().max(4000).nullable(),
 });
 
@@ -133,7 +115,6 @@ export const docSummarySchema = z.object({
   path: z.string().min(1).max(1024),
   directory: z.string().min(1).max(1024),
   title: z.string().min(1).max(LIMITS.docTitleMax),
-  category: docCategorySchema,
   tags: z.array(docTagSchema).max(LIMITS.tagsPerDocMax),
   date: z.string().max(50).nullable(),
   description: z.string().max(4000).nullable(),
@@ -189,7 +170,7 @@ export const docListQuerySchema = z
       .optional(),
     directory: docDirectorySchema.optional(),
     tag: docTagSchema.optional(),
-    category: docCategorySchema.optional(),
+    tags: docTagsQuerySchema,
   })
   .strict()
   .superRefine((query, ctx) => {
@@ -236,14 +217,6 @@ export const reindexResponseSchema = z.object({
 
 export type ReindexResponse = z.infer<typeof reindexResponseSchema>;
 
-export const docCategoryCountsSchema = z.object({
-  research: z.number().int().nonnegative(),
-  course: z.number().int().nonnegative(),
-  literature: z.number().int().nonnegative(),
-  book: z.number().int().nonnegative(),
-  other: z.number().int().nonnegative(),
-});
-
 export const docFacetSchema = z.object({
   value: z.string(),
   count: z.number().int().nonnegative(),
@@ -252,7 +225,6 @@ export const docFacetSchema = z.object({
 export const docStatsSchema = z.object({
   totalDocs: z.number().int().nonnegative(),
   totalTags: z.number().int().nonnegative(),
-  byCategory: docCategoryCountsSchema,
   byDirectory: z.array(docFacetSchema),
   tags: z.array(docFacetSchema),
   lastIndexedAt: z.number().int().nonnegative().nullable(),

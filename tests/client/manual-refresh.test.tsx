@@ -6,7 +6,14 @@ import { useDocRepos, useDocStats } from '@client/api/docs';
 import { useHealth } from '@client/api/health';
 import { useProxyRoutes } from '@client/api/proxy';
 import { createQueryClient } from '@client/api/query-client';
-import { healthFixture, installApi, renderApp, reposResponse, statsFixture } from './test-utils';
+import {
+  healthFixture,
+  installApi,
+  renderApp,
+  repoCategoriesResponse,
+  reposResponse,
+  statsFixture,
+} from './test-utils';
 
 const emptyRoutes = {
   items: [],
@@ -91,6 +98,9 @@ describe('manual refresh only — no background polling', () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
       return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } };
     });
@@ -153,6 +163,9 @@ describe('manual refresh only — no background polling', () => {
     const requests = installApi((request) => {
       if (request.url === '/api/v1/health') return { body: healthFixture };
       if (request.url === '/api/v1/docs/repos') return { body: reposResponse };
+      if (request.url === '/api/v1/docs/repo-categories') {
+        return { body: repoCategoriesResponse };
+      }
       if (request.url === '/api/v1/docs/stats') return { body: statsFixture };
       return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'not found' } } };
     });

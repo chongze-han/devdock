@@ -27,10 +27,12 @@ import {
 import { DOC_TOOLS } from './tools/docs.js';
 import { PROXY_TOOLS } from './tools/proxy.js';
 import { SYSTEM_TOOLS } from './tools/system.js';
+import { TAXONOMY_TOOLS } from './tools/taxonomy.js';
 
-/** All MCP tools: 10 docs + 6 proxy + 1 system = 17. */
+/** All MCP tools: 10 docs + 14 taxonomy + 6 proxy + 1 system = 31. */
 export const MCP_TOOLS: readonly McpToolDefinition[] = [
   ...DOC_TOOLS,
+  ...TAXONOMY_TOOLS,
   ...PROXY_TOOLS,
   ...SYSTEM_TOOLS,
 ];
@@ -162,7 +164,8 @@ function createMcpServer(
     { name: APP_NAME, version: APP_VERSION },
     {
       capabilities: { tools: {} },
-      instructions: 'sciwork MCP：文档库、全文搜索、文档仓库来源与热更新代理路由工具。',
+      instructions:
+        'sciwork MCP：文档库、全文搜索、仓库分类与标签、文档仓库来源与热更新代理路由工具。',
     },
   );
 

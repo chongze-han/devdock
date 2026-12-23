@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { docCategoryCountsSchema, reindexResponseSchema } from './doc.js';
+import { reindexResponseSchema } from './doc.js';
+import { repoCategoryViewSchema, taxonomySlugSchema } from './taxonomy.js';
 
 export const docRepoProviderSchema = z.enum(['github', 'gitea']);
 export type DocRepoProvider = z.infer<typeof docRepoProviderSchema>;
@@ -12,6 +13,8 @@ export const docRepoNameSchema = z
 export const docRepoUrlInputSchema = z.string().trim().min(1).max(2048);
 
 export const docRepoRefInputSchema = z.string().trim().min(1).max(200);
+
+export const docRepoCategoryIdSchema = z.string().trim().min(1).max(100);
 
 export const docRepoDiscoverRequestSchema = z
   .object({
@@ -50,10 +53,28 @@ export const docRepoAddRequestSchema = z
     ref: docRepoRefInputSchema.optional(),
     title: z.string().trim().min(1).max(80).optional(),
     description: z.string().trim().max(500).optional(),
+    categoryId: docRepoCategoryIdSchema.nullable().optional(),
+    autoRegisterTags: z.boolean().optional(),
   })
   .strict();
 
 export type DocRepoAddRequest = z.infer<typeof docRepoAddRequestSchema>;
+
+export const docRepoUpdateRequestSchema = z
+  .object({
+    categoryId: docRepoCategoryIdSchema.nullable(),
+  })
+  .strict();
+
+export type DocRepoUpdateRequest = z.infer<typeof docRepoUpdateRequestSchema>;
+
+export const docRepoListQuerySchema = z
+  .object({
+    category: taxonomySlugSchema.optional(),
+  })
+  .strict();
+
+export type DocRepoListQuery = z.infer<typeof docRepoListQuerySchema>;
 
 export const docRepoFolderSchema = z.object({
   /** Relative folder path within the selected docs root. */
@@ -67,8 +88,6 @@ export const docRepoFolderSchema = z.object({
 });
 
 export type DocRepoFolder = z.infer<typeof docRepoFolderSchema>;
-
-export const docRepoCategoryCountsSchema = docCategoryCountsSchema;
 
 export const docRepoViewSchema = z.object({
   name: docRepoNameSchema,
@@ -86,11 +105,12 @@ export const docRepoViewSchema = z.object({
   lastSyncedAt: z.number().int().nonnegative().nullable(),
   lastCommit: z.string().nullable(),
   syncError: z.string().nullable(),
+  category: repoCategoryViewSchema.nullable(),
+  autoRegisterTags: z.boolean(),
   counts: z.object({
     docs: z.number().int().nonnegative(),
     folders: z.number().int().nonnegative(),
     tags: z.number().int().nonnegative(),
-    categories: docRepoCategoryCountsSchema,
   }),
   folders: z.array(docRepoFolderSchema).max(5000),
   rootDocs: z.number().int().nonnegative(),

@@ -14,6 +14,7 @@ import { openDatabase, type DatabaseHandle } from '@server/core/db/index.js';
 import { AppError, NotFoundError } from '@server/core/errors/index.js';
 import { collectDocStats, createDocIndexer, scanRoot } from '@server/core/indexing/index.js';
 import type { DocIndexer, IndexerLogger } from '@server/core/indexing/index.js';
+import { refreshRepoDocsTags } from '@server/core/taxonomy/index.js';
 
 const NOW = 1_700_000_000_000;
 const tempDirs: string[] = [];
@@ -25,8 +26,8 @@ interface DocRow {
   rel_path: string;
   directory: string;
   title: string;
-  category: string;
   tags: string;
+  raw_tags: string;
   date: string | null;
   description: string | null;
   frontmatter: string;
@@ -54,6 +55,7 @@ interface RepoInput {
   folder?: string;
   addedAt?: number;
   description?: string;
+  autoRegisterTags?: boolean;
 }
 
 interface Env {
@@ -120,8 +122,9 @@ function insertRepoRow(handle: DatabaseHandle, input: RepoInput, addedAt: number
     .prepare(
       `INSERT INTO doc_repos
         (name, title, description, provider, host, owner, repo, prefix, clone_url, source_url, ref,
-         folder, added_at, updated_at, last_synced_at, last_commit, sync_error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         folder, category_id, auto_register_tags, added_at, updated_at, last_synced_at, last_commit,
+         sync_error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.name,
@@ -136,6 +139,8 @@ function insertRepoRow(handle: DatabaseHandle, input: RepoInput, addedAt: number
       `https://github.com/owner/${input.name}`,
       null,
       folder,
+      null,
+      input.autoRegisterTags === false ? 0 : 1,
       addedAt,
       addedAt,
       null,
@@ -420,15 +425,14 @@ describe('DocIndexer: repository sources, folder structure and stats', () => {
     expect(projectRow.rel_path).toBe('research/project-alpha.md');
     expect(projectRow.directory).toBe('alpha/research');
     expect(projectRow.title).toBe('项目 Alpha');
-    expect(projectRow.category).toBe('research');
     expect(JSON.parse(projectRow.tags) as string[]).toEqual(['AI', '科研']);
+    expect(JSON.parse(projectRow.raw_tags) as string[]).toEqual(['AI', '科研']);
     expect(projectRow.date).toBe('2026-01-05T00:00:00.000Z');
     expect(projectRow.description).toBe('项目描述');
     expect(JSON.parse(projectRow.frontmatter) as unknown).toEqual({
       title: '项目 Alpha',
       tags: ['AI', '科研'],
       date: '2026-01-05T00:00:00.000Z',
-      category: 'research',
       description: '项目描述',
     });
     expect(JSON.parse(projectRow.toc) as unknown).toEqual([
@@ -450,7 +454,8 @@ describe('DocIndexer: repository sources, folder structure and stats', () => {
     expect(alphaReadme.rel_path).toBe('README.md');
     expect(alphaReadme.directory).toBe('alpha');
     expect(alphaReadme.title).toBe('Alpha 首页');
-    expect(alphaReadme.category).toBe('other');
+    expect(JSON.parse(alphaReadme.tags) as string[]).toEqual([]);
+    expect(JSON.parse(alphaReadme.raw_tags) as string[]).toEqual([]);
 
     const betaTop = getDoc(handle, 'beta/top.md')!;
     expect(betaTop.root_name).toBe('beta');
@@ -481,13 +486,7 @@ describe('DocIndexer: repository sources, folder structure and stats', () => {
     expect('roots' in stats).toBe(false);
     expect(stats.totalDocs).toBe(6);
     expect(stats.totalTags).toBe(2);
-    expect(stats.byCategory).toEqual({
-      research: 2,
-      course: 0,
-      literature: 0,
-      book: 0,
-      other: 4,
-    });
+    expect(stats).not.toHaveProperty('byCategory');
     expect(stats.byDirectory).toEqual([
       { value: 'alpha', count: 1 },
       { value: 'alpha/research', count: 1 },
@@ -554,6 +553,117 @@ describe('DocIndexer: repository sources, folder structure and stats', () => {
     expect(one.unchanged).toBe(1);
     expect(one.removed).toBe(0);
     expect(one.total).toBe(3);
+  });
+});
+
+describe('DocIndexer: repository tag taxonomy', () => {
+  it('auto-registers tags on first index by default, ignores category and records events', async () => {
+    const env = await createEnv();
+    await env.addRepo({ name: 'alpha', folder: 'docs' });
+    await env.writeDoc(
+      'alpha',
+      'a.md',
+      '---\ntags: [AI, 科研]\ncategory: [true]\n---\n# A\n\nbody\n',
+    );
+    const result = await env.indexer.reindex();
+    expect(result.errors).toEqual([]);
+    const row = getDoc(env.handle, 'alpha/a.md')!;
+    expect(JSON.parse(row.tags) as string[]).toEqual(['AI', '科研']);
+    expect(JSON.parse(row.raw_tags) as string[]).toEqual(['AI', '科研']);
+    expect(JSON.parse(row.frontmatter) as unknown).toEqual({
+      tags: ['AI', '科研'],
+      date: null,
+      description: null,
+    });
+    const tags = env.handle.sqlite
+      .prepare('SELECT slug, name, deleted_at FROM repo_tags ORDER BY slug')
+      .all() as Array<{ slug: string; name: string; deleted_at: number | null }>;
+    expect(tags.map((tag) => [tag.slug, tag.name, tag.deleted_at])).toEqual([
+      ['ai', 'AI', null],
+      ['科研', '科研', null],
+    ]);
+    const events = env.handle.sqlite
+      .prepare(
+        "SELECT action, repo_name, summary FROM taxonomy_events WHERE repo_name = 'alpha' ORDER BY rowid",
+      )
+      .all() as Array<{ action: string; repo_name: string; summary: string }>;
+    expect(events.map((event) => event.action)).toEqual([
+      'repo_tag_auto_registered',
+      'repo_tag_auto_registered',
+    ]);
+    expect(events.every((event) => event.repo_name === 'alpha' && event.summary.length > 0)).toBe(
+      true,
+    );
+  });
+
+  it('ignores undefined tags when autoRegisterTags is false and resolves them after refresh', async () => {
+    const env = await createEnv();
+    await env.addRepo({ name: 'alpha', folder: 'docs', autoRegisterTags: false });
+    await env.writeDoc('alpha', 'a.md', '---\ntags: [AI, 科研]\n---\n# A\n\nbody\n');
+    await env.indexer.reindex();
+    const row = getDoc(env.handle, 'alpha/a.md')!;
+    expect(JSON.parse(row.tags) as string[]).toEqual([]);
+    expect(JSON.parse(row.raw_tags) as string[]).toEqual(['AI', '科研']);
+    expect(JSON.parse(row.frontmatter) as unknown).toEqual({
+      tags: [],
+      date: null,
+      description: null,
+    });
+    expect(env.handle.sqlite.prepare('SELECT COUNT(*) AS count FROM repo_tags').get()).toEqual({
+      count: 0,
+    });
+    expect(
+      env.handle.sqlite.prepare('SELECT COUNT(*) AS count FROM taxonomy_events').get(),
+    ).toEqual({ count: 0 });
+
+    env.handle.sqlite
+      .prepare(
+        `INSERT INTO repo_tags
+          (id, repo_name, slug, name, color, created_at, updated_at, deleted_at)
+         VALUES ('t-ai', 'alpha', 'ai', 'AI', NULL, ?, ?, NULL)`,
+      )
+      .run(NOW, NOW);
+    expect(refreshRepoDocsTags(env.handle.sqlite, 'alpha', NOW)).toMatchObject({
+      scanned: 1,
+      updated: 1,
+    });
+    const updated = getDoc(env.handle, 'alpha/a.md')!;
+    expect(JSON.parse(updated.tags) as string[]).toEqual(['AI']);
+    expect(JSON.parse(updated.raw_tags) as string[]).toEqual(['AI', '科研']);
+    expect((JSON.parse(updated.frontmatter) as { tags: string[] }).tags).toEqual(['AI']);
+    const fts = env.handle.sqlite
+      .prepare('SELECT tags FROM docs_fts WHERE doc_id = ?')
+      .get('alpha/a.md') as { tags: string };
+    expect(fts.tags).toBe(JSON.stringify(['AI']));
+    expect(refreshRepoDocsTags(env.handle.sqlite, 'alpha', NOW)).toMatchObject({
+      scanned: 1,
+      updated: 0,
+    });
+  });
+
+  it('never auto-revives tombstoned tags during reindex or refresh', async () => {
+    const env = await createEnv();
+    await env.addRepo({ name: 'alpha', folder: 'docs' });
+    await env.writeDoc('alpha', 'a.md', '---\ntags: [old, keep]\n---\n# A\n\nbody\n');
+    await env.indexer.reindex();
+    env.handle.sqlite
+      .prepare("UPDATE repo_tags SET deleted_at = ? WHERE repo_name = 'alpha' AND slug = 'old'")
+      .run(NOW);
+    await env.writeDoc('alpha', 'b.md', '---\ntags: [old, new]\n---\n# B\n\nbody b\n');
+    await env.indexer.reindex();
+    const b = getDoc(env.handle, 'alpha/b.md')!;
+    expect(JSON.parse(b.tags) as string[]).toEqual(['new']);
+    expect(JSON.parse(b.raw_tags) as string[]).toEqual(['old', 'new']);
+    const oldTag = env.handle.sqlite
+      .prepare("SELECT deleted_at FROM repo_tags WHERE repo_name = 'alpha' AND slug = 'old'")
+      .get() as { deleted_at: number | null };
+    expect(oldTag.deleted_at).toBe(NOW);
+    const activeNames = env.handle.sqlite
+      .prepare(
+        "SELECT name FROM repo_tags WHERE repo_name = 'alpha' AND deleted_at IS NULL ORDER BY slug",
+      )
+      .all() as Array<{ name: string }>;
+    expect(activeNames.map((entry) => entry.name).sort()).toEqual(['keep', 'new']);
   });
 });
 
@@ -735,7 +845,7 @@ describe('DocIndexer: source removal and empty repositories', () => {
     handle.sqlite
       .prepare(
         `INSERT INTO docs
-          (id, root_name, rel_path, directory, title, category, tags, date, description, frontmatter,
+          (id, root_name, rel_path, directory, title, tags, raw_tags, date, description, frontmatter,
            html, toc, excerpt, body_text, content_hash, mtime_ms, size, indexed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -745,11 +855,11 @@ describe('DocIndexer: source removal and empty repositories', () => {
         'old.md',
         'ghost',
         'Ghost',
-        'other',
+        '[]',
         '[]',
         null,
         null,
-        JSON.stringify({ tags: [], date: null, category: 'other', description: null }),
+        JSON.stringify({ tags: [], date: null, description: null }),
         '<p>ghost-token</p>',
         '[]',
         'ghost-token',
@@ -1106,7 +1216,6 @@ describe('DocIndexer: deletion and error isolation', () => {
     await env.writeDoc('sample', 'bad-title.md', '---\ntitle: 123\n---\n# Bad Title\n');
     await env.writeDoc('sample', 'bad-js.md', "---js\nreturn { title: 'pwn' };\n---\n# Bad JS\n");
     await env.writeDoc('sample', 'oversized.md', `# Big\n\n${'超'.repeat(2000)}\n`);
-    await env.writeDoc('sample', 'bad-category-bool.md', '---\ncategory: [true]\n---\n# Bad\n');
     const { handle, indexer } = env;
 
     const result = await indexer.reindex();
@@ -1114,7 +1223,6 @@ describe('DocIndexer: deletion and error isolation', () => {
     expect(result.indexed).toBe(2);
     expect(result.total).toBe(2);
     expect(result.errors.map((error) => error.id)).toEqual([
-      'sample/bad-category-bool.md',
       'sample/bad-js.md',
       'sample/bad-title.md',
       'sample/bad-yaml.md',
@@ -1131,10 +1239,9 @@ describe('DocIndexer: deletion and error isolation', () => {
     expect(errorById.get('sample/bad-yaml.md')).toMatch(/frontmatter/i);
     expect(errorById.get('sample/bad-title.md')).toMatch(/frontmatter/i);
     expect(errorById.get('sample/bad-js.md')).toMatch(/frontmatter/i);
-    expect(errorById.get('sample/bad-category-bool.md')).toMatch(/frontmatter/i);
     expect(errorById.get('sample/oversized.md')).toMatch(/超过大小限制/);
     const errorRows = getErrorRows(handle);
-    expect(errorRows).toHaveLength(5);
+    expect(errorRows).toHaveLength(4);
     for (const row of errorRows) {
       expect(row.root_name).toBe('sample');
       expect(row.error.length).toBeLessThanOrEqual(1000);
@@ -1150,7 +1257,6 @@ describe('DocIndexer: deletion and error isolation', () => {
     const second = await indexer.reindex();
     expect(second.indexed).toBe(1);
     expect(second.errors.map((error) => error.id)).toEqual([
-      'sample/bad-category-bool.md',
       'sample/bad-js.md',
       'sample/bad-yaml.md',
       'sample/oversized.md',
@@ -1173,12 +1279,11 @@ describe('DocIndexer: deletion and error isolation', () => {
     await env.writeDoc('sample', 'good1.md', '# Good 1 again\n\ngood-one-again\n');
     await env.writeDoc('sample', 'bad-yaml.md', '# OK yaml\n\nfixed-yaml\n');
     await env.writeDoc('sample', 'bad-js.md', '# OK js\n\nfixed-js\n');
-    await env.writeDoc('sample', 'bad-category-bool.md', '# OK cat\n\nfixed-cat\n');
     await env.writeDoc('sample', 'oversized.md', '# Small\n\nfixed-size\n');
     const fourth = await indexer.reindex();
     expect(fourth.errors).toEqual([]);
-    expect(fourth.indexed).toBe(5);
-    expect(fourth.total).toBe(7);
+    expect(fourth.indexed).toBe(4);
+    expect(fourth.total).toBe(6);
     expect(getErrorRows(handle)).toEqual([]);
     expect((await indexer.getStats()).errors).toEqual([]);
     expect(ftsDocIds(handle, 'good-one-again')).toEqual(['sample/good1.md']);

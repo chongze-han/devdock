@@ -61,6 +61,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
     trustProxy: false,
     bodyLimit: API_BODY_LIMIT,
+    // Route params are validated with zod (taxonomy/repo/route ids max 100 chars).
+    // Give the router headroom so an overlong :id still reaches the handler and
+    // receives a unified 400 VALIDATION_ERROR instead of Fastify's 414.
+    routerOptions: { maxParamLength: 1024 },
     // Close idle keep-alive sockets on app.close() so SIGTERM does not hang
     // waiting for browsers/API clients that keep connections open.
     forceCloseConnections: 'idle',
@@ -141,7 +145,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       tags: [
         { name: 'system', description: '健康检查' },
         { name: 'docs', description: 'Markdown 文档库与资源' },
-        { name: 'repos', description: 'GitHub / Gitea 文档仓库来源管理' },
+        { name: 'repos', description: 'GitHub / Gitea 文档仓库来源、仓库分类与标签管理' },
         { name: 'search', description: '中文全文搜索（FTS5 trigram + LIKE 回退）' },
         { name: 'proxy', description: '动态反向代理路由管理（热生效）' },
       ],

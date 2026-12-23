@@ -5,6 +5,7 @@ import type {
   DocRepoDeleteResponse,
   DocRepoDiscoverRequest,
   DocRepoDiscoverResponse,
+  DocRepoListQuery,
   DocRepoView,
   DocRepoSyncResponse,
   DocStats,
@@ -12,8 +13,21 @@ import type {
   ProxyRouteCreate,
   ProxyRouteView,
   ReindexResponse,
+  RepoCategoryCreateInput,
+  RepoCategoryDeleteResponse,
+  RepoCategoryListQuery,
+  RepoCategoryUpdateInput,
+  RepoCategoryView,
+  RepoTagCreateInput,
+  RepoTagDiscoverResponse,
+  RepoTagImportRequest,
+  RepoTagImportResponse,
+  RepoTagListQuery,
+  RepoTagUpdateInput,
+  RepoTagView,
   SearchQuery,
   SearchResponse,
+  TaxonomyEvent,
 } from '@shared/index.js';
 import type { Logger } from 'pino';
 import type { FeatureServices } from '../feature-services.js';
@@ -44,17 +58,44 @@ export interface SearchEngineLike {
 
 /**
  * Port over the core DocRepoManager: GitHub/Gitea repository document sources
- * (discover / add / list / get / sync / remove) plus the dynamic list of source
- * roots used to validate doc details and assets. Read methods may be sync or
- * async in core; the server awaits them through Promise.resolve.
+ * (discover / add / list / get / sync / remove), the repository category
+ * dictionary, per-repository tag definitions, taxonomy history and the dynamic
+ * list of source roots used to validate doc details and assets. Read/taxonomy
+ * methods may be sync or async in core; the server awaits them through
+ * Promise.resolve. Core AppErrors (REPO_NOT_FOUND / CATEGORY_NOT_FOUND /
+ * TAG_NOT_FOUND / conflicts) are propagated unchanged to HTTP and MCP.
  */
 export interface RepoManagerLike {
   discover(input: DocRepoDiscoverRequest): Promise<DocRepoDiscoverResponse>;
   add(input: DocRepoAddRequest): Promise<DocRepoView>;
-  list(): DocRepoView[] | Promise<DocRepoView[]>;
+  list(query?: DocRepoListQuery): DocRepoView[] | Promise<DocRepoView[]>;
   get(name: string): DocRepoView | undefined | Promise<DocRepoView | undefined>;
   sync(name: string): Promise<DocRepoSyncResponse>;
   remove(name: string): Promise<DocRepoDeleteResponse>;
+  updateCategory(name: string, categoryId: string | null): DocRepoView | Promise<DocRepoView>;
+  listCategories(options?: RepoCategoryListQuery): RepoCategoryView[] | Promise<RepoCategoryView[]>;
+  createCategory(input: RepoCategoryCreateInput): RepoCategoryView | Promise<RepoCategoryView>;
+  updateCategoryDef(
+    id: string,
+    input: RepoCategoryUpdateInput,
+  ): RepoCategoryView | Promise<RepoCategoryView>;
+  deleteCategory(id: string): RepoCategoryDeleteResponse | Promise<RepoCategoryDeleteResponse>;
+  restoreCategory(id: string): RepoCategoryView | Promise<RepoCategoryView>;
+  listTags(name: string, options?: RepoTagListQuery): RepoTagView[] | Promise<RepoTagView[]>;
+  createTag(name: string, input: RepoTagCreateInput): RepoTagView | Promise<RepoTagView>;
+  updateTag(
+    name: string,
+    id: string,
+    input: RepoTagUpdateInput,
+  ): RepoTagView | Promise<RepoTagView>;
+  deleteTag(name: string, id: string): RepoTagView | Promise<RepoTagView>;
+  restoreTag(name: string, id: string): RepoTagView | Promise<RepoTagView>;
+  discoverTags(name: string): RepoTagDiscoverResponse | Promise<RepoTagDiscoverResponse>;
+  importTags(
+    name: string,
+    input: RepoTagImportRequest,
+  ): RepoTagImportResponse | Promise<RepoTagImportResponse>;
+  history(name?: string, limit?: number): TaxonomyEvent[] | Promise<TaxonomyEvent[]>;
   listSourceRoots(): RepoSourceRoot[] | Promise<RepoSourceRoot[]>;
 }
 

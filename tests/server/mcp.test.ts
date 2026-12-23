@@ -4,10 +4,18 @@ import {
   APP_VERSION,
   proxyRouteCreateSchema,
   type DocListResponse,
+  type DocRepoListResponse,
   type ProxyRouteView,
   type ProxyRoutesResponse,
   type ProxyWhitelist,
+  type RepoCategoryListResponse,
+  type RepoCategoryView,
+  type RepoTagDiscoverResponse,
+  type RepoTagImportResponse,
+  type RepoTagListResponse,
+  type RepoTagView,
   type SearchResponse,
+  type TaxonomyHistoryResponse,
 } from '@shared/index.js';
 import { buildGateway } from '@server/gateway/index.js';
 import {
@@ -45,6 +53,20 @@ const EXPECTED_TOOL_NAMES = [
   'add_doc_repo',
   'sync_doc_repo',
   'remove_doc_repo',
+  'list_repo_categories',
+  'create_repo_category',
+  'update_repo_category',
+  'delete_repo_category',
+  'restore_repo_category',
+  'set_repo_category',
+  'list_repo_tags',
+  'create_repo_tag',
+  'update_repo_tag',
+  'delete_repo_tag',
+  'restore_repo_tag',
+  'discover_repo_tags',
+  'import_repo_tags',
+  'list_taxonomy_history',
   'list_proxy_routes',
   'get_proxy_route',
   'create_proxy_route',
@@ -401,14 +423,14 @@ describe('MCP gateway endpoint: transport and auth', () => {
 
     const list = await rpc<ToolListResult>(base, 'tools/list', {}, { id: 2, token: null });
     expect(list.res.status).toBe(200);
-    expect(list.body.result?.tools).toHaveLength(17);
+    expect(list.body.result?.tools).toHaveLength(31);
 
     const ping = await rpc(base, 'ping', undefined, { id: 3, token: null });
     expect(ping.res.status).toBe(200);
     expect(ping.body.result).toEqual({});
   });
 
-  it('initializes, accepts notifications/initialized, lists the 17 tools with JSON Schemas, and answers ping statelessly', async () => {
+  it('initializes, accepts notifications/initialized, lists the 31 tools with JSON Schemas, and answers ping statelessly', async () => {
     const { base } = await startMcpStack({ apiToken: TOKEN });
 
     const init = await rpc<InitializeResult>(base, 'initialize', INITIALIZE_PARAMS, { id: 1 });
@@ -430,10 +452,10 @@ describe('MCP gateway endpoint: transport and auth', () => {
     const list = await rpc<ToolListResult>(base, 'tools/list', {}, { id: 2 });
     expect(list.res.status).toBe(200);
     const tools = list.body.result?.tools ?? [];
-    expect(tools).toHaveLength(17);
+    expect(tools).toHaveLength(31);
     expect(tools.map((tool) => tool.name)).toEqual([...EXPECTED_TOOL_NAMES]);
     expect([...MCP_TOOL_NAMES]).toEqual([...EXPECTED_TOOL_NAMES]);
-    expect(new Set(tools.map((tool) => tool.name)).size).toBe(17);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(31);
 
     for (const tool of tools) {
       expect(tool.description, tool.name).toEqual(expect.any(String));
@@ -452,7 +474,28 @@ describe('MCP gateway endpoint: transport and auth', () => {
     expect(searchSchema?.properties?.pageSize).toMatchObject({ type: 'integer', default: 20 });
     const listSchema = byName.get('list_docs')?.inputSchema;
     expect(listSchema?.properties?.folder).toBeDefined();
+    expect(listSchema?.properties?.tags).toBeDefined();
+    expect(listSchema?.properties?.category).toBeUndefined();
+    expect(byName.get('search_docs')?.inputSchema.properties?.tags).toBeDefined();
+    expect(byName.get('search_docs')?.inputSchema.properties?.category).toBeUndefined();
+    expect(byName.get('list_doc_repos')?.inputSchema.properties?.category).toBeDefined();
     expect(byName.get('get_doc')?.inputSchema.required).toEqual(['id']);
+    expect(
+      byName.get('list_repo_categories')?.inputSchema.properties?.includeDeleted,
+    ).toBeDefined();
+    expect(byName.get('create_repo_category')?.inputSchema.required).toEqual(['name']);
+    expect(byName.get('update_repo_category')?.inputSchema.required).toEqual(['id']);
+    expect(byName.get('delete_repo_category')?.inputSchema.required).toEqual(['id']);
+    expect(byName.get('restore_repo_category')?.inputSchema.required).toEqual(['id']);
+    expect(byName.get('set_repo_category')?.inputSchema.required).toEqual(['name', 'categoryId']);
+    expect(byName.get('list_repo_tags')?.inputSchema.required).toEqual(['repo']);
+    expect(byName.get('create_repo_tag')?.inputSchema.required).toEqual(['repo', 'name']);
+    expect(byName.get('update_repo_tag')?.inputSchema.required).toEqual(['repo', 'id']);
+    expect(byName.get('delete_repo_tag')?.inputSchema.required).toEqual(['repo', 'id']);
+    expect(byName.get('restore_repo_tag')?.inputSchema.required).toEqual(['repo', 'id']);
+    expect(byName.get('discover_repo_tags')?.inputSchema.required).toEqual(['repo']);
+    expect(byName.get('import_repo_tags')?.inputSchema.required).toEqual(['repo', 'names']);
+    expect(byName.get('list_taxonomy_history')?.inputSchema.properties?.limit).toBeDefined();
     expect(byName.get('get_proxy_route')?.inputSchema.required).toEqual(['id']);
     const updateSchema = byName.get('update_proxy_route')?.inputSchema;
     expect(updateSchema?.required).toEqual(expect.arrayContaining(['id', 'route']));
@@ -595,7 +638,6 @@ describe('MCP docs tools (tools/call)', () => {
         {
           id: 'sample/guide.md',
           title: 'Guide',
-          category: 'other',
           tags: [],
           date: null,
           directory: 'sample',
@@ -705,6 +747,436 @@ describe('MCP docs tools (tools/call)', () => {
     expect(missing.result?.isError).toBe(true);
     expect(toolText(missing.result)).toContain('REPO_NOT_FOUND');
     expect(toolText(missing.result)).not.toContain('stack');
+  });
+
+  it('list_docs/search_docs filter by tags AND (no category) and list_doc_repos filters by category', async () => {
+    const { t, base } = await startMcpStack({
+      apiToken: TOKEN,
+      seed: [
+        makeDocRow({ id: 'sample/guide.md', title: 'Guide', tags: ['ai', 'ml'] }),
+        makeDocRow({ id: 'sample/other.md', title: 'Other', tags: ['ai'] }),
+        makeDocRow({ id: 'sample/math.md', title: 'Math', tags: ['ai', 'math'] }),
+      ],
+    });
+
+    const listBoth = await callTool(base, 'list_docs', { tags: ['ai', 'ml'] }, { id: 26 });
+    expect(listBoth.result?.isError).toBeUndefined();
+    expect((toolPayload(listBoth.result) as DocListResponse).items.map((item) => item.id)).toEqual([
+      'sample/guide.md',
+    ]);
+
+    const listComma = await callTool(base, 'list_docs', { tags: 'ai,math' }, { id: 27 });
+    expect(listComma.result?.isError).toBeUndefined();
+    expect((toolPayload(listComma.result) as DocListResponse).items.map((item) => item.id)).toEqual(
+      ['sample/math.md'],
+    );
+
+    const listNone = await callTool(base, 'list_docs', { tags: ['ai', 'reading'] }, { id: 28 });
+    expect(listNone.result?.isError).toBeUndefined();
+    expect((toolPayload(listNone.result) as DocListResponse).total).toBe(0);
+
+    const removedCategoryFilter = await callTool(
+      base,
+      'list_docs',
+      { category: 'research' },
+      { id: 29 },
+    );
+    expect(removedCategoryFilter.result?.isError).toBe(true);
+    expect(toolText(removedCategoryFilter.result)).toContain('参数校验失败');
+    expect(toolText(removedCategoryFilter.result)).toContain('category');
+
+    const searchTags = await callTool(
+      base,
+      'search_docs',
+      { q: 'guide', tags: ['AI', 'ml'] },
+      { id: 30 },
+    );
+    expect(searchTags.result?.isError).toBeUndefined();
+    expect(t.search.calls.at(-1)).toMatchObject({ q: 'guide', tags: ['AI', 'ml'] });
+
+    const searchComma = await callTool(
+      base,
+      'search_docs',
+      { q: 'x', tags: 'ai,math' },
+      { id: 31 },
+    );
+    expect(searchComma.result?.isError).toBeUndefined();
+    expect(t.search.calls.at(-1)).toMatchObject({ tags: ['ai', 'math'] });
+
+    const searchRemovedCategory = await callTool(
+      base,
+      'search_docs',
+      { q: 'x', category: 'research' },
+      { id: 32 },
+    );
+    expect(searchRemovedCategory.result?.isError).toBe(true);
+    expect(toolText(searchRemovedCategory.result)).toContain('参数校验失败');
+
+    const software = t.repoManager.categories.find((category) => category.slug === 'software')!;
+    t.repoManager.repos = [
+      makeRepoView({ name: 'alpha', title: 'Alpha', category: software }),
+      makeRepoView({ name: 'beta', title: 'Beta' }),
+    ];
+    const filteredRepos = await callTool(
+      base,
+      'list_doc_repos',
+      { category: 'software' },
+      { id: 33 },
+    );
+    expect(filteredRepos.result?.isError).toBeUndefined();
+    expect(
+      (toolPayload(filteredRepos.result) as DocRepoListResponse).items.map((repo) => repo.name),
+    ).toEqual(['alpha']);
+
+    const unknownCategory = await callTool(
+      base,
+      'list_doc_repos',
+      { category: 'unknown' },
+      { id: 34 },
+    );
+    expect(unknownCategory.result?.isError).toBeUndefined();
+    expect(toolPayload(unknownCategory.result)).toEqual({ items: [] });
+
+    const badCategoryQuery = await callTool(base, 'list_doc_repos', { category: '' }, { id: 35 });
+    expect(badCategoryQuery.result?.isError).toBe(true);
+    expect(toolText(badCategoryQuery.result)).toContain('参数校验失败');
+  });
+});
+
+describe('MCP taxonomy tools (tools/call)', () => {
+  it('calls the shared services for categories, repo assignment, tags, discover/import and history', async () => {
+    const { t, base } = await startMcpStack({ apiToken: TOKEN });
+    t.repoManager.repos = [makeRepoView({ name: 'sample', title: 'Sample' })];
+
+    const initialCategories = await callTool(base, 'list_repo_categories', {}, { id: 41 });
+    expect(initialCategories.result?.isError).toBeUndefined();
+    const initialPayload = toolPayload(initialCategories.result) as RepoCategoryListResponse;
+    expect(initialPayload.items.map((category) => category.id)).toEqual([
+      'repo-cat-research',
+      'repo-cat-software',
+      'repo-cat-course',
+    ]);
+    expect(t.repoManager.calls).toContainEqual({ method: 'listCategories', args: [{}] });
+
+    const createdCategory = await callTool(
+      base,
+      'create_repo_category',
+      { name: ' 实验室 文档 ', color: '#ABCDEF', sortOrder: 5 },
+      { id: 42 },
+    );
+    expect(createdCategory.result?.isError).toBeUndefined();
+    const category = toolPayload(createdCategory.result) as RepoCategoryView;
+    expect(category).toMatchObject({
+      slug: '实验室 文档',
+      name: '实验室 文档',
+      color: '#ABCDEF',
+      sortOrder: 5,
+      repoCount: 0,
+    });
+
+    const updatedCategory = await callTool(
+      base,
+      'update_repo_category',
+      { id: category.id, name: '实验室 笔记', color: null, sortOrder: 1 },
+      { id: 43 },
+    );
+    expect(updatedCategory.result?.isError).toBeUndefined();
+    expect(toolPayload(updatedCategory.result)).toMatchObject({
+      id: category.id,
+      slug: '实验室 笔记',
+      name: '实验室 笔记',
+      color: null,
+      sortOrder: 1,
+    });
+
+    const assigned = await callTool(
+      base,
+      'set_repo_category',
+      { name: 'sample', categoryId: category.id },
+      { id: 44 },
+    );
+    expect(assigned.result?.isError).toBeUndefined();
+    expect(toolPayload(assigned.result)).toMatchObject({
+      name: 'sample',
+      category: { id: category.id, name: '实验室 笔记', repoCount: 1 },
+    });
+    expect(t.repoManager.calls).toContainEqual({
+      method: 'updateCategory',
+      args: ['sample', category.id],
+    });
+
+    const filteredRepos = await callTool(
+      base,
+      'list_doc_repos',
+      { category: '实验室 笔记' },
+      { id: 45 },
+    );
+    expect(filteredRepos.result?.isError).toBeUndefined();
+    expect(
+      (toolPayload(filteredRepos.result) as DocRepoListResponse).items.map((repo) => repo.name),
+    ).toEqual(['sample']);
+
+    const cleared = await callTool(
+      base,
+      'set_repo_category',
+      { name: 'sample', categoryId: null },
+      { id: 46 },
+    );
+    expect(cleared.result?.isError).toBeUndefined();
+    expect(toolPayload(cleared.result)).toMatchObject({ name: 'sample', category: null });
+
+    // Re-assign so delete reports clearedRepos: 1.
+    await callTool(
+      base,
+      'set_repo_category',
+      { name: 'sample', categoryId: category.id },
+      { id: 47 },
+    );
+    const deletedCategory = await callTool(
+      base,
+      'delete_repo_category',
+      { id: category.id },
+      { id: 48 },
+    );
+    expect(deletedCategory.result?.isError).toBeUndefined();
+    expect(toolPayload(deletedCategory.result)).toEqual({
+      id: category.id,
+      deleted: true,
+      clearedRepos: 1,
+    });
+    expect(t.repoManager.repos[0]?.category).toBeNull();
+
+    const activeCategories = await callTool(base, 'list_repo_categories', {}, { id: 50 });
+    expect(
+      (toolPayload(activeCategories.result) as RepoCategoryListResponse).items.some(
+        (item) => item.id === category.id,
+      ),
+    ).toBe(false);
+    const allCategories = await callTool(
+      base,
+      'list_repo_categories',
+      { includeDeleted: true },
+      { id: 51 },
+    );
+    expect(
+      (toolPayload(allCategories.result) as RepoCategoryListResponse).items.find(
+        (item) => item.id === category.id,
+      )?.deletedAt,
+    ).toEqual(expect.any(Number));
+
+    const restoredCategory = await callTool(
+      base,
+      'restore_repo_category',
+      { id: category.id },
+      { id: 52 },
+    );
+    expect(restoredCategory.result?.isError).toBeUndefined();
+    expect(toolPayload(restoredCategory.result)).toMatchObject({
+      id: category.id,
+      deletedAt: null,
+    });
+
+    // --- Tags ---
+    t.repoManager.discoverTagsResult = {
+      unknown: [{ name: 'Alpha', slug: 'alpha', docCount: 2 }],
+    };
+    const emptyTags = await callTool(base, 'list_repo_tags', { repo: 'sample' }, { id: 53 });
+    expect(emptyTags.result?.isError).toBeUndefined();
+    expect(toolPayload(emptyTags.result)).toEqual({ items: [] });
+
+    const createdTag = await callTool(
+      base,
+      'create_repo_tag',
+      { repo: 'sample', name: 'AI', color: '#0969da' },
+      { id: 54 },
+    );
+    expect(createdTag.result?.isError).toBeUndefined();
+    const tag = toolPayload(createdTag.result) as RepoTagView;
+    expect(tag).toMatchObject({
+      repoName: 'sample',
+      slug: 'ai',
+      name: 'AI',
+      color: '#0969da',
+      deletedAt: null,
+    });
+
+    const updatedTag = await callTool(
+      base,
+      'update_repo_tag',
+      { repo: 'sample', id: tag.id, name: '人工智能', color: null },
+      { id: 55 },
+    );
+    expect(updatedTag.result?.isError).toBeUndefined();
+    expect(toolPayload(updatedTag.result)).toMatchObject({
+      id: tag.id,
+      slug: '人工智能',
+      name: '人工智能',
+      color: null,
+    });
+
+    const discovered = await callTool(base, 'discover_repo_tags', { repo: 'sample' }, { id: 56 });
+    expect(discovered.result?.isError).toBeUndefined();
+    expect(toolPayload(discovered.result)).toEqual({
+      unknown: [{ name: 'Alpha', slug: 'alpha', docCount: 2 }],
+    } satisfies RepoTagDiscoverResponse);
+
+    const imported = await callTool(
+      base,
+      'import_repo_tags',
+      { repo: 'sample', names: ['ML', 'ml', 'bad,name'] },
+      { id: 57 },
+    );
+    expect(imported.result?.isError).toBeUndefined();
+    const importedPayload = toolPayload(imported.result) as RepoTagImportResponse;
+    expect(importedPayload.created.map((item) => item.name)).toEqual(['ML']);
+    expect(importedPayload.skipped).toEqual([
+      { name: 'ml', reason: 'duplicate' },
+      { name: 'bad,name', reason: 'invalid_name' },
+    ]);
+
+    const deletedTag = await callTool(
+      base,
+      'delete_repo_tag',
+      { repo: 'sample', id: tag.id },
+      { id: 58 },
+    );
+    expect(deletedTag.result?.isError).toBeUndefined();
+    expect(toolPayload(deletedTag.result)).toMatchObject({
+      id: tag.id,
+      deletedAt: expect.any(Number),
+    });
+
+    const activeTags = await callTool(base, 'list_repo_tags', { repo: 'sample' }, { id: 59 });
+    expect(
+      (toolPayload(activeTags.result) as RepoTagListResponse).items.some(
+        (item) => item.id === tag.id,
+      ),
+    ).toBe(false);
+    const allTags = await callTool(
+      base,
+      'list_repo_tags',
+      { repo: 'sample', includeDeleted: true },
+      { id: 60 },
+    );
+    expect(
+      (toolPayload(allTags.result) as RepoTagListResponse).items.find((item) => item.id === tag.id)
+        ?.deletedAt,
+    ).toEqual(expect.any(Number));
+
+    const restoredTag = await callTool(
+      base,
+      'restore_repo_tag',
+      { repo: 'sample', id: tag.id },
+      { id: 61 },
+    );
+    expect(restoredTag.result?.isError).toBeUndefined();
+    expect(toolPayload(restoredTag.result)).toMatchObject({ id: tag.id, deletedAt: null });
+
+    // --- History ---
+    const history = await callTool(
+      base,
+      'list_taxonomy_history',
+      { repo: 'sample', limit: 2 },
+      { id: 62 },
+    );
+    expect(history.result?.isError).toBeUndefined();
+    const historyPayload = toolPayload(history.result) as TaxonomyHistoryResponse;
+    expect(historyPayload.items).toHaveLength(2);
+    expect(historyPayload.items.every((event) => event.repoName === 'sample')).toBe(true);
+    expect(t.repoManager.calls).toContainEqual({ method: 'history', args: ['sample', 2] });
+  });
+
+  it('returns isError for invalid taxonomy arguments and business errors without leaking internals', async () => {
+    const { t, base } = await startMcpStack({ apiToken: TOKEN });
+    t.repoManager.repos = [makeRepoView({ name: 'sample', title: 'Sample' })];
+
+    const validationCases: Array<{ name: string; args: Record<string, unknown> }> = [
+      { name: 'create_repo_category', args: { name: '' } },
+      { name: 'create_repo_category', args: { name: 'bad,name' } },
+      { name: 'create_repo_category', args: { name: 'ok', extra: 1 } },
+      { name: 'update_repo_category', args: { name: 'x' } },
+      { name: 'delete_repo_category', args: {} },
+      { name: 'restore_repo_category', args: {} },
+      { name: 'set_repo_category', args: { name: 'sample' } },
+      { name: 'set_repo_category', args: { name: 'bad name', categoryId: null } },
+      { name: 'list_repo_tags', args: { repo: 'bad name' } },
+      { name: 'list_repo_tags', args: { repo: 'sample', includeDeleted: 'maybe' } },
+      { name: 'create_repo_tag', args: { repo: 'sample', name: 'bad,name' } },
+      { name: 'update_repo_tag', args: { repo: 'sample', id: 'x'.repeat(101) } },
+      { name: 'delete_repo_tag', args: { repo: 'sample' } },
+      { name: 'restore_repo_tag', args: { repo: 'sample', id: '' } },
+      { name: 'discover_repo_tags', args: {} },
+      { name: 'import_repo_tags', args: { repo: 'sample', names: [] } },
+      { name: 'list_taxonomy_history', args: { limit: 0 } },
+      { name: 'list_taxonomy_history', args: { repo: 'bad name' } },
+    ];
+
+    for (const entry of validationCases) {
+      const result = await callTool(base, entry.name, entry.args, { id: 70 });
+      expect(result.res.status, entry.name).toBe(200);
+      expect(result.result?.isError, `${entry.name} ${JSON.stringify(entry.args)}`).toBe(true);
+      expect(toolText(result.result), entry.name).toContain('参数校验失败');
+      expect(toolText(result.result), entry.name).not.toContain('stack');
+    }
+
+    const created = await callTool(
+      base,
+      'create_repo_tag',
+      { repo: 'sample', name: 'AI' },
+      { id: 71 },
+    );
+    expect(created.result?.isError).toBeUndefined();
+    const duplicateTag = await callTool(
+      base,
+      'create_repo_tag',
+      { repo: 'sample', name: 'ai' },
+      { id: 72 },
+    );
+    expect(duplicateTag.result?.isError).toBe(true);
+    expect(toolText(duplicateTag.result)).toContain('TAG_ALREADY_EXISTS');
+
+    const businessCases: Array<{ name: string; args: Record<string, unknown>; code: string }> = [
+      {
+        name: 'set_repo_category',
+        args: { name: 'missing', categoryId: null },
+        code: 'REPO_NOT_FOUND',
+      },
+      {
+        name: 'delete_repo_category',
+        args: { id: 'missing-id' },
+        code: 'CATEGORY_NOT_FOUND',
+      },
+      { name: 'list_repo_tags', args: { repo: 'missing' }, code: 'REPO_NOT_FOUND' },
+      {
+        name: 'delete_repo_tag',
+        args: { repo: 'sample', id: 'missing-id' },
+        code: 'TAG_NOT_FOUND',
+      },
+      {
+        name: 'restore_repo_tag',
+        args: { repo: 'sample', id: 'missing-id' },
+        code: 'TAG_NOT_FOUND',
+      },
+      {
+        name: 'discover_repo_tags',
+        args: { repo: 'missing' },
+        code: 'REPO_NOT_FOUND',
+      },
+      {
+        name: 'import_repo_tags',
+        args: { repo: 'missing', names: ['X'] },
+        code: 'REPO_NOT_FOUND',
+      },
+    ];
+    for (const entry of businessCases) {
+      const result = await callTool(base, entry.name, entry.args, { id: 73 });
+      expect(result.res.status, entry.name).toBe(200);
+      expect(result.result?.isError, entry.name).toBe(true);
+      expect(toolText(result.result), entry.name).toContain(entry.code);
+      expect(toolText(result.result), entry.name).not.toContain('stack');
+      expect(toolText(result.result), entry.name).not.toContain(t.ws.dataDir);
+      expect(toolText(result.result), entry.name).not.toContain(TOKEN);
+    }
   });
 });
 
@@ -975,7 +1447,7 @@ describe('MCP routing priority and prefix reservation', () => {
     expect(pingSlash.body.result).toEqual({});
 
     const list = await rpc<ToolListResult>(base, 'tools/list', {}, { id: 63 });
-    expect(list.body.result?.tools).toHaveLength(17);
+    expect(list.body.result?.tools).toHaveLength(31);
 
     // Even non-POST /mcp is answered by MCP (405), not by the root user route.
     const getMcp = await rawHttpRequest(base, {

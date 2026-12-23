@@ -52,4 +52,4 @@ export {
   type RepoSourceOverrides,
 } from './url.js';
 export { buildDocRepoView, buildRepoFolderTree } from './view.js';
-export type { RepoDocSummary, RepoFolderTree } from './view.js';
+export type { BuildDocRepoViewOptions, RepoDocSummary, RepoFolderTree } from './view.js';

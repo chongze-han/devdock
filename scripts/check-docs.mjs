@@ -3,12 +3,14 @@
  * sciwork 文档自检脚本（零第三方依赖，直接 `node scripts/check-docs.mjs` 运行）。
  *
  * 检查内容：
- *  1. docs/sample 下的 Markdown 数量、四类目录覆盖、frontmatter 字段与取值；
+ *  1. docs/sample 下的 Markdown 数量、frontmatter 字段与取值；
  *  2. 示例文档之间的相对 `.md` 链接、本地图片引用是否指向存在的文件；
  *  3. 示例文档是否使用了 GFM 表格 / 任务列表 / 代码块 / 引用；
  *  4. README.md 与 docs/guide/*.md 中的本地相对链接是否存在。
  *
- * 注意：这里使用轻量 frontmatter 解析（仅覆盖示例里用到的单行 YAML 写法）。
+ * 注意：旧文档分类（frontmatter `category`、路径推断、四类目录覆盖）已废弃并被索引器
+ * 忽略，本脚本不再校验；示例目录名只表示内容组织，不是产品分类。
+ * 这里使用轻量 frontmatter 解析（仅覆盖示例里用到的单行 YAML 写法）。
  * 真正的 YAML 合法性、渲染与 XSS 清洗由 src/server/core 的单测和真实索引验证。
  * 使用 `--verbose` 可以查看每个文件的检查详情。
  */
@@ -21,52 +23,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sampleRoot = join(root, 'docs', 'sample');
 const verbose = process.argv.includes('--verbose');
 
-/** 与 src/shared/constants.ts 的 DOC_CATEGORY_ALIASES 保持一致。 */
-const CATEGORY_ALIASES = {
-  research: 'research',
-  科研: 'research',
-  科研项目: 'research',
-  项目: 'research',
-  project: 'research',
-  course: 'course',
-  courses: 'course',
-  课程: 'course',
-  课程笔记: 'course',
-  本科: 'course',
-  研究生: 'course',
-  lecture: 'course',
-  notes: 'course',
-  literature: 'literature',
-  文献: 'literature',
-  文献库: 'literature',
-  paper: 'literature',
-  papers: 'literature',
-  references: 'literature',
-  book: 'book',
-  books: 'book',
-  图书: 'book',
-  书籍: 'book',
-  reading: 'book',
-  other: 'other',
-  其他: 'other',
-};
-
-const CATEGORY_MATCHERS = [
-  ['文献', 'literature'],
-  ['literature', 'literature'],
-  ['科研', 'research'],
-  ['research', 'research'],
-  ['课程', 'course'],
-  ['course', 'course'],
-  ['本科', 'course'],
-  ['研究生', 'course'],
-  ['图书', 'book'],
-  ['书籍', 'book'],
-  ['book', 'book'],
-];
-
-const REQUIRED_CATEGORIES = ['research', 'course', 'literature', 'book'];
-const SAMPLE_FIELDS = ['title', 'tags', 'date', 'category', 'description'];
+const SAMPLE_FIELDS = ['title', 'tags', 'date', 'description'];
 const ASSET_EXTENSIONS = new Set([
   '.svg',
   '.png',
@@ -211,23 +168,6 @@ function parseFrontmatter(markdown, file) {
   return { data, body };
 }
 
-function categoryFromPath(relPath) {
-  const segments = relPath.split('/').slice(0, -1);
-  for (const segment of segments) {
-    const lower = segment.toLowerCase();
-    if (CATEGORY_ALIASES[lower]) return CATEGORY_ALIASES[lower];
-    for (const [keyword, category] of CATEGORY_MATCHERS) {
-      if (lower.includes(keyword)) return category;
-    }
-  }
-  return 'other';
-}
-
-function normalizeCategory(value) {
-  if (typeof value !== 'string') return undefined;
-  return CATEGORY_ALIASES[value.trim().toLowerCase()];
-}
-
 function isValidDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
@@ -275,7 +215,6 @@ function checkSampleDoc(file) {
   const parsed = parseFrontmatter(markdown, file);
   const result = {
     file,
-    category: null,
     mdLinks: 0,
     imageLinks: 0,
     hasTable: false,
@@ -286,7 +225,6 @@ function checkSampleDoc(file) {
   if (!parsed) return result;
   const { data, body } = parsed;
   const relPath = relative(sampleRoot, file).split(sep).join('/');
-  const inferred = categoryFromPath(relPath);
 
   for (const field of SAMPLE_FIELDS) {
     if (!(field in data)) {
@@ -332,20 +270,6 @@ function checkSampleDoc(file) {
       error(`${relFromRoot(file)}: description 超过 4000 字符`);
     }
   }
-  if ('category' in data) {
-    const normalized = normalizeCategory(data.category);
-    if (!normalized) {
-      error(`${relFromRoot(file)}: category 无法识别: ${String(data.category)}`);
-    } else {
-      result.category = normalized;
-      if (normalized !== inferred) {
-        warn(
-          `${relFromRoot(file)}: category=${normalized} 与路径推断 ${inferred} 不一致（以 frontmatter 为准）`,
-        );
-      }
-    }
-  }
-
   result.hasTable = /^\s*\|.+\|\s*$/m.test(body) && /^\s*\|[\s:|-]+\|\s*$/m.test(body);
   result.hasTasks = /^\s*[-*] \[[ xX]\] /m.test(body);
   result.hasCode = /^```[^\n]*\n[\s\S]*?^```/m.test(body);
@@ -374,7 +298,7 @@ function checkSampleDoc(file) {
 
   if (verbose) {
     notes.push(
-      `  ${relPath}  [${result.category ?? '?'}] md→${result.mdLinks} img→${result.imageLinks}` +
+      `  ${relPath}  md→${result.mdLinks} img→${result.imageLinks}` +
         ` table=${result.hasTable ? 'Y' : '-'} tasks=${result.hasTasks ? 'Y' : '-'} code=${result.hasCode ? 'Y' : '-'}`,
     );
   }
@@ -411,20 +335,8 @@ if (!existsSync(sampleRoot)) {
 const sampleFiles = listFiles(sampleRoot, (file) => /\.(md|markdown)$/i.test(file));
 const results = sampleFiles.map(checkSampleDoc);
 
-const counts = Object.fromEntries(REQUIRED_CATEGORIES.map((category) => [category, 0]));
-let otherCount = 0;
-for (const result of results) {
-  if (result.category && REQUIRED_CATEGORIES.includes(result.category))
-    counts[result.category] += 1;
-  else otherCount += 1;
-}
-
 if (sampleFiles.length < 10) {
   error(`示例文档不足 10 篇（当前 ${sampleFiles.length} 篇）`);
-}
-for (const category of REQUIRED_CATEGORIES) {
-  if (counts[category] === 0)
-    error(`示例文档未覆盖分类 ${category}/（目录名需为 research/course/literature/book）`);
 }
 
 const totalMdLinks = results.reduce((sum, item) => sum + item.mdLinks, 0);
@@ -483,9 +395,6 @@ if (!existsSync(readmePath)) {
 
 process.stdout.write('sciwork 文档自检\n');
 process.stdout.write(`  docs/sample: ${sampleFiles.length} 篇 Markdown\n`);
-process.stdout.write(
-  `    research ${counts.research} | course ${counts.course} | literature ${counts.literature} | book ${counts.book} | other ${otherCount}\n`,
-);
 process.stdout.write(`  相对 .md 链接 ${totalMdLinks} 条（${docsWithMdLinks} 篇文档有出链）\n`);
 process.stdout.write(
   `  本地图片引用 ${totalImages} 条；assets: ${assets.join(', ') || '（无）'}\n`,

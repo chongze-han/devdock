@@ -22,7 +22,7 @@ function render(
 }
 
 describe('renderMarkdown: frontmatter normalization', () => {
-  it('normalizes title, tags, date, category and description', () => {
+  it('normalizes title, tags, date and description and ignores category', () => {
     const result = render(
       [
         '---',
@@ -44,7 +44,6 @@ describe('renderMarkdown: frontmatter normalization', () => {
       title: '我的标题',
       tags: ['AI', '机器学习'],
       date: '2026-01-15T00:00:00.000Z',
-      category: 'research',
       description: '一段描述',
     });
     expect(docFrontmatterSchema.parse(result.frontmatter)).toEqual(result.frontmatter);
@@ -77,24 +76,16 @@ describe('renderMarkdown: frontmatter normalization', () => {
     expect(shortened.frontmatter.tags[0]).toHaveLength(60);
   });
 
-  it('extracts category from path when frontmatter omits or has an unknown category', () => {
-    expect(render('no frontmatter', 'research/project-alpha.md').frontmatter.category).toBe(
-      'research',
-    );
-    expect(render('no frontmatter', 'course/graduate/凸优化笔记.md').frontmatter.category).toBe(
-      'course',
-    );
-    expect(render('no frontmatter', 'literature/文献卡片模板.md').frontmatter.category).toBe(
-      'literature',
-    );
-    expect(render('no frontmatter', 'books/reading.md').frontmatter.category).toBe('book');
-    expect(render('no frontmatter', 'misc/notes.md').frontmatter.category).toBe('other');
-
-    const aliased = render('---\ncategory: 文献\n---\nbody', 'misc/notes.md');
-    expect(aliased.frontmatter.category).toBe('literature');
-
-    const unknown = render('---\ncategory: 不存在的分类\n---\nbody', 'course/notes.md');
-    expect(unknown.frontmatter.category).toBe('course');
+  it('ignores frontmatter category and never infers categories from paths', () => {
+    const result = render('---\ncategory: 科研\n---\nbody', 'research/project-alpha.md');
+    expect(result.frontmatter).not.toHaveProperty('category');
+    expect(result.frontmatter.tags).toEqual([]);
+    expect(
+      render('no frontmatter', 'course/graduate/凸优化笔记.md').frontmatter,
+    ).not.toHaveProperty('category');
+    const malformed = render('---\ncategory: [true]\n---\nbody', 'misc/notes.md');
+    expect(malformed.frontmatter).not.toHaveProperty('category');
+    expect(malformed.frontmatter.tags).toEqual([]);
   });
 
   it('accepts quoted date strings and empty optional values', () => {
@@ -107,6 +98,7 @@ describe('renderMarkdown: frontmatter normalization', () => {
     expect(nullValues.frontmatter.tags).toEqual([]);
     expect(nullValues.frontmatter.date).toBeNull();
     expect(nullValues.frontmatter.description).toBeNull();
+    expect(nullValues.frontmatter).not.toHaveProperty('category');
   });
 
   it('rejects malformed or wrongly typed frontmatter with readable errors', () => {

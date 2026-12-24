@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { reindexResponseSchema } from './doc.js';
+import { docIdSchema, reindexResponseSchema } from './doc.js';
 import { repoCategoryViewSchema, taxonomySlugSchema } from './taxonomy.js';
 
 export const docRepoProviderSchema = z.enum(['github', 'gitea']);
@@ -89,6 +89,16 @@ export const docRepoFolderSchema = z.object({
 
 export type DocRepoFolder = z.infer<typeof docRepoFolderSchema>;
 
+/** One indexed Markdown document exposed in the repository detail file tree. */
+export const docRepoFileSchema = z.object({
+  id: docIdSchema,
+  /** Path relative to the selected repository docs root. */
+  path: z.string().min(1).max(1024),
+  title: z.string().min(1).max(200),
+});
+
+export type DocRepoFile = z.infer<typeof docRepoFileSchema>;
+
 export const docRepoViewSchema = z.object({
   name: docRepoNameSchema,
   title: z.string().min(1).max(120),
@@ -114,6 +124,8 @@ export const docRepoViewSchema = z.object({
   }),
   folders: z.array(docRepoFolderSchema).max(5000),
   rootDocs: z.number().int().nonnegative(),
+  /** Indexed Markdown files for the detail tree; omitted from repository list cards. */
+  files: z.array(docRepoFileSchema).max(20000).optional(),
 });
 
 export type DocRepoView = z.infer<typeof docRepoViewSchema>;

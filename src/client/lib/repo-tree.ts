@@ -1,8 +1,18 @@
-import type { DocRepoFolder } from '@shared/index.js';
+import type { DocRepoFile, DocRepoFolder } from '@shared/index.js';
 
 export interface RepoFolderNode {
   folder: DocRepoFolder;
   children: RepoFolderNode[];
+}
+
+export interface RepoFileEntry {
+  id: string;
+  path: string;
+  /** File name relative to its folder (e.g. `project-alpha.md`). */
+  name: string;
+  /** Folder path relative to the docs root; empty string for root-level files. */
+  folder: string;
+  title: string;
 }
 
 export interface FolderCrumb {
@@ -42,6 +52,38 @@ export function buildRepoFolderTree(folders: readonly DocRepoFolder[]): RepoFold
   }
   sortNodes(roots);
   return roots;
+}
+
+/**
+ * Group indexed Markdown files by their direct parent folder. Root-level files
+ * use the empty string as key so they line up with the tree's root row.
+ */
+export function groupRepoFilesByFolder(
+  files: readonly DocRepoFile[],
+): Map<string, RepoFileEntry[]> {
+  const grouped = new Map<string, RepoFileEntry[]>();
+  for (const file of files) {
+    const normalized = file.path.replace(/^\.\//, '');
+    if (normalized === '') {
+      continue;
+    }
+    const slash = normalized.lastIndexOf('/');
+    const folder = slash > 0 ? normalized.slice(0, slash) : '';
+    const name = slash > 0 ? normalized.slice(slash + 1) : normalized;
+    if (name === '') {
+      continue;
+    }
+    let bucket = grouped.get(folder);
+    if (bucket === undefined) {
+      bucket = [];
+      grouped.set(folder, bucket);
+    }
+    bucket.push({ id: file.id, path: normalized, name, folder, title: file.title });
+  }
+  for (const bucket of grouped.values()) {
+    bucket.sort((a, b) => naturalCompare(a.name, b.name));
+  }
+  return grouped;
 }
 
 /** Ancestor folder paths from the top-level down to (but excluding) `path`. */

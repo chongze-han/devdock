@@ -298,6 +298,12 @@ export const repoAlpha: DocRepoView = {
     { path: 'course', name: 'course', parent: null, docCount: 1, directDocs: 1 },
   ],
   rootDocs: 1,
+  files: [
+    { id: docAlphaRoot.id, path: docAlphaRoot.path, title: docAlphaRoot.title },
+    { id: docAlphaResearch.id, path: docAlphaResearch.path, title: docAlphaResearch.title },
+    { id: docAlphaNotes.id, path: docAlphaNotes.path, title: docAlphaNotes.title },
+    { id: docAlphaCourse.id, path: docAlphaCourse.path, title: docAlphaCourse.title },
+  ],
 };
 
 export const repoBeta: DocRepoView = {
@@ -325,6 +331,7 @@ export const repoBeta: DocRepoView = {
   },
   folders: [],
   rootDocs: 1,
+  files: [{ id: docBetaRoot.id, path: docBetaRoot.path, title: docBetaRoot.title }],
 };
 
 export const reposResponse: DocRepoListResponse = { items: [repoAlpha, repoBeta] };

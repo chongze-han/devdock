@@ -146,6 +146,25 @@ describe('buildDocRepoView', () => {
     });
   });
 
+  it('includes a sorted Markdown file list only for detail views', () => {
+    const detail = buildDocRepoView(
+      row,
+      [
+        { id: 'handbook/x/6.md', relPath: './x/6.md', title: 'Six', tags: [] },
+        { relPath: 'root.md', tags: [] },
+      ],
+      { includeFiles: true },
+    );
+    expect(detail.files).toEqual([
+      { id: 'handbook/root.md', path: 'root.md', title: 'root.md' },
+      { id: 'handbook/x/6.md', path: 'x/6.md', title: 'Six' },
+    ]);
+
+    const card = buildDocRepoView(row, docs);
+    expect(card.files).toBeUndefined();
+    expect('files' in card).toBe(false);
+  });
+
   it('uses the caller-provided active tag definition count and tolerates ./ relPath', () => {
     const view = buildDocRepoView(
       row,

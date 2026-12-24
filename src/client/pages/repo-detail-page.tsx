@@ -464,8 +464,8 @@ export function RepoDetailPage() {
               setTreeOpen((prev) => !prev);
             }}
           >
-            <Icon name="folder" size={15} /> 文件夹树
-            <span className="repo-tree-toggle-count">{repo.counts.folders}</span>
+            <Icon name="folder" size={15} /> 目录与文件
+            <span className="repo-tree-toggle-count">{formatNumber(repo.counts.docs)}</span>
             <Icon name={treeOpen ? 'chevron-down' : 'chevron-right'} size={14} />
           </button>
         </div>
@@ -748,17 +748,18 @@ export function RepoDetailPage() {
 
         <aside
           className={cx('repo-sidebar', 'card', treeOpen && 'repo-sidebar--open')}
-          aria-label="仓库文件夹"
+          aria-label="仓库目录与文件"
         >
           <div className="repo-sidebar-head">
             <h2 className="repo-sidebar-title">
-              <Icon name="folder" size={16} /> 文件夹
+              <Icon name="folder" size={16} /> 目录与文件
             </h2>
-            <span className="repo-sidebar-count">{formatNumber(repo.counts.folders)} 个</span>
+            <span className="repo-sidebar-count">{formatNumber(repo.counts.docs)} 篇文档</span>
           </div>
           <RepoFolderTree
             rootDocs={repo.rootDocs}
             folders={repo.folders}
+            files={repo.files ?? []}
             currentFolder={folderExists ? folder : ''}
             onSelect={selectFolder}
           />

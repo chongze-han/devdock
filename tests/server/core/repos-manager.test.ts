@@ -142,7 +142,10 @@ describe('DocRepoManager.add (auto folder, root docs preferred)', () => {
     ]);
     expect(env.manager.get('handbook')).toEqual(view);
     expect(env.manager.getView('handbook')).toEqual(view);
-    expect(env.manager.list()).toEqual([view]);
+    // List cards omit the detail-only file list.
+    const { files: _viewFiles, ...viewCard } = view;
+    expect(env.manager.list()).toEqual([viewCard]);
+    expect(env.manager.list()[0]?.files).toBeUndefined();
     // No staging/discover directories are left behind.
     expect(readdirSync(reposDir(env))).toEqual(['handbook']);
   });
@@ -737,7 +740,9 @@ describe('DocRepoManager listing, ordering and lookups', () => {
 
     const listed = env.manager.list();
     expect(listed.map((view) => view.name)).toEqual(['cr-2026-001', 'handbook']);
-    expect(listed).toEqual([second, first]);
+    const { files: _secondFiles, ...secondCard } = second;
+    const { files: _firstFiles, ...firstCard } = first;
+    expect(listed).toEqual([secondCard, firstCard]);
     expect(env.manager.get('handbook')).toEqual(first);
     expect(env.manager.getView('handbook')).toEqual(first);
     expect(env.manager.requireView('cr-2026-001')).toEqual(second);

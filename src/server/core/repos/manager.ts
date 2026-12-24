@@ -1487,12 +1487,13 @@ export class DocRepoManager {
     return buildDocRepoView(row, repoDocs, {
       category,
       activeTagCount: countActiveTags(this.sqlite, row.name),
+      includeFiles: true,
     });
   }
 
   private loadRepoDocs(name: string): RepoDocSummary[] {
     return this.db
-      .select({ relPath: docs.relPath, tags: docs.tags })
+      .select({ id: docs.id, relPath: docs.relPath, title: docs.title, tags: docs.tags })
       .from(docs)
       .where(eq(docs.rootName, name))
       .all();

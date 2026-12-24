@@ -7,7 +7,9 @@ import { ErrorState, Skeleton } from '../components/ui';
 import { TOC_ID_SEPARATOR, useActiveHeading } from '../hooks/use-active-heading';
 import { useAuthorizedImages } from '../hooks/use-authorized-images';
 import { useDocumentTitle } from '../hooks/use-document-title';
+import { useMermaidDiagrams } from '../hooks/use-mermaid-diagrams';
 import { useStoredApiToken } from '../hooks/use-stored-api-token';
+import { useTheme } from '../hooks/use-theme';
 import { stripBasePath } from '../lib/base-path';
 import { cx } from '../lib/class-names';
 import { docIdFromPathname } from '../lib/doc-id';
@@ -134,6 +136,7 @@ export function DocDetailPage() {
   const invalidLink = docId === null;
   const articleRef = useRef<HTMLDivElement | null>(null);
   const apiToken = useStoredApiToken();
+  const { resolvedTheme } = useTheme();
 
   useDocumentTitle(
     loadedDoc?.title ?? (invalidLink ? '文档不存在' : notFound ? '文档未找到' : '文档详情'),
@@ -152,6 +155,7 @@ export function DocDetailPage() {
   // identical HTML still re-runs the effect.
   const imageContentKey = loadedDoc ? `${loadedDoc.id}${TOC_ID_SEPARATOR}${loadedDoc.html}` : null;
   useAuthorizedImages(articleRef, imageContentKey, apiToken);
+  useMermaidDiagrams(articleRef, imageContentKey, resolvedTheme);
 
   // Scroll to the hash target once the document HTML is in the DOM; plain
   // document navigation without a hash starts at the top.

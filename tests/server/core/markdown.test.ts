@@ -228,6 +228,31 @@ describe('renderMarkdown: GFM, syntax highlighting and TOC anchors', () => {
     expect(indented.html).toContain('&lt;code&gt;');
   });
 
+  it('keeps Mermaid/mindmap fences as escaped source containers until client rendering', () => {
+    const mermaid = render(['```mermaid', 'mindmap', '  root((中心))', '    A', '```'].join('\n'));
+    expect(mermaid.html).toContain('<pre class="mermaid" data-language="mermaid">');
+    expect(mermaid.html).toContain('mindmap\n  root((中心))\n    A');
+    expect(mermaid.html).not.toContain('hljs');
+    expect(mermaid.bodyText).toContain('中心');
+
+    const shorthand = render(['```mindmap', 'root((中心))', '  A', '```'].join('\n'));
+    expect(shorthand.html).toContain('<pre class="mermaid" data-language="mindmap">');
+    expect(shorthand.html).toContain('mindmap\nroot((中心))\n  A');
+
+    const keptKeyword = render(['```mindmap', 'mindmap', '  root((中心))', '```'].join('\n'));
+    expect(keptKeyword.html).not.toContain('mindmap\nmindmap');
+
+    const alias = render(['```mindmp', 'root', '  child', '```'].join('\n'));
+    expect(alias.html).toContain('<pre class="mermaid" data-language="mindmp">');
+    expect(alias.html).toContain('mindmap\nroot\n  child');
+
+    const hostile = render(
+      ['```mermaid', 'flowchart LR', '  A["<script>alert(1)</script>"] --> B', '```'].join('\n'),
+    );
+    expect(hostile.html).toContain('&lt;script&gt;');
+    expect(hostile.html).not.toContain('<script>');
+  });
+
   it('creates Chinese-friendly anchors, unique duplicates and matching TOC entries', () => {
     const result = render(
       [

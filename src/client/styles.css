@@ -2780,6 +2780,49 @@ mark {
   white-space: pre;
 }
 
+.markdown-body pre.mermaid {
+  padding: 16px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  white-space: pre;
+  text-align: center;
+}
+
+.markdown-body pre.mermaid[data-processed='true'] {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: normal;
+}
+
+.markdown-body pre.mermaid[data-mermaid-error='true'] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg-soft);
+  color: var(--danger-text-strong);
+  text-align: left;
+}
+
+.markdown-body pre.mermaid svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.markdown-body pre.mermaid::before,
+.markdown-body pre.mermaid::after {
+  display: none;
+}
+
 .markdown-body pre[data-language]::before {
   content: attr(data-language);
   position: absolute;

@@ -20,8 +20,9 @@ v0.9.0 起为**单应用**（一个 Node 服务进程 + 一份 React 静态前�
 
 - **文档库**：从 GitHub / Gitea 仓库导入 `docs` 文件夹（服务端 `git sparse-checkout`）；SQLite
   - Drizzle + FTS5 trigram 中文全文搜索（短词 LIKE 回退）；Markdown + frontmatter + sanitize；
-    KaTeX 数学公式（服务端渲染 HTML/MathML，字体本地打包）；仓库卡片/文件夹树、全局仓库分类字典、
-    按仓库隔离的自定义标签字典与多选标签筛选。
+    KaTeX 数学公式（服务端渲染 HTML/MathML，字体本地打包）；Mermaid mindmap 思维导图
+    （`mermaid`/`mindmap`/`mindmp` 围栏，服务端输出转义源码占位、客户端按需严格安全渲染）；
+    Callout 折叠引用；仓库卡片/文件夹树、全局仓库分类字典、按仓库隔离的自定义标签字典与多选标签筛选。
 - **反向代理网关**：默认 `0.0.0.0:80`；动态路由（prefix/host、上游池、stripPrefix、自定义头、
   健康探测、热更新、SSE/WebSocket）；SSRF 防护白名单；手动添加路由，**不自动创建任何用户路由**。
 - **工作台与门户**：`/sciwork/` 是内置工作台（去前缀反代到控制端），`/` 是服务端渲染导航门户
@@ -78,7 +79,7 @@ sciwork/
 ├── dist/                       # 构建产物，不提交
 │   ├── server/index.js         # tsup 产物
 │   └── public/                 # Vite 产物（index.html、assets、theme-boot.js、KaTeX 字体）
-├── docs/                       # 用户指南 7 篇 + 示例库 13 篇
+├── docs/                       # 01-指南 8 篇 + 02-文档示例 5 篇（含 assets）
 ├── README.md、CHANGELOG.md、AGENTS.md、.agent/
 ├── package.json、pnpm-lock.yaml
 ├── tsconfig.base.json / tsconfig.server.json / tsconfig.client.json / tsconfig.json

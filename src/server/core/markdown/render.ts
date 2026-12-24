@@ -352,6 +352,9 @@ interface CalloutMeta {
   open: boolean;
 }
 
+/** Bump when rendering output changes so unchanged files are re-rendered on next index pass. */
+export const MARKDOWN_RENDER_VERSION = '2026-12-24.1';
+
 const MAX_TITLE_LENGTH = 200;
 const MAX_TOC_TEXT_LENGTH = 500;
 const MAX_TOC_ID_LENGTH = 300;
@@ -361,6 +364,7 @@ const FALLBACK_TITLE = '未命名文档';
 const EMPTY_SANITIZE_OPTIONS: sanitizeHtml.IOptions = { allowedTags: [], allowedAttributes: {} };
 
 const LANGUAGE_PATTERN = /^[a-z0-9][a-z0-9_+#.-]{0,39}$/u;
+const MERMAID_FENCE_LANGUAGES = new Set(['mermaid', 'mindmap', 'mindmp']);
 const ALLOWED_TAGS = [
   'h1',
   'h2',
@@ -730,6 +734,13 @@ function highlightCode(code: string, languageInfo: string): string {
   return `<pre class="hljs"${dataAttribute}><code class="${codeClass}">${body}</code></pre>`;
 }
 
+function renderMermaidFence(code: string, language: string): string {
+  const source = code.replace(/\r\n?/gu, '\n');
+  const normalized =
+    language === 'mermaid' || /^\s*mindmap\b/iu.test(source) ? source : `mindmap\n${source}`;
+  return `<pre class="mermaid" data-language="${language}">${escapeHtml(normalized)}</pre>\n`;
+}
+
 function createMarkdownEngine(
   math: MathRenderRegistry = new MathRenderRegistry(),
 ): MarkdownItInstance {
@@ -740,6 +751,7 @@ function createMarkdownEngine(
     typographer: false,
     highlight: highlightCode,
   });
+  const defaultFenceRenderer = md.renderer.rules.fence;
   md.block.ruler.after('blockquote', 'math_block', strictBlockMath, {
     alt: ['paragraph', 'reference', 'blockquote', 'list'],
   });
@@ -765,6 +777,14 @@ function createMarkdownEngine(
   md.renderer.rules.callout_open = (tokens, index) => renderCalloutOpen(tokens, index);
   md.renderer.rules.callout_summary_close = () => '</summary>';
   md.renderer.rules.callout_close = () => '</details>';
+  md.renderer.rules.fence = (tokens, index, options, env, self) => {
+    const token = tokens[index];
+    const language = normalizeLanguage(token?.info ?? '');
+    if (token !== undefined && MERMAID_FENCE_LANGUAGES.has(language)) {
+      return renderMermaidFence(token.content, language);
+    }
+    return defaultFenceRenderer?.(tokens, index, options, env, self) ?? '';
+  };
   return md;
 }
 
@@ -807,7 +827,7 @@ function createSanitizeOptions(context: DocUrlContext): sanitizeHtml.IOptions {
       td: ['colspan', 'rowspan'],
     },
     allowedClasses: {
-      pre: [/^hljs$/u],
+      pre: [/^hljs$/u, /^mermaid$/u],
       code: [/^hljs$/u, /^language-[a-z0-9_+#.-]{1,40}$/u],
       span: [/^hljs(?:-[a-z0-9_]+)?$/u, /^[a-z][a-z0-9]*_$/u, /^math-block$/u],
       ul: [/^contains-task-list$/u],

@@ -5,7 +5,7 @@ export type {
   ResolvedDocAsset,
   ResolveDocAssetInput,
 } from './types.js';
-export { extractTitleFromMarkdown, renderMarkdown } from './render.js';
+export { extractTitleFromMarkdown, MARKDOWN_RENDER_VERSION, renderMarkdown } from './render.js';
 export { parseFrontmatter, type ParsedFrontmatter } from './frontmatter.js';
 export { slugifyHeading } from './slugify.js';
 export { isRelativeUrl, rewriteAssetUrl, rewriteDocUrl } from './rewrite.js';

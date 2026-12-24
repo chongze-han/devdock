@@ -12,7 +12,7 @@ import {
 } from '@shared/index.js';
 import { docs, type SciworkDb } from '../db/index.js';
 import { NotFoundError } from '../errors/index.js';
-import { renderMarkdown } from '../markdown/index.js';
+import { MARKDOWN_RENDER_VERSION, renderMarkdown } from '../markdown/index.js';
 import { resolveDocTags } from '../taxonomy/index.js';
 import { scanRoot } from './scan.js';
 import { getSqliteClient } from './sqlite.js';
@@ -27,6 +27,7 @@ import type {
 
 const MAX_ERROR_LENGTH = 1000;
 const META_LAST_INDEXED_AT = 'lastIndexedAt';
+const META_RENDER_VERSION_PREFIX = 'renderVersion:';
 const ROOT_ERROR_RELPATH = '';
 const REPO_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
@@ -304,6 +305,25 @@ export class DocIndexer {
       .run(META_LAST_INDEXED_AT, String(value));
   }
 
+  private readRendererVersion(repoName: string): string | null {
+    try {
+      const row = this.sqlite
+        .prepare('SELECT value FROM meta WHERE key = ?')
+        .get(`${META_RENDER_VERSION_PREFIX}${repoName}`) as { value?: unknown } | undefined;
+      return typeof row?.value === 'string' ? row.value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeRendererVersion(repoName: string): void {
+    this.sqlite
+      .prepare(
+        'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      )
+      .run(`${META_RENDER_VERSION_PREFIX}${repoName}`, MARKDOWN_RENDER_VERSION);
+  }
+
   private countDocs(): number {
     const row = this.sqlite.prepare('SELECT COUNT(*) AS count FROM docs').get() as
       { count?: number } | undefined;
@@ -515,6 +535,7 @@ export class DocIndexer {
     errors: ReindexError[],
     timestamp: number,
   ): Promise<SourceIndexResult> {
+    const forceRender = this.readRendererVersion(source.name) !== MARKDOWN_RENDER_VERSION;
     const scannedIds = new Set<string>();
     for (const file of files) {
       scannedIds.add(`${source.name}/${file.relPath}`);
@@ -559,6 +580,7 @@ export class DocIndexer {
       const id = `${source.name}/${file.relPath}`;
       const existing = existingById.get(id);
       if (
+        !forceRender &&
         existing !== undefined &&
         existing.mtime_ms === file.mtimeMs &&
         existing.size === file.size
@@ -579,7 +601,14 @@ export class DocIndexer {
         }
       }
       try {
-        const outcome = await this.readAndIndexFile(source, file, id, existing, timestamp);
+        const outcome = await this.readAndIndexFile(
+          source,
+          file,
+          id,
+          existing,
+          timestamp,
+          forceRender,
+        );
         if (outcome === 'indexed') {
           indexed += 1;
         } else {
@@ -601,6 +630,7 @@ export class DocIndexer {
         this.logger?.warn('索引文件失败', { id, error: message });
       }
     }
+    this.writeRendererVersion(source.name);
     return { indexed, unchanged, removed: removedIds.length };
   }
 
@@ -615,6 +645,7 @@ export class DocIndexer {
     id: string,
     existing: ExistingDocRow | undefined,
     timestamp: number,
+    forceRender: boolean,
   ): Promise<'indexed' | 'unchanged'> {
     if (file.size > this.config.docs.maxFileBytes) {
       throw new Error(
@@ -628,7 +659,7 @@ export class DocIndexer {
       );
     }
     const contentHash = createHash('sha256').update(buffer).digest('hex');
-    if (existing !== undefined && existing.content_hash === contentHash) {
+    if (!forceRender && existing !== undefined && existing.content_hash === contentHash) {
       this.sqlite.transaction(() => {
         this.db
           .update(docs)

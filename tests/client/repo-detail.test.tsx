@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DocRepoFolder, DocRepoView, DocSummary, ReindexResponse } from '@shared/index.js';
 import type { RepoTagView } from '@shared/index.js';
 import {
@@ -693,6 +693,8 @@ describe('仓库详情 `/repos/:name`', () => {
     });
 
     const filter = await screen.findByRole('group', { name: '选择标签（AND）' });
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView);
+    scrollIntoView.mockClear();
     fireEvent.click(within(filter).getByRole('button', { name: /#机器学习/ }));
     await waitFor(() => {
       const request = lastDocsRequest(requests);
@@ -706,6 +708,7 @@ describe('仓库详情 `/repos/:name`', () => {
         .getAttribute('aria-pressed'),
     ).toBe('true');
     expect(document.querySelector('.repo-tag-selected')?.textContent).toContain('机器学习');
+    expect(scrollIntoView).not.toHaveBeenCalled();
 
     // Selecting a second tag narrows with AND semantics and resets pagination again.
     fireEvent.click(within(filter).getByRole('button', { name: /#实验/ }));
@@ -718,6 +721,7 @@ describe('仓库详情 `/repos/:name`', () => {
       'true',
     );
     expect(document.querySelector('.repo-tag-selected')?.textContent).toContain('实验');
+    expect(scrollIntoView).not.toHaveBeenCalled();
     expect(await screen.findByText('没有同时包含所选标签的文档')).toBeTruthy();
 
     const clearButtons = screen.getAllByRole('button', { name: /清空标签筛选/ });

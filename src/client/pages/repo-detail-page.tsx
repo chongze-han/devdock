@@ -143,9 +143,6 @@ export function RepoDetailPage() {
   function toggleTag(tagName: string): void {
     const nextTags = toggleTagSelection(selectedTags, tagName);
     setSearchParams(repoQueryParams(folder, 1, nextTags), { replace: false });
-    window.requestAnimationFrame?.(() => {
-      document.getElementById('repo-docs')?.scrollIntoView({ block: 'start' });
-    });
   }
 
   function clearTags(): void {

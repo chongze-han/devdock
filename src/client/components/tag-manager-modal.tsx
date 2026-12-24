@@ -1,8 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import type {
   RepoTagCreateInput,
-  RepoTagDiscoverItem,
-  RepoTagImportResponse,
   RepoTagUpdateInput,
   RepoTagView,
   TaxonomyEvent,
@@ -11,7 +9,7 @@ import { LIMITS } from '@shared/index.js';
 import {
   useCreateRepoTag,
   useDeleteRepoTag,
-  useDiscoverRepoTags,
+  useDiscoveredRepoTags,
   useImportRepoTags,
   useRepoTags,
   useRestoreRepoTag,
@@ -19,15 +17,10 @@ import {
   useUpdateRepoTag,
 } from '../api/docs';
 import { cx } from '../lib/class-names';
-import { toApiError, type ApiError } from '../lib/errors';
+import { ApiError, toApiError } from '../lib/errors';
 import { formatDateTime, formatNumber } from '../lib/format';
-import {
-  categoryColorStyle,
-  DEFAULT_TAXONOMY_COLOR,
-  splitTags,
-  validateTaxonomyName,
-} from '../lib/taxonomy';
-import { ApiErrorBanner, Banner } from './banner';
+import { categoryColorStyle, DEFAULT_TAXONOMY_COLOR, validateTaxonomyName } from '../lib/taxonomy';
+import { ApiErrorBanner } from './banner';
 import { Icon } from './icon';
 import { Modal } from './modal';
 import { TaxonomyColorField } from './taxonomy-color-field';
@@ -37,6 +30,17 @@ export interface TagManagerModalProps {
   repoName: string;
   repoTitle?: string;
   onClose: () => void;
+}
+
+type TagRowStatus = 'active' | 'deleted' | 'unknown';
+
+interface TagRow {
+  slug: string;
+  name: string;
+  color: string | null;
+  docCount: number;
+  status: TagRowStatus;
+  tag: RepoTagView | null;
 }
 
 function HistoryList({ events }: { events: TaxonomyEvent[] }) {
@@ -59,19 +63,20 @@ function HistoryList({ events }: { events: TaxonomyEvent[] }) {
 }
 
 /**
- * Per-repository tag definition manager: create/rename/recolour/soft-delete/
- * restore tags with docCount, discover undefined raw tags and batch-import them,
- * and browse the repo-scoped taxonomy audit history. Mutations invalidate
- * repo/tag/doc/search/stats/history caches through the shared hooks.
+ * Per-repository tag manager: lists every tag found in repository documents
+ * together with defined tags (active and hidden tombstones). Checking a row
+ * shows the tag in document tags and repository filters (importing unknown
+ * raw tags or restoring tombstones); unchecking hides it (soft delete). Colors
+ * can be edited inline for shown tags, names can be renamed and new tags created.
  */
 export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModalProps) {
   const tagsQuery = useRepoTags(repoName, true);
+  const discoveredQuery = useDiscoveredRepoTags(repoName);
   const historyQuery = useTaxonomyHistory(repoName, 50);
   const createTag = useCreateRepoTag();
   const updateTag = useUpdateRepoTag();
   const deleteTag = useDeleteRepoTag();
   const restoreTag = useRestoreRepoTag();
-  const discoverTags = useDiscoverRepoTags();
   const importTags = useImportRepoTags();
 
   const [error, setError] = useState<ApiError | null>(null);
@@ -82,15 +87,46 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
   const [createFieldError, setCreateFieldError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editColorEnabled, setEditColorEnabled] = useState(false);
-  const [editColor, setEditColor] = useState(DEFAULT_TAXONOMY_COLOR);
   const [editFieldError, setEditFieldError] = useState<string | null>(null);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [discovered, setDiscovered] = useState<RepoTagDiscoverItem[] | null>(null);
-  const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
-  const [importResult, setImportResult] = useState<RepoTagImportResponse | null>(null);
 
-  const { active, deleted } = splitTags(tagsQuery.data?.items ?? []);
+  const rows = useMemo<TagRow[]>(() => {
+    const bySlug = new Map<string, TagRow>();
+    for (const tag of tagsQuery.data?.items ?? []) {
+      bySlug.set(tag.slug.toLowerCase(), {
+        slug: tag.slug,
+        name: tag.name,
+        color: tag.color,
+        docCount: tag.docCount,
+        status: tag.deletedAt === null ? 'active' : 'deleted',
+        tag,
+      });
+    }
+    for (const item of discoveredQuery.data?.unknown ?? []) {
+      const key = item.slug.toLowerCase();
+      if (!bySlug.has(key)) {
+        bySlug.set(key, {
+          slug: item.slug,
+          name: item.name,
+          color: null,
+          docCount: item.docCount,
+          status: 'unknown',
+          tag: null,
+        });
+      }
+    }
+    return [...bySlug.values()].sort((a, b) => {
+      if (a.status === 'active' && b.status !== 'active') {
+        return -1;
+      }
+      if (a.status !== 'active' && b.status === 'active') {
+        return 1;
+      }
+      return a.name.localeCompare(b.name, 'zh-Hans-CN');
+    });
+  }, [tagsQuery.data, discoveredQuery.data]);
+  const activeCount = rows.filter((row) => row.status === 'active').length;
+  const loading = tagsQuery.isPending || discoveredQuery.isPending;
+  const refreshing = tagsQuery.isFetching || discoveredQuery.isFetching;
 
   async function runTask<T>(task: () => Promise<T>): Promise<T | undefined> {
     if (busy) {
@@ -133,11 +169,8 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
 
   function startEdit(tag: RepoTagView): void {
     setError(null);
-    setDeleteId(null);
     setEditingId(tag.id);
     setEditName(tag.name);
-    setEditColorEnabled(tag.color !== null);
-    setEditColor(tag.color ?? DEFAULT_TAXONOMY_COLOR);
     setEditFieldError(null);
   }
 
@@ -146,7 +179,7 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
     setEditFieldError(null);
   }
 
-  async function handleUpdate(event: FormEvent<HTMLFormElement>, tag: RepoTagView): Promise<void> {
+  async function handleRename(event: FormEvent<HTMLFormElement>, tag: RepoTagView): Promise<void> {
     event.preventDefault();
     if (busy) {
       return;
@@ -157,19 +190,12 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
       return;
     }
     setEditFieldError(null);
-    const input: RepoTagUpdateInput = {};
     const nextName = editName.trim();
-    if (nextName !== tag.name) {
-      input.name = nextName;
-    }
-    const nextColor = editColorEnabled ? editColor : null;
-    if (nextColor !== tag.color) {
-      input.color = nextColor;
-    }
-    if (Object.keys(input).length === 0) {
+    if (nextName === tag.name) {
       setEditingId(null);
       return;
     }
+    const input: RepoTagUpdateInput = { name: nextName };
     const result = await runTask(() =>
       updateTag.mutateAsync({ repo: repoName, id: tag.id, input }),
     );
@@ -178,60 +204,52 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
     }
   }
 
-  async function handleDelete(tag: RepoTagView): Promise<void> {
-    const result = await runTask(() => deleteTag.mutateAsync({ repo: repoName, id: tag.id }));
-    if (result) {
-      setDeleteId(null);
+  async function handleToggleDisplay(row: TagRow): Promise<void> {
+    if (busy) {
+      return;
     }
-  }
-
-  async function handleRestore(tag: RepoTagView): Promise<void> {
-    await runTask(() => restoreTag.mutateAsync({ repo: repoName, id: tag.id }));
-  }
-
-  async function handleDiscover(): Promise<void> {
-    setImportResult(null);
-    const response = await runTask(() => discoverTags.mutateAsync(repoName));
-    if (response) {
-      setDiscovered(response.unknown);
-      setSelectedNames(new Set(response.unknown.map((item) => item.name)));
+    const tag = row.tag;
+    if (row.status === 'active' && tag !== null) {
+      await runTask(() => deleteTag.mutateAsync({ repo: repoName, id: tag.id }));
+      return;
     }
-  }
-
-  function toggleDiscovered(name: string): void {
-    setSelectedNames((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) {
-        next.delete(name);
-      } else {
-        next.add(name);
+    if (row.status === 'deleted' && tag !== null) {
+      await runTask(() => restoreTag.mutateAsync({ repo: repoName, id: tag.id }));
+      return;
+    }
+    if (row.status === 'unknown') {
+      const result = await runTask(() =>
+        importTags.mutateAsync({ repo: repoName, names: [row.name] }),
+      );
+      const skipped = result?.skipped[0];
+      if (skipped !== undefined) {
+        setError(
+          new ApiError({
+            status: 400,
+            code: 'TAG_IMPORT_SKIPPED',
+            message: `无法显示标签「${skipped.name}」：${skipped.reason}`,
+          }),
+        );
       }
-      return next;
-    });
+    }
   }
 
-  async function handleImport(): Promise<void> {
-    if (!discovered || selectedNames.size === 0 || busy) {
+  async function handleColorChange(row: TagRow, color: string): Promise<void> {
+    const tag = row.tag;
+    if (busy || row.status !== 'active' || tag === null || row.color === color) {
       return;
     }
-    const names = discovered
-      .filter((item) => selectedNames.has(item.name))
-      .map((item) => item.name);
-    if (names.length === 0) {
-      return;
-    }
-    const result = await runTask(() => importTags.mutateAsync({ repo: repoName, names }));
-    if (result) {
-      setImportResult(result);
-      setDiscovered(null);
-      setSelectedNames(new Set());
-    }
+    await runTask(() => updateTag.mutateAsync({ repo: repoName, id: tag.id, input: { color } }));
+  }
+
+  function reloadTags(): void {
+    void Promise.all([tagsQuery.refetch(), discoveredQuery.refetch()]);
   }
 
   return (
     <Modal
       title="管理仓库标签"
-      subtitle={`标签定义属于单个仓库；${repoTitle ? `仓库「${repoTitle}」` : repoName} 的文档标签只保留已定义的标签。`}
+      subtitle={`勾选要在文档与筛选中显示的标签，并可修改颜色；${repoTitle ? `仓库「${repoTitle}」` : repoName} 的文档标签只保留已显示的标签。`}
       icon="tag"
       size="lg"
       onClose={onClose}
@@ -253,13 +271,210 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
           />
         ) : null}
 
+        <section className="taxonomy-section" aria-label="仓库标签">
+          <div className="taxonomy-section-head taxonomy-section-head--row">
+            <div>
+              <h3 className="taxonomy-section-title">仓库标签</h3>
+              <p className="taxonomy-section-desc">
+                列出仓库文档中出现的全部标签以及已定义的标签。勾选「显示」后标签会出现在文档与仓库筛选中；取消勾选会隐藏标签（不修改文档
+                frontmatter，可随时重新勾选恢复）。显示中的标签可直接修改颜色。
+              </p>
+            </div>
+            <div className="taxonomy-row-actions">
+              <span className="taxonomy-row-meta">
+                已显示 {formatNumber(activeCount)} / 共 {formatNumber(rows.length)}
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={reloadTags}
+                disabled={busy || refreshing}
+              >
+                {refreshing ? (
+                  <Spinner size="sm" label="正在刷新标签" />
+                ) : (
+                  <Icon name="refresh" size={14} />
+                )}
+                刷新
+              </button>
+            </div>
+          </div>
+          {loading ? (
+            <div className="taxonomy-state" role="status">
+              <Spinner size="sm" label="正在加载仓库标签" /> 正在加载仓库标签…
+            </div>
+          ) : tagsQuery.isError ? (
+            <ErrorState
+              error={tagsQuery.error}
+              title="标签列表加载失败"
+              compact
+              onRetry={() => {
+                void tagsQuery.refetch();
+              }}
+            />
+          ) : rows.length === 0 ? (
+            <p className="taxonomy-empty">仓库文档里还没有标签；可在下方新建标签。</p>
+          ) : (
+            <ul className="taxonomy-list">
+              {rows.map((row) => {
+                const tag = row.tag;
+                const editing = tag !== null && editingId === tag.id;
+                const statusLabel =
+                  row.status === 'deleted'
+                    ? ' · 已隐藏'
+                    : row.status === 'unknown'
+                      ? ' · 未显示'
+                      : '';
+                return (
+                  <li
+                    key={row.slug}
+                    className={cx(
+                      'taxonomy-row',
+                      row.status !== 'active' && 'taxonomy-row--deleted',
+                    )}
+                  >
+                    {editing && tag !== null ? (
+                      <form
+                        className="taxonomy-edit-form"
+                        noValidate
+                        onSubmit={(event) => {
+                          void handleRename(event, tag);
+                        }}
+                      >
+                        <div className="field">
+                          <label htmlFor={`tag-edit-name-${tag.id}`} className="field-label">
+                            重命名标签 <span className="req">*</span>
+                          </label>
+                          <input
+                            id={`tag-edit-name-${tag.id}`}
+                            className={cx('input', editFieldError && 'input--invalid')}
+                            value={editName}
+                            maxLength={LIMITS.taxonomyNameMax}
+                            onChange={(event) => {
+                              setEditName(event.target.value);
+                              setEditFieldError(null);
+                            }}
+                            autoComplete="off"
+                            spellCheck={false}
+                            aria-invalid={editFieldError ? true : undefined}
+                            aria-describedby={`tag-edit-name-msg-${tag.id}`}
+                            disabled={busy}
+                          />
+                          {editFieldError ? (
+                            <p
+                              id={`tag-edit-name-msg-${tag.id}`}
+                              className="field-error"
+                              role="alert"
+                            >
+                              {editFieldError}
+                            </p>
+                          ) : (
+                            <p id={`tag-edit-name-msg-${tag.id}`} className="field-hint">
+                              改名后原 frontmatter
+                              需匹配新名称，旧名将不再命中文档（不区分大小写）。
+                            </p>
+                          )}
+                        </div>
+                        <div className="taxonomy-row-actions">
+                          <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+                            <Icon name="check" size={14} /> 保存
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={cancelEdit}
+                            disabled={busy}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="taxonomy-row-main">
+                        <label className="taxonomy-tag-toggle">
+                          <input
+                            type="checkbox"
+                            checked={row.status === 'active'}
+                            onChange={() => {
+                              void handleToggleDisplay(row);
+                            }}
+                            disabled={busy}
+                            aria-label={`显示标签 ${row.name}`}
+                          />
+                          <span className="taxonomy-row-identity">
+                            <span
+                              className="taxonomy-color-dot"
+                              style={categoryColorStyle(row.color)}
+                              aria-hidden="true"
+                            />
+                            <span className="taxonomy-row-name">#{row.name}</span>
+                            <code className="taxonomy-row-slug">{row.slug}</code>
+                          </span>
+                        </label>
+                        <span className="taxonomy-row-meta">
+                          {formatNumber(row.docCount)} 篇文档{statusLabel}
+                        </span>
+                        <div className="taxonomy-row-actions">
+                          <input
+                            type="color"
+                            className="taxonomy-color-input"
+                            aria-label={`标签颜色 ${row.name}`}
+                            title={
+                              row.status === 'active'
+                                ? '编辑标签颜色'
+                                : '先勾选显示标签后可编辑颜色'
+                            }
+                            value={row.color ?? DEFAULT_TAXONOMY_COLOR}
+                            onChange={(event) => {
+                              void handleColorChange(row, event.target.value);
+                            }}
+                            disabled={busy || row.status !== 'active'}
+                          />
+                          {tag !== null && row.status === 'active' ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                startEdit(tag);
+                              }}
+                              disabled={busy}
+                              aria-label={`重命名标签 ${tag.name}`}
+                            >
+                              <Icon name="edit" size={14} /> 重命名
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {discoveredQuery.isError ? (
+            <div className="results-inline-error" role="alert">
+              <Icon name="alert" size={15} /> 读取仓库文档标签失败：
+              {toApiError(discoveredQuery.error).message}
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  void discoveredQuery.refetch();
+                }}
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
+        </section>
+
         <section className="taxonomy-section" aria-label="新建标签">
           <div className="taxonomy-section-head">
             <div>
               <h3 className="taxonomy-section-title">新建标签</h3>
               <p className="taxonomy-section-desc">
-                文档原文 frontmatter
-                中的标签需与标签名称匹配（不区分大小写）才会生效；未定义标签会被忽略（自动登记开启时除外）。
+                手动创建尚未出现在文档中的标签；文档原文 frontmatter
+                中的标签需与标签名称匹配（不区分大小写）才会生效。
               </p>
             </div>
           </div>
@@ -322,352 +537,6 @@ export function TagManagerModal({ repoName, repoTitle, onClose }: TagManagerModa
               </button>
             </div>
           </form>
-        </section>
-
-        <section className="taxonomy-section" aria-label="现有标签">
-          <div className="taxonomy-section-head">
-            <div>
-              <h3 className="taxonomy-section-title">现有标签</h3>
-              <p className="taxonomy-section-desc">
-                改名后文档原文中的 frontmatter
-                标签需同步改为新名称；旧名会按未定义标签忽略并从文档标签中移除。
-              </p>
-            </div>
-          </div>
-          {tagsQuery.isPending ? (
-            <div className="taxonomy-state" role="status">
-              <Spinner size="sm" label="正在加载标签" /> 正在加载标签…
-            </div>
-          ) : tagsQuery.isError ? (
-            <ErrorState
-              error={tagsQuery.error}
-              title="标签列表加载失败"
-              compact
-              onRetry={() => {
-                void tagsQuery.refetch();
-              }}
-            />
-          ) : active.length === 0 ? (
-            <p className="taxonomy-empty">
-              还没有标签定义；可在上方新建、从未知标签导入，或恢复已删除标签。
-            </p>
-          ) : (
-            <ul className="taxonomy-list">
-              {active.map((tag) => {
-                const editing = editingId === tag.id;
-                const confirmingDelete = deleteId === tag.id;
-                return (
-                  <li key={tag.id} className="taxonomy-row">
-                    {editing ? (
-                      <form
-                        className="taxonomy-edit-form"
-                        noValidate
-                        onSubmit={(event) => {
-                          void handleUpdate(event, tag);
-                        }}
-                      >
-                        <div className="form-grid form-grid--2">
-                          <div className="field">
-                            <label htmlFor={`tag-edit-name-${tag.id}`} className="field-label">
-                              编辑标签名称 <span className="req">*</span>
-                            </label>
-                            <input
-                              id={`tag-edit-name-${tag.id}`}
-                              className={cx('input', editFieldError && 'input--invalid')}
-                              value={editName}
-                              maxLength={LIMITS.taxonomyNameMax}
-                              onChange={(event) => {
-                                setEditName(event.target.value);
-                                setEditFieldError(null);
-                              }}
-                              autoComplete="off"
-                              spellCheck={false}
-                              aria-invalid={editFieldError ? true : undefined}
-                              aria-describedby={`tag-edit-name-msg-${tag.id}`}
-                              disabled={busy}
-                            />
-                            {editFieldError ? (
-                              <p
-                                id={`tag-edit-name-msg-${tag.id}`}
-                                className="field-error"
-                                role="alert"
-                              >
-                                {editFieldError}
-                              </p>
-                            ) : (
-                              <p id={`tag-edit-name-msg-${tag.id}`} className="field-hint">
-                                改名后原 frontmatter
-                                需匹配新名称，旧名将不再命中文档（不区分大小写）。
-                              </p>
-                            )}
-                          </div>
-                          <TaxonomyColorField
-                            idPrefix={`tag-edit-${tag.id}`}
-                            label="标签颜色"
-                            enabled={editColorEnabled}
-                            color={editColor}
-                            onEnabledChange={setEditColorEnabled}
-                            onColorChange={setEditColor}
-                            disabled={busy}
-                          />
-                        </div>
-                        <div className="taxonomy-row-actions">
-                          <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-                            <Icon name="check" size={14} /> 保存
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={cancelEdit}
-                            disabled={busy}
-                          >
-                            取消
-                          </button>
-                        </div>
-                      </form>
-                    ) : confirmingDelete ? (
-                      <div className="taxonomy-delete-confirm" role="alert">
-                        <p>
-                          <strong>删除标签「{tag.name}」？</strong>{' '}
-                          删除后文档中的该标签会被忽略（原始 frontmatter
-                          保留）；之后可在“已删除标签”中恢复。
-                        </p>
-                        <div className="taxonomy-row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => {
-                              void handleDelete(tag);
-                            }}
-                            disabled={busy}
-                          >
-                            {deleteTag.isPending ? (
-                              <Spinner size="sm" label="正在删除标签" />
-                            ) : (
-                              <Icon name="trash" size={14} />
-                            )}
-                            确认删除
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              setDeleteId(null);
-                            }}
-                            disabled={busy}
-                          >
-                            取消
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="taxonomy-row-main">
-                        <span className="taxonomy-row-identity">
-                          <span
-                            className="taxonomy-color-dot"
-                            style={categoryColorStyle(tag.color)}
-                            aria-hidden="true"
-                          />
-                          <span className="taxonomy-row-name">#{tag.name}</span>
-                          <code className="taxonomy-row-slug">{tag.slug}</code>
-                        </span>
-                        <span className="taxonomy-row-meta">
-                          {formatNumber(tag.docCount)} 篇文档
-                        </span>
-                        <div className="taxonomy-row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              startEdit(tag);
-                            }}
-                            disabled={busy}
-                            aria-label={`编辑标签 ${tag.name}`}
-                          >
-                            <Icon name="edit" size={14} /> 编辑
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm repo-remove-btn"
-                            onClick={() => {
-                              setError(null);
-                              setEditingId(null);
-                              setDeleteId(tag.id);
-                            }}
-                            disabled={busy}
-                            aria-label={`删除标签 ${tag.name}`}
-                          >
-                            <Icon name="trash" size={14} /> 删除
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        {deleted.length > 0 ? (
-          <section className="taxonomy-section" aria-label="已删除标签">
-            <div className="taxonomy-section-head">
-              <div>
-                <h3 className="taxonomy-section-title">已删除标签</h3>
-                <p className="taxonomy-section-desc">
-                  恢复后会按文档原始 frontmatter 标签重新匹配并恢复文档标签。
-                </p>
-              </div>
-            </div>
-            <ul className="taxonomy-list">
-              {deleted.map((tag) => (
-                <li key={tag.id} className="taxonomy-row taxonomy-row--deleted">
-                  <div className="taxonomy-row-main">
-                    <span className="taxonomy-row-identity">
-                      <span
-                        className="taxonomy-color-dot"
-                        style={categoryColorStyle(tag.color)}
-                        aria-hidden="true"
-                      />
-                      <span className="taxonomy-row-name">#{tag.name}</span>
-                      <code className="taxonomy-row-slug">{tag.slug}</code>
-                    </span>
-                    <span className="taxonomy-row-meta">
-                      {formatNumber(tag.docCount)} 篇 · 删除于 {formatDateTime(tag.deletedAt)}
-                    </span>
-                    <div className="taxonomy-row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          void handleRestore(tag);
-                        }}
-                        disabled={busy}
-                        aria-label={`恢复标签 ${tag.name}`}
-                      >
-                        <Icon name="refresh" size={14} /> 恢复
-                      </button>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        <section className="taxonomy-section" aria-label="发现并导入未知标签">
-          <div className="taxonomy-section-head taxonomy-section-head--row">
-            <div>
-              <h3 className="taxonomy-section-title">发现未知标签</h3>
-              <p className="taxonomy-section-desc">
-                扫描当前仓库文档原始 frontmatter 中尚未定义的标签，勾选后批量导入为仓库标签定义。
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                void handleDiscover();
-              }}
-              disabled={busy}
-            >
-              {discoverTags.isPending ? (
-                <Spinner size="sm" label="正在发现未知标签" />
-              ) : (
-                <Icon name="search" size={14} />
-              )}
-              发现未知标签
-            </button>
-          </div>
-          {importResult ? (
-            <Banner
-              tone={importResult.skipped.length > 0 ? 'warning' : 'success'}
-              title="导入完成"
-              onClose={() => {
-                setImportResult(null);
-              }}
-            >
-              <p>
-                已创建 {formatNumber(importResult.created.length)} 个标签，跳过{' '}
-                {formatNumber(importResult.skipped.length)} 项。
-              </p>
-              {importResult.skipped.length > 0 ? (
-                <ul className="taxonomy-skipped-list">
-                  {importResult.skipped.map((item) => (
-                    <li key={`${item.name}-${item.reason}`}>
-                      <strong>{item.name}</strong>：{item.reason}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </Banner>
-          ) : null}
-          {discovered !== null ? (
-            discovered.length === 0 ? (
-              <p className="taxonomy-empty">没有发现未定义标签。</p>
-            ) : (
-              <div className="taxonomy-discover">
-                <div className="taxonomy-discover-actions">
-                  <span className="field-hint">
-                    已选 {selectedNames.size} / {discovered.length} 项
-                  </span>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      setSelectedNames(new Set(discovered.map((item) => item.name)));
-                    }}
-                    disabled={busy}
-                  >
-                    全选
-                  </button>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      setSelectedNames(new Set());
-                    }}
-                    disabled={busy}
-                  >
-                    清空选择
-                  </button>
-                </div>
-                <div className="taxonomy-discover-list" role="group" aria-label="发现未知标签">
-                  {discovered.map((item) => (
-                    <label key={item.slug} className="taxonomy-discover-item">
-                      <input
-                        type="checkbox"
-                        checked={selectedNames.has(item.name)}
-                        onChange={() => {
-                          toggleDiscovered(item.name);
-                        }}
-                        disabled={busy}
-                      />
-                      <span className="taxonomy-discover-name">#{item.name}</span>
-                      <span className="taxonomy-row-meta">{formatNumber(item.docCount)} 篇</span>
-                    </label>
-                  ))}
-                </div>
-                <div className="taxonomy-form-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      void handleImport();
-                    }}
-                    disabled={busy || selectedNames.size === 0}
-                  >
-                    {importTags.isPending ? (
-                      <Spinner size="sm" label="正在导入标签" />
-                    ) : (
-                      <Icon name="plus" size={14} />
-                    )}
-                    导入所选标签（{selectedNames.size}）
-                  </button>
-                </div>
-              </div>
-            )
-          ) : null}
         </section>
 
         <section className="taxonomy-section" aria-label="历史记录">

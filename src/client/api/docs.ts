@@ -371,6 +371,20 @@ export function useDiscoverRepoTags() {
   });
 }
 
+/** Read-only scan of raw document tags; used to show all repository tags in the manager. */
+export function useDiscoveredRepoTags(repo: string | null) {
+  return useQuery({
+    queryKey: queryKeys.repos.tagsDiscover(repo ?? ''),
+    queryFn: ({ signal }) =>
+      apiRequest<RepoTagDiscoverResponse>(repoTagsDiscoverUrl(repo ?? ''), {
+        method: 'POST',
+        signal,
+      }),
+    enabled: Boolean(repo),
+    staleTime: 5_000,
+  });
+}
+
 export function useImportRepoTags() {
   const queryClient = useQueryClient();
   return useMutation({

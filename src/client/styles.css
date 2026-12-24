@@ -7049,6 +7049,11 @@ mark {
   color: var(--text-muted);
 }
 
+.taxonomy-color-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .taxonomy-list {
   display: flex;
   flex-direction: column;
@@ -7076,6 +7081,27 @@ mark {
   flex-wrap: wrap;
   gap: 8px 12px;
   min-width: 0;
+}
+
+.taxonomy-tag-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+  cursor: pointer;
+}
+
+.taxonomy-tag-toggle input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.taxonomy-tag-toggle .taxonomy-row-identity {
+  flex: 1 1 auto;
 }
 
 .taxonomy-row-identity {

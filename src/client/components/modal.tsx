@@ -41,10 +41,15 @@ export function Modal({
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const dismissableRef = useRef(dismissable);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  useEffect(() => {
+    dismissableRef.current = dismissable;
+  }, [dismissable]);
 
   useEffect(() => {
     const previouslyFocused =
@@ -63,7 +68,7 @@ export function Modal({
     }, 30);
 
     function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && dismissable) {
+      if (event.key === 'Escape' && dismissableRef.current) {
         event.preventDefault();
         onCloseRef.current();
         return;
@@ -99,7 +104,7 @@ export function Modal({
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus();
     };
-  }, [dismissable]);
+  }, []);
 
   return createPortal(
     <div

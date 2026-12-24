@@ -693,6 +693,7 @@ describe('仓库详情 `/repos/:name`', () => {
     });
 
     const filter = await screen.findByRole('group', { name: '选择标签（AND）' });
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- shared mock installed in tests/client/setup.ts
     const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView);
     scrollIntoView.mockClear();
     fireEvent.click(within(filter).getByRole('button', { name: /#机器学习/ }));
@@ -735,7 +736,7 @@ describe('仓库详情 `/repos/:name`', () => {
     expect(screen.queryByText('没有同时包含所选标签的文档')).toBeNull();
   });
 
-  it('manages repository tags (CRUD, discover/import, history) and refreshes document lists after mutations', async () => {
+  it('lists all repository tags, toggles visibility, edits colors, renames and creates tags', async () => {
     let tags: RepoTagView[] = repoAlphaTags;
     const history = taxonomyHistoryFixture.items;
     const requests = installApi((request) => {
@@ -863,26 +864,117 @@ describe('仓库详情 `/repos/:name`', () => {
     fireEvent.click(screen.getByRole('button', { name: '管理标签' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: '管理仓库标签' })).toBeTruthy();
+    // Opening the modal automatically lists defined tags plus all raw tags from documents.
+    expect(await within(dialog).findByRole('checkbox', { name: '显示标签 机器学习' })).toBeTruthy();
+    expect(await within(dialog).findByRole('checkbox', { name: '显示标签 深度学习' })).toBeTruthy();
+    expect(within(dialog).getByRole('checkbox', { name: '显示标签 待忽略' })).toBeTruthy();
+    expect(within(dialog).getByText('已显示 3 / 共 5')).toBeTruthy();
     await waitFor(() => {
       expect(
         requests.some(
           (request) =>
-            request.method === 'GET' &&
-            request.url === '/api/v1/docs/repos/alpha/tags?includeDeleted=true',
+            request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/discover',
         ),
       ).toBe(true);
     });
-    expect(await within(dialog).findByText('#机器学习')).toBeTruthy();
-    expect(within(dialog).getAllByText('1 篇文档').length).toBeGreaterThan(0);
     expect(
-      within(dialog).getByText(/改名后文档原文中的 frontmatter 标签需同步改为新名称/),
-    ).toBeTruthy();
+      within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '显示标签 机器学习' }).checked,
+    ).toBe(true);
+    expect(
+      within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '显示标签 深度学习' }).checked,
+    ).toBe(false);
     expect(await within(dialog).findByText('创建标签「机器学习」')).toBeTruthy();
     expect(within(dialog).getByText('repo_tag_created')).toBeTruthy();
     expect(within(dialog).getByText('仓库「Alpha 知识库」归入分类「科研仓库」')).toBeTruthy();
 
-    // Create a tag.
-    fireEvent.change(within(dialog).getByLabelText(/标签名称/), {
+    // Unchecking hides (soft-deletes) the tag; checking again restores it.
+    const paperCheckbox = within(dialog).getByRole<HTMLInputElement>('checkbox', {
+      name: '显示标签 论文',
+    });
+    fireEvent.click(paperCheckbox);
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'DELETE' &&
+            request.url === '/api/v1/docs/repos/alpha/tags/tag-paper',
+        ),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '显示标签 论文' }).checked,
+      ).toBe(false);
+    });
+    expect(within(dialog).getByText(/1 篇文档 · 已隐藏/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '显示标签 论文' }));
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'POST' &&
+            request.url === '/api/v1/docs/repos/alpha/tags/tag-paper/restore',
+        ),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '显示标签 论文' }).checked,
+      ).toBe(true);
+    });
+
+    // Checking an unknown raw tag imports/shows it.
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '显示标签 深度学习' }));
+    await waitFor(() => {
+      const post = requests.find(
+        (request) =>
+          request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/import',
+      );
+      expect(post?.body).toEqual({ names: ['深度学习'] });
+    });
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '显示标签 深度学习' })
+          .checked,
+      ).toBe(true);
+    });
+    expect(
+      within(dialog).getByRole<HTMLInputElement>('checkbox', { name: '显示标签 待忽略' }).checked,
+    ).toBe(false);
+
+    // Edit color inline for a shown tag.
+    fireEvent.change(within(dialog).getByLabelText('标签颜色 机器学习'), {
+      target: { value: '#0184bc' },
+    });
+    await waitFor(() => {
+      const patch = requests.find(
+        (request) =>
+          request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha/tags/tag-ml',
+      );
+      expect(patch?.body).toEqual({ color: '#0184bc' });
+    });
+
+    // Rename a shown tag.
+    fireEvent.click(within(dialog).getByRole('button', { name: '重命名标签 机器学习' }));
+    const editInput = within(dialog).getByRole<HTMLInputElement>('textbox', {
+      name: /重命名标签/,
+    });
+    expect(editInput.value).toBe('机器学习');
+    fireEvent.change(editInput, { target: { value: '机器学习2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+    await waitFor(() => {
+      const patch = requests
+        .filter(
+          (request) =>
+            request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha/tags/tag-ml',
+        )
+        .at(-1);
+      expect(patch?.body).toEqual({ name: '机器学习2' });
+    });
+    expect(await within(dialog).findByText('#机器学习2')).toBeTruthy();
+
+    // Create a tag; it immediately joins the list as shown.
+    fireEvent.change(within(dialog).getByLabelText(/^标签名称/), {
       target: { value: '新标签' },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: '新建标签' }));
@@ -896,78 +988,6 @@ describe('仓库详情 `/repos/:name`', () => {
     await waitFor(() => {
       expect(docsRequests(requests).length).toBeGreaterThan(docsBefore);
     });
-
-    // Rename + recolour.
-    fireEvent.click(within(dialog).getByRole('button', { name: '编辑标签 机器学习' }));
-    const editInput = within(dialog).getByLabelText(/编辑标签名称/);
-    expect((editInput as HTMLInputElement).value).toBe('机器学习');
-    fireEvent.change(editInput, { target: { value: '机器学习2' } });
-    fireEvent.change(within(dialog).getByLabelText('标签颜色选择器'), {
-      target: { value: '#0184bc' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
-    await waitFor(() => {
-      const patch = requests.find(
-        (request) =>
-          request.method === 'PATCH' && request.url === '/api/v1/docs/repos/alpha/tags/tag-ml',
-      );
-      expect(patch?.body).toEqual({ name: '机器学习2', color: '#0184bc' });
-    });
-    expect(await within(dialog).findByText('#机器学习2')).toBeTruthy();
-
-    // Soft delete then restore.
-    fireEvent.click(within(dialog).getByRole('button', { name: '删除标签 论文' }));
-    expect(await within(dialog).findByText(/删除后文档中的该标签会被忽略/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
-    await waitFor(() => {
-      expect(
-        requests.some(
-          (request) =>
-            request.method === 'DELETE' &&
-            request.url === '/api/v1/docs/repos/alpha/tags/tag-paper',
-        ),
-      ).toBe(true);
-    });
-    expect(await within(dialog).findByText('已删除标签')).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: '恢复标签 论文' }));
-    await waitFor(() => {
-      expect(
-        requests.some(
-          (request) =>
-            request.method === 'POST' &&
-            request.url === '/api/v1/docs/repos/alpha/tags/tag-paper/restore',
-        ),
-      ).toBe(true);
-    });
-    expect(await within(dialog).findByRole('button', { name: '编辑标签 论文' })).toBeTruthy();
-
-    // Discover unknown raw tags and batch-import the selected subset.
-    fireEvent.click(within(dialog).getByRole('button', { name: '发现未知标签' }));
-    await waitFor(() => {
-      expect(
-        requests.some(
-          (request) =>
-            request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/discover',
-        ),
-      ).toBe(true);
-    });
-    const deepCheckbox = await within(dialog).findByRole('checkbox', { name: /深度学习/ });
-    const ignoreCheckbox = within(dialog).getByRole('checkbox', { name: /待忽略/ });
-    expect((deepCheckbox as HTMLInputElement).checked).toBe(true);
-    expect((ignoreCheckbox as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(ignoreCheckbox);
-    expect((ignoreCheckbox as HTMLInputElement).checked).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: /导入所选标签（1）/ }));
-    await waitFor(() => {
-      const post = requests.find(
-        (request) =>
-          request.method === 'POST' && request.url === '/api/v1/docs/repos/alpha/tags/import',
-      );
-      expect(post?.body).toEqual({ names: ['深度学习'] });
-    });
-    expect(await within(dialog).findByText('导入完成')).toBeTruthy();
-    expect(await within(dialog).findByText('已创建 1 个标签，跳过 0 项。')).toBeTruthy();
-    expect(await within(dialog).findByText('#深度学习')).toBeTruthy();
   });
 });
 

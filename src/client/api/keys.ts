@@ -14,6 +14,7 @@ export const queryKeys = {
     detail: (name: string) => ['repos', 'detail', name] as const,
     tags: (name: string, includeDeleted = false) =>
       ['repos', 'tags', name, includeDeleted ? 'with-deleted' : 'active'] as const,
+    tagsDiscover: (name: string) => ['repos', 'tags', name, 'discover'] as const,
   },
   repoCategories: {
     all: ['repo-categories'] as const,

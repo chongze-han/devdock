@@ -575,7 +575,7 @@ export function RepoDetailPage() {
                   </div>
                 ) : activeTags.length === 0 ? (
                   <p className="repo-tag-filter-empty">
-                    还没有已定义的仓库标签；可在「管理标签」中新建、导入或恢复标签。
+                    还没有仓库标签；可在「管理标签」中查看全部标签并勾选显示或新建标签。
                   </p>
                 ) : (
                   <div className="repo-tag-filter-chips" role="group" aria-label="选择标签（AND）">

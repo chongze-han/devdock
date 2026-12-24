@@ -11,6 +11,7 @@ import type {
   Env,
   MarkdownIt as MarkdownItInstance,
   StateBlock,
+  StateCore,
   StateInline,
   Token,
 } from 'markdown-it';
@@ -314,6 +315,43 @@ function strictBlockMath(
   return true;
 }
 
+const CALLOUT_FIRST_LINE_PATTERN = /^\s*\[!([A-Za-z][A-Za-z0-9_-]{0,31})\]([+-])?(?:\s+(.*))?$/u;
+const CALLOUT_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/u;
+const DEFAULT_CALLOUT_TITLES: Record<string, string> = {
+  note: 'Note',
+  abstract: 'Abstract',
+  summary: 'Summary',
+  tldr: 'TL;DR',
+  info: 'Info',
+  todo: 'Todo',
+  tip: 'Tip',
+  hint: 'Hint',
+  important: 'Important',
+  success: 'Success',
+  check: 'Check',
+  done: 'Done',
+  question: 'Question',
+  help: 'Help',
+  faq: 'FAQ',
+  warning: 'Warning',
+  caution: 'Caution',
+  attention: 'Attention',
+  failure: 'Failure',
+  fail: 'Fail',
+  missing: 'Missing',
+  danger: 'Danger',
+  error: 'Error',
+  bug: 'Bug',
+  example: 'Example',
+  quote: 'Quote',
+  cite: 'Cite',
+};
+
+interface CalloutMeta {
+  type: string;
+  open: boolean;
+}
+
 const MAX_TITLE_LENGTH = 200;
 const MAX_TOC_TEXT_LENGTH = 500;
 const MAX_TOC_ID_LENGTH = 300;
@@ -525,6 +563,149 @@ function extractToc(tokens: readonly Token[]): TocItem[] {
   return toc;
 }
 
+function defaultCalloutTitle(type: string): string {
+  return DEFAULT_CALLOUT_TITLES[type] ?? `${type.charAt(0).toUpperCase()}${type.slice(1)}`;
+}
+
+function findBlockquoteClose(tokens: readonly Token[], openIndex: number): number {
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token?.type === 'blockquote_open') {
+      depth += 1;
+    } else if (token?.type === 'blockquote_close') {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return -1;
+}
+
+function buildCalloutTokens(
+  state: StateCore,
+  blockquoteOpen: Token,
+  inner: readonly Token[],
+): Token[] | null {
+  const paragraphOpen = inner[0];
+  const inlineToken = inner[1];
+  const paragraphClose = inner[2];
+  if (
+    paragraphOpen?.type !== 'paragraph_open' ||
+    inlineToken?.type !== 'inline' ||
+    paragraphClose?.type !== 'paragraph_close'
+  ) {
+    return null;
+  }
+
+  const content = inlineToken.content;
+  const newlineIndex = content.indexOf('\n');
+  const firstLine = newlineIndex === -1 ? content : content.slice(0, newlineIndex);
+  const match = CALLOUT_FIRST_LINE_PATTERN.exec(firstLine);
+  if (match === null) {
+    return null;
+  }
+  const rawType = match[1];
+  if (rawType === undefined) {
+    return null;
+  }
+  const type = rawType.toLowerCase();
+  if (!CALLOUT_TYPE_PATTERN.test(type)) {
+    return null;
+  }
+
+  const titleSource = (match[3] ?? '').trim();
+  const title = titleSource === '' ? defaultCalloutTitle(type) : titleSource;
+  const open = match[2] !== '-';
+  const bodySource = newlineIndex === -1 ? '' : content.slice(newlineIndex + 1).trim();
+  const level = blockquoteOpen.level;
+
+  const output: Token[] = [];
+  const detailsOpen = new state.Token('callout_open', '', 1);
+  detailsOpen.block = true;
+  detailsOpen.level = level;
+  detailsOpen.meta = { type, open } satisfies CalloutMeta;
+  output.push(detailsOpen);
+
+  const titleInline = new state.Token('inline', '', 0);
+  titleInline.content = title;
+  titleInline.children = [];
+  titleInline.level = level + 1;
+  titleInline.block = false;
+  output.push(titleInline);
+
+  const summaryClose = new state.Token('callout_summary_close', '', -1);
+  summaryClose.level = level;
+  output.push(summaryClose);
+
+  if (bodySource !== '') {
+    const bodyOpen = new state.Token('paragraph_open', 'p', 1);
+    bodyOpen.block = true;
+    bodyOpen.level = level + 1;
+    const bodyInline = new state.Token('inline', '', 0);
+    bodyInline.content = bodySource;
+    bodyInline.children = [];
+    bodyInline.level = level + 2;
+    bodyInline.block = false;
+    const bodyClose = new state.Token('paragraph_close', 'p', -1);
+    bodyClose.block = true;
+    bodyClose.level = level + 1;
+    output.push(bodyOpen, bodyInline, bodyClose);
+  }
+
+  output.push(...transformCalloutTokens(state, inner.slice(3)));
+
+  const detailsClose = new state.Token('callout_close', '', -1);
+  detailsClose.level = level;
+  output.push(detailsClose);
+  return output;
+}
+
+function transformCalloutTokens(state: StateCore, tokens: readonly Token[]): Token[] {
+  const output: Token[] = [];
+  let index = 0;
+  while (index < tokens.length) {
+    const token = tokens[index];
+    if (token === undefined) {
+      index += 1;
+      continue;
+    }
+    if (token.type !== 'blockquote_open') {
+      output.push(token);
+      index += 1;
+      continue;
+    }
+    const closeIndex = findBlockquoteClose(tokens, index);
+    if (closeIndex === -1) {
+      output.push(token);
+      index += 1;
+      continue;
+    }
+    const inner = tokens.slice(index + 1, closeIndex);
+    const calloutTokens = buildCalloutTokens(state, token, inner);
+    if (calloutTokens !== null) {
+      output.push(...calloutTokens);
+    } else {
+      output.push(token, ...transformCalloutTokens(state, inner));
+      const closeToken = tokens[closeIndex];
+      if (closeToken !== undefined) {
+        output.push(closeToken);
+      }
+    }
+    index = closeIndex + 1;
+  }
+  return output;
+}
+
+function renderCalloutOpen(tokens: readonly Token[], index: number): string {
+  const meta = tokens[index]?.meta;
+  const rawType = meta?.type;
+  const type = typeof rawType === 'string' && CALLOUT_TYPE_PATTERN.test(rawType) ? rawType : 'note';
+  const open = meta?.open !== false;
+  return `<details class="callout callout-${type}"${open ? ' open' : ''}><summary>`;
+}
+
 function normalizeLanguage(info: string): string {
   const first = (info.trim().split(/\s+/u)[0] ?? '').toLowerCase();
   return LANGUAGE_PATTERN.test(first) ? first : '';
@@ -563,6 +744,9 @@ function createMarkdownEngine(
     alt: ['paragraph', 'reference', 'blockquote', 'list'],
   });
   md.inline.ruler.after('escape', 'math_inline', inlineMath);
+  md.core.ruler.after('block', 'callout', (state) => {
+    state.tokens = transformCalloutTokens(state, state.tokens);
+  });
   md.use(anchor, {
     level: [1, 2, 3, 4, 5, 6],
     slugify: slugifyHeading,
@@ -578,6 +762,9 @@ function createMarkdownEngine(
     const token = tokens[index];
     return `${highlightCode(token?.content ?? '', '')}\n`;
   };
+  md.renderer.rules.callout_open = (tokens, index) => renderCalloutOpen(tokens, index);
+  md.renderer.rules.callout_summary_close = () => '</summary>';
+  md.renderer.rules.callout_close = () => '</details>';
   return md;
 }
 
@@ -615,7 +802,7 @@ function createSanitizeOptions(context: DocUrlContext): sanitizeHtml.IOptions {
       ol: ['class'],
       li: ['class'],
       input: ['type', 'checked', 'disabled', 'class'],
-      details: ['open'],
+      details: ['open', 'class'],
       th: ['colspan', 'rowspan'],
       td: ['colspan', 'rowspan'],
     },
@@ -627,6 +814,7 @@ function createSanitizeOptions(context: DocUrlContext): sanitizeHtml.IOptions {
       ol: [/^contains-task-list$/u],
       li: [/^task-list-item(?:-enabled)?$/u],
       input: [/^task-list-item-checkbox$/u],
+      details: [/^callout$/u, /^callout-[a-z0-9][a-z0-9_-]{0,31}$/u],
     },
     allowedSchemes: ['http', 'https'],
     allowedSchemesByTag: {

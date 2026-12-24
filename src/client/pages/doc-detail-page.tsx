@@ -30,6 +30,17 @@ function decodeHash(hash: string): string {
   }
 }
 
+/** Open collapsed ancestor `<details>` (e.g. Markdown callouts) before scrolling to a target. */
+function revealTargetDetails(target: Element): void {
+  let ancestor = target.parentElement;
+  while (ancestor !== null) {
+    if (ancestor.tagName === 'DETAILS' && ancestor instanceof HTMLElement) {
+      ancestor.setAttribute('open', '');
+    }
+    ancestor = ancestor.parentElement;
+  }
+}
+
 interface TocLinksProps {
   toc: TocItem[];
   activeId: string | null;
@@ -155,6 +166,7 @@ export function DocDetailPage() {
     }
     const target = document.getElementById(targetId);
     if (target) {
+      revealTargetDetails(target);
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [loadedId, location.hash]);
@@ -163,6 +175,7 @@ export function DocDetailPage() {
     event.preventDefault();
     const target = document.getElementById(id);
     if (target) {
+      revealTargetDetails(target);
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     if (decodeHash(location.hash) !== id) {

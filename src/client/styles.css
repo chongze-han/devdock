@@ -2879,6 +2879,109 @@ mark {
   cursor: pointer;
 }
 
+.markdown-body details.callout {
+  --callout-accent: var(--info-text);
+  --callout-bg: var(--info-bg);
+  --callout-border: var(--info-border);
+  --callout-title: var(--info-text-strong);
+  padding: 10px 14px;
+  border: 1px solid var(--callout-border);
+  border-left: 3px solid var(--callout-accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--callout-bg);
+}
+
+.markdown-body details.callout > summary {
+  display: block;
+  margin: -10px -14px 0;
+  padding: 9px 14px;
+  border-radius: 0 6px 0 0;
+  color: var(--callout-title);
+  list-style: none;
+  user-select: none;
+}
+
+.markdown-body details.callout > summary::-webkit-details-marker {
+  display: none;
+}
+
+.markdown-body details.callout > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 1em;
+  margin-right: 2px;
+  color: var(--callout-accent);
+  transition: transform 0.15s ease;
+}
+
+.markdown-body details.callout[open] > summary {
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--callout-border);
+}
+
+.markdown-body details.callout[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.markdown-body details.callout:not([open]) {
+  padding-bottom: 0;
+}
+
+.markdown-body details.callout > summary + * {
+  margin-top: 0;
+}
+
+.markdown-body details.callout-tip,
+.markdown-body details.callout-hint,
+.markdown-body details.callout-important,
+.markdown-body details.callout-success,
+.markdown-body details.callout-check,
+.markdown-body details.callout-done {
+  --callout-accent: var(--success-text);
+  --callout-bg: var(--success-bg);
+  --callout-border: var(--success-border);
+  --callout-title: var(--success-text-strong);
+}
+
+.markdown-body details.callout-question,
+.markdown-body details.callout-help,
+.markdown-body details.callout-faq,
+.markdown-body details.callout-warning,
+.markdown-body details.callout-caution,
+.markdown-body details.callout-attention {
+  --callout-accent: var(--warning-text);
+  --callout-bg: var(--warning-bg);
+  --callout-border: var(--warning-border);
+  --callout-title: var(--warning-text-strong);
+}
+
+.markdown-body details.callout-failure,
+.markdown-body details.callout-fail,
+.markdown-body details.callout-missing,
+.markdown-body details.callout-danger,
+.markdown-body details.callout-error,
+.markdown-body details.callout-bug {
+  --callout-accent: var(--danger-text);
+  --callout-bg: var(--danger-bg);
+  --callout-border: var(--danger-border);
+  --callout-title: var(--danger-text-strong);
+}
+
+.markdown-body details.callout-example {
+  --callout-accent: var(--purple-text);
+  --callout-bg: var(--purple-bg);
+  --callout-border: var(--purple-border);
+  --callout-title: var(--purple-text);
+}
+
+.markdown-body details.callout-quote,
+.markdown-body details.callout-cite {
+  --callout-accent: var(--neutral-text);
+  --callout-bg: var(--neutral-bg);
+  --callout-border: var(--neutral-border);
+  --callout-title: var(--neutral-text);
+}
+
 .markdown-body kbd {
   padding: 0.1em 0.38em;
   border: 1px solid #f0f0f1;

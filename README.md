@@ -12,13 +12,13 @@ sciwork 是一个单进程、单 package 的 Node.js 应用：把 GitHub / Gitea
 >
 > **v0.9.0 单应用重构（历史基线）**：代码合并为根单 package（无 pnpm workspace、无 `apps/` / `packages/` / `apps/cli`）；构建产物 `dist/server/index.js` + `dist/public`；**CLI 已删除，不再提供**（v0.8 及更早命令已全部删除）；新增 **MCP 服务**（`/mcp`，与 `/sciwork` 同为保留前缀；v0.9.0 当时 17 个工具，当前 31 个）。其余 API/MCP 行为见下方与 [验证基线](#验证方法与结果)。
 >
-> **v0.8.0 历史**：曾引入可选的多容器 Docker 部署（v0.9.1 已移除，仅 CHANGELOG 历史）；v0.8.0 仍有 `apps/cli`（v0.9.0 已整体删除）。详见 [历史升级](docs/guide/configuration.md#72-从-v08x-升级到-v09x历史) 与 CHANGELOG。
+> **v0.8.0 历史**：曾引入可选的多容器 Docker 部署（v0.9.1 已移除，仅 CHANGELOG 历史）；v0.8.0 仍有 `apps/cli`（v0.9.0 已整体删除）。详见 [历史升级](docs/01-指南/01-配置参考.md#72-从-v08x-升级到-v09x历史) 与 CHANGELOG。
 >
 > **v0.7.0 历史**：新配置网关默认 `0.0.0.0:80`、控制 API `127.0.0.1:3001`（仅本机）、工作台 `server.workbenchPath=/sciwork`；根路径 `/` 在无根路由时为静态导航门户；`init`（当时的 CLI）自动生成 32 字符 API 令牌；`open` 默认打开工作台；`routes` 不能占用 `/sciwork` 子树；手动添加 `/gitea` 路由（不会自动创建）。
 >
 > **v0.6.1 / v0.6.0 / v0.5.0 / v0.4.0 / v0.3.0 历史**：v0.6.1 取消 Web 自动轮询（仅手动刷新）；v0.6.0 使用 Atom One Light/Dark + Gitea 式简洁界面、仓库详情右树、主题按钮只显示「浅色 / 深色 / 系统」；v0.5.0 支持 KaTeX 行内/块级数学公式（本地打包、无 CDN）；v0.4.0 文档来源改为仅 GitHub/Gitea 仓库并采用仓库卡片；v0.3.0 移除 CLI 的旧 Docker 编排（`up/down/restart/logs` 等）与自动 `gitea` 路由。
 
-**文档入口**：[用户指南](docs/README.md) · [示例文档库](docs/sample/README.md) · [安装与部署](docs/guide/installation.md) · [配置参考](docs/guide/configuration.md) · [反向代理与网关](docs/guide/proxy.md) · [MCP 服务](#mcp-服务) · [文档库与搜索](docs/guide/search.md) · [GitHub/Gitea 导入](docs/guide/docs-import.md) · [故障排查](docs/guide/troubleshooting.md) · [安全边界](docs/guide/security.md)
+**文档入口**：[用户指南](docs/README.md) · [示例文档库](docs/02-文档示例/00-支持的文档语法.md) · [安装与部署](docs/01-指南/00-安装与快速部署.md) · [配置参考](docs/01-指南/01-配置参考.md) · [反向代理与网关](docs/01-指南/02-反向代理与网关.md) · [MCP 服务](#mcp-服务) · [文档库与搜索](docs/01-指南/03-文档库索引与搜索.md) · [GitHub/Gitea 导入](docs/01-指南/04-文档仓库导入.md) · [故障排查](docs/01-指南/05-故障排查.md) · [安全边界](docs/01-指南/06-安全边界.md)
 
 ## 目录
 
@@ -91,7 +91,7 @@ flowchart LR
 ├─ scripts/
 │  ├─ init-config.mjs         # 方式一配置/令牌初始化（唯一“init”入口）
 │  └─ check-docs.mjs          # 文档自检
-├─ docs/                      # 用户指南（7 篇）+ 13 篇示例文档 + assets
+├─ docs/                      # 01-指南（7 篇）+ 02-文档示例（5 篇）+ assets
 ├─ dist/                      # 构建产物：dist/server/index.js、dist/public/
 ├─ package.json               # 根单 package（无 workspace）
 ├─ pnpm-lock.yaml
@@ -166,7 +166,7 @@ node dist/server/index.js
 
 - 打开 **网关工作台** `http://localhost/sciwork/`（或先打开导航门户 `http://localhost/`；本机直连 `http://127.0.0.1:3001/` 也可）；
 - 首次在右上角「**API 令牌**」填入 `init-config` 输出的 token（只打印一次，请立即保存）；
-- 在 Web 首页点「添加仓库」，或按下方 [GitHub / Gitea 导入](#github--gitea-文档仓库导入web--curl) 用 HTTP API 添加一个 GitHub/Gitea 文档仓库（`docs/sample` 只是示例文件，**不会自动索引**）；
+- 在 Web 首页点「添加仓库」，或按下方 [GitHub / Gitea 导入](#github--gitea-文档仓库导入web--curl) 用 HTTP API 添加一个 GitHub/Gitea 文档仓库（`docs/02-文档示例` 只是示例文件，**不会自动索引**）；
 - 根 `/` 是导航门户；**除内置工作台 `/sciwork/`、门户与 MCP `/mcp` 外，不会自动创建任何用户路由**——Gitea 等请用 Web `/routes` 或 curl 手动添加 `/gitea`；
 - 健康检查（免 token）：`curl -s http://127.0.0.1:3001/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.10.0",...}`；经网关：`curl -s http://localhost/sciwork/api/v1/health`（MCP 详情见下）。
 
@@ -194,7 +194,7 @@ pnpm dev:web
 
 - 启动前会校验配置/环境变量（端口冲突、非回环 `server.host` 缺 token、工作台/MCP 保留前缀等）；失败时退出码非 0，stderr 输出中文错误（不输出 token 明文/堆栈在默认日志级别）；先看 `journalctl -u sciwork -n 100`（systemd）或终端输出；
 - 缺 Web 产物：`/` 会提示未构建，执行 `pnpm build` 后重启；`dist/public/index.html` 应存在；`SCIWORK_WEB_DIST_DIR` 可指向自定义构建目录（默认 `dist/public`）；
-- 数据目录/配置权限：确保运行用户可读写 `dataDir`（SQLite/WAL）与 `repos/`；`config.yaml` 应 0600 且运行用户可读；详见 [故障排查](docs/guide/troubleshooting.md)。
+- 数据目录/配置权限：确保运行用户可读写 `dataDir`（SQLite/WAL）与 `repos/`；`config.yaml` 应 0600 且运行用户可读；详见 [故障排查](docs/01-指南/05-故障排查.md)。
 
 ## 配置初始化：`scripts/init-config.mjs`
 
@@ -226,7 +226,7 @@ node scripts/init-config.mjs --help
 5. **参数/校验错误**（未知参数、缺值、非法端口、控制=网关端口、非法 `workbenchPath`、已有配置 YAML 损坏、写入时 `SCIWORK_API_TOKEN` 长度/换行非法等）：stderr 输出中文错误、退出码 **1**，**不会写入半成品配置**（在写入前完成校验/构造）；已有坏 YAML 请先修复或备份后处理（`--force` 不会绕过）。
 6. **不启动服务**：初始化后仍需 `pnpm build`（首次/更新后）与 `node dist/server/index.js`（或 systemd 重启）；`init-config` 也不重新加载运行中的进程。
 7. **路径/配置优先级**：`--config` > `SCIWORK_CONFIG` > `~/.config/sciwork/config.yaml`；`--data-dir` 相对当前 cwd，写入绝对路径；配置文件默认路径由 `HOME`/`USERPROFILE` 决定。
-8. **`SCIWORK_API_TOKEN`（init 侧）**：仅在**新建配置、补写 token 或 `--force`** 时作为新 token 使用（16–256、不含换行；非法则报错不写；有效则不回显，stdout 只提示已使用环境变量）；它同时是服务端运行时覆盖变量（见 [环境变量](docs/guide/configuration.md#4-环境变量服务端)）。已有合法 token 且未 `--force` 时初始化提前返回、不读取/不覆盖。不需要固定 token 时不要设置它。
+8. **`SCIWORK_API_TOKEN`（init 侧）**：仅在**新建配置、补写 token 或 `--force`** 时作为新 token 使用（16–256、不含换行；非法则报错不写；有效则不回显，stdout 只提示已使用环境变量）；它同时是服务端运行时覆盖变量（见 [环境变量](docs/01-指南/01-配置参考.md#4-环境变量服务端)）。已有合法 token 且未 `--force` 时初始化提前返回、不读取/不覆盖。不需要固定 token 时不要设置它。
 
 示例：
 
@@ -353,7 +353,7 @@ sudo systemctl restart sciwork           # 改配置/换 token/更新代码后�
    ```
 
    - Gitea 的 `ROOT_URL` 必须与外部访问地址一致（如 `https://example.com/gitea/`）；Gitea 1.26 在 `ROOT_URL` 带子路径时 HTTP 路由仍在自身根路径，所以路由需 `stripPrefix: true`；健康检查路径是 upstream 自身路径（`/api/healthz`，不是 `/gitea/api/healthz`）。
-   - 添加后立即热生效；`/` 门户出现 `gitea` 卡片（门户每次请求读取 registry 实时路由）；`GET /api/v1/proxy/routes` 可看健康状态。若 Gitea 在公网/其它主机，需加入 `security.allowedUpstreamHosts`（默认只允许本机/内网；SSRF 策略详见 [proxy.md](docs/guide/proxy.md)）。
+   - 添加后立即热生效；`/` 门户出现 `gitea` 卡片（门户每次请求读取 registry 实时路由）；`GET /api/v1/proxy/routes` 可看健康状态。若 Gitea 在公网/其它主机，需加入 `security.allowedUpstreamHosts`（默认只允许本机/内网；SSRF 策略详见 [反向代理与网关](docs/01-指南/02-反向代理与网关.md)）。
    - **Docker 可选部署（根 Dockerfile 单应用）**时，upstream 必须是**容器内可达的 Gitea 地址**：Gitea 在宿主机可用 `http://host.docker.internal:3000`（必要时 `docker run --add-host=host.docker.internal:host-gateway`）或宿主机内网 IP；不要写宿主 `127.0.0.1` 或其它容器服务名。详情见 [Docker 部署](#docker-部署可选v091)。
    - SSH/克隆地址：Gitea 的 SSH 域名/端口由 Gitea 自身与防火墙配置；sciwork 只代理 HTTP/WS，不代理 git SSH。
 
@@ -584,7 +584,7 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 
 配置文件默认 `~/.config/sciwork/config.yaml`（`SCIWORK_CONFIG` 可指定；`--config` 用于 `init-config`）；优先级：**进程环境变量（`SCIWORK_*` 覆盖） > `config.yaml` > 字段默认值**；配置只在进程启动时读取，修改后需重启（systemd `restart` 或重新 `node dist/server/index.js`）。sciwork 不会自动加载 `.env`；`.env.example` 仅是服务端环境变量示例，需自行 export 或写入 systemd `EnvironmentFile`。
 
-完整字段/校验/示例见 [配置参考](docs/guide/configuration.md)；要点：
+完整字段/校验/示例见 [配置参考](docs/01-指南/01-配置参考.md)；要点：
 
 | 字段                                                 | 默认                                                           | 说明                                                                                                                                                                                                       |
 | ---------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -622,7 +622,7 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
 
 ## 文档库、索引与搜索
 
-- **来源**：仅 GitHub / Gitea 仓库。`docs/sample` 是示例库（13 篇 + assets，按主题分目录组织），**不会自动索引**；推送到 GitHub/Gitea 后用 Web「添加仓库」或 HTTP/MCP 添加。没有本地目录索引/文件 watcher；上游更新需 Web「同步」或 `POST /api/v1/docs/repos/:name/sync`。
+- **来源**：仅 GitHub / Gitea 仓库。`docs/02-文档示例` 是示例库（5 篇 + assets，按编号组织为语法导览与四类主题示例），**不会自动索引**；推送到 GitHub/Gitea 后用 Web「添加仓库」或 HTTP/MCP 添加。没有本地目录索引/文件 watcher；上游更新需 Web「同步」或 `POST /api/v1/docs/repos/:name/sync`。
 - **仓库分类与标签**：仓库分类是全局字典（默认种子 `research` 科研仓库、`software` 软件仓库、`course` 课程笔记仓库），每个仓库单选、可空；文档标签只来自 frontmatter `tags`（数组或字符串），按仓库隔离定义；导入时 `autoRegisterTags` 默认 `true`（首次索引自动登记全部文档标签，并在后续 sync/索引自动登记新标签），关闭后仅使用已定义标签且之后不可修改；手动删除标签为软删墓碑，sync/reindex 不自动复活，需显式恢复；`raw_tags` 保留原文标签，标签创建/改名/删除/恢复/导入会刷新文档标签快照。**不提供修改文档标签归属的 API**，要调整请改 Markdown frontmatter 后同步/重建或管理仓库标签定义。
 - **卡片/详情**：Web `/` 默认仓库卡片（一卡 = 仓库+所选文件夹；仓库分类徽标、标题/来源/分支/文件夹/文档数/文件夹数/标签数/最近同步/错误）；顶部/列表有仓库分类筛选 chip（全部/未分类/各分类）与「分类管理」Modal；「添加仓库」Modal 有分类下拉与自动登记标签开关；仓库详情 `/repos/:name` 有可折叠目录与文件树（文件夹下展示可点击的 Markdown 文件）+ 目录/文档列表、仓库分类切换、「管理标签」Modal（CRUD/软删恢复/发现导入/历史）与多选标签筛选（AND，URL `?tags=a,b`）；文档详情 `/docs/<id>` 展示 HTML/TOC/frontmatter/标签/KaTeX/图片，不再有文档分类徽标；`/index` 查看统计/标签分布/重建索引（无分类分布）；`/routes` 管理代理路由。
 - **添加/同步/移除（Web 或 curl；无 CLI）**：
@@ -645,7 +645,7 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
   curl -sS -X DELETE -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repos/<name>
   curl -sS -X POST -H "x-api-token: $TOKEN" -H 'content-type: application/json' -d '{}' \
     http://127.0.0.1:3001/api/v1/docs/reindex
-  # 仓库分类字典 / 仓库分类赋值 / 仓库标签 / 历史（节选；完整端点见 docs/guide/search.md）
+  # 仓库分类字典 / 仓库分类赋值 / 仓库标签 / 历史（节选；完整端点见 docs/01-指南/03-文档库索引与搜索.md）
   curl -sS -H "x-api-token: $TOKEN" http://127.0.0.1:3001/api/v1/docs/repo-categories
   curl -sS -X PATCH -H "x-api-token: $TOKEN" -H 'content-type: application/json' \
     -d '{"categoryId":"repo-cat-research"}' http://127.0.0.1:3001/api/v1/docs/repos/<name>
@@ -653,30 +653,32 @@ print(json.dumps(result, ensure_ascii=False, indent=2))
   curl -sS -H "x-api-token: $TOKEN" "http://127.0.0.1:3001/api/v1/docs/taxonomy/history?repo=<name>&limit=50"
   ```
 
-  Web 工作台入口 `http://localhost/sciwork/`（根 `/` 门户 → 工作台；填 token）；也可经网关 `/sciwork/api/...`（同一管理 API）。`docs` 仓库由服务端 git 克隆/同步（需要 git；私有仓库用凭据/SSH）；路径/错误/限制详见 [docs-import.md](docs/guide/docs-import.md) 与 [search.md](docs/guide/search.md)。
+  Web 工作台入口 `http://localhost/sciwork/`（根 `/` 门户 → 工作台；填 token）；也可经网关 `/sciwork/api/...`（同一管理 API）。`docs` 仓库由服务端 git 克隆/同步（需要 git；私有仓库用凭据/SSH）；路径/错误/限制详见 [文档仓库导入](docs/01-指南/04-文档仓库导入.md) 与 [文档库索引与搜索](docs/01-指南/03-文档库索引与搜索.md)。
 
-- **全文搜索**：`GET /api/v1/search?q=...&page=...&pageSize=...&tag=...&tags=a,b&repo=...&directory=...`（**不再接受 `category` 过滤**；`tag` 单值，`tags` 多选 AND，支持逗号分隔或重复参数；`folder` 精确目录过滤属于 `docs` 列表/仓库 API）；FTS5 trigram（所有 token ≥3 字符）与 LIKE 回退；`snippet` 仅 `<mark>`；搜索摘要/标题/TOC 保留 TeX 源；文档列表与搜索均只返回已解析的仓库标签，未定义/已删标签在索引时被忽略；统计用 `GET /api/v1/docs/stats`；详见 [search.md](docs/guide/search.md)。
+- **全文搜索**：`GET /api/v1/search?q=...&page=...&pageSize=...&tag=...&tags=a,b&repo=...&directory=...`（**不再接受 `category` 过滤**；`tag` 单值，`tags` 多选 AND，支持逗号分隔或重复参数；`folder` 精确目录过滤属于 `docs` 列表/仓库 API）；FTS5 trigram（所有 token ≥3 字符）与 LIKE 回退；`snippet` 仅 `<mark>`；搜索摘要/标题/TOC 保留 TeX 源；文档列表与搜索均只返回已解析的仓库标签，未定义/已删标签在索引时被忽略；统计用 `GET /api/v1/docs/stats`；详见 [文档库索引与搜索](docs/01-指南/03-文档库索引与搜索.md)。
 - **数学**：行内 `$...$`、块级 `$$...$$`（含多行/段落内 display）；KaTeX 0.16.47 + MathML；原始 HTML `<math>` 仍清洗；`trust:false`、`strict:'ignore'`、`throwOnError:false`、后置随机占位符注入；CSS/字体本地打包。
+- **Callout 折叠引用**：Obsidian 语法 `> [!type]- 标题`（`-` 默认折叠、`+`/省略默认展开；第一行为 `<summary>`，其余为正文；常见类型配色与未知类型回退；支持 Markdown/KaTeX；`details`/`summary` 经 sanitize-html 白名单且仅允许受限 `callout*` class；TOC/hash 跳转自动展开；旧文档需重建索引）。详见 [文档库索引与搜索](docs/01-指南/03-文档库索引与搜索.md#81-可折叠引用obsidian-callout-语法)。
 - **Web 刷新**：不自动轮询；`/` 刷新仓库、`/index` 刷新统计/重建、`/routes` 刷新、API 状态 pill 点击；服务端健康探测仍按 `intervalMs` 周期进行。
 
-### 示例文档库（13 篇）
+### 示例文档库（5 篇）
 
-`docs/sample/` 是可直接阅读的中文示例库（[示例导览](docs/sample/README.md)）；**不会自动索引**——推送到 GitHub/Gitea 后用 Web/curl 导入，导入后可验证仓库分类与标签管理、文件夹树、搜索、互链、图片与 KaTeX。示例按主题分目录组织（`research/`、`course/`、`literature/`、`book/`，目录名仅作内容组织）；示例 frontmatter 只使用当前支持的 `title`/`tags`/`date`/`description`（旧 `category` 字段已废弃并被索引器忽略）。
+`docs/02-文档示例/` 是可直接阅读的中文示例库（[支持的文档语法](docs/02-文档示例/00-支持的文档语法.md)）；**不会自动索引**——推送到 GitHub/Gitea 后用 Web/curl 导入，导入后可验证仓库分类与标签管理、文件夹树、搜索、互链、图片、KaTeX 与 Callout。示例按编号组织为语法导览与四类主题示例（编号与文件名仅作内容组织）；示例 frontmatter 只使用当前支持的 `title`/`tags`/`date`/`description`（旧 `category` 字段已废弃并被索引器忽略）。
 
-- 科研项目：[项目 Alpha](docs/sample/research/project-alpha.md)、[IDEA：语义图谱](docs/sample/research/idea-semantic-graph.md)、[实验记录](docs/sample/research/experiment-log.md)
-- 课程笔记：[操作系统](docs/sample/course/undergraduate/operating-systems.md)、[数据库](docs/sample/course/undergraduate/databases.md)、[凸优化笔记（KaTeX）](docs/sample/course/graduate/凸优化笔记.md)
-- 文献库：[Attention Is All You Need](docs/sample/literature/attention-is-all-you-need.md)、[RAG](docs/sample/literature/rag-lewis-2020.md)、[文献卡片模板](docs/sample/literature/文献卡片模板.md)
-- 图书章节：[DDIA 第 5 章](docs/sample/book/reading-notes/ddia-ch05-replication.md)、[D2L 第 3 章](docs/sample/book/reading-notes/d2l-ch03-linear-regression.md)、[统计学习方法第 2 章](docs/sample/book/reading-notes/sl-perceptron-ch02.md)
+- 语法导览：[支持的文档语法](docs/02-文档示例/00-支持的文档语法.md)（frontmatter、GFM、KaTeX、Obsidian Callout、相对链接、本地图片与导航）
+- 书籍类文档示例：[书籍类文档示例](docs/02-文档示例/01-书籍类文档示例.md)（DDIA、D2L、统计学习方法阅读笔记）
+- 课程类文档示例：[课程类文档示例](docs/02-文档示例/02-课程类文档示例.md)（操作系统、数据库、凸优化笔记）
+- 文献类文档示例：[文献类文档示例](docs/02-文档示例/03-文献类文档示例.md)（Attention、RAG 文献卡片与卡片模板）
+- 科研类文档示例：[科研类文档示例](docs/02-文档示例/04-科研类文档示例.md)（项目 Alpha、IDEA、实验记录）
 
 ## GitHub / Gitea 文档仓库导入（Web / curl）
 
-完整说明见 [docs-import.md](docs/guide/docs-import.md)。要点：
+完整说明见 [文档仓库导入](docs/01-指南/04-文档仓库导入.md)。要点：
 
 - 支持 GitHub / Gitea 仓库 URL、`/tree/<ref>/<folder>`、Gitea `/src/branch/<ref>/<folder>` 等；候选发现返回推荐 docs 文件夹；`folder` 省略时自动选唯一/推荐 docs；一卡 = 仓库 + folder；同名冲突/URL 非法/无候选等错误见指南。
 - 服务端 git 克隆到 `<dataDir>/repos/<name>/<folder>` 并登记 `doc_repos`；`sync` fetch+reset 后重索引；`remove` 清理文档/索引错误/登记/检出（`repo_tags` 与 `taxonomy_events` 保留用于审计）；`reindex` 只重扫 DB 中的 `doc_repos`。
 - Web：`/` →「添加仓库」→ 输入 URL → 自动发现/选择 folder → 选择仓库分类与自动登记标签开关 → 添加；仓库卡片有分类徽标、分类筛选、同步/移除；仓库详情可切换分类、管理标签、按标签多选筛选；`/index` 可重建索引。
 - **无 CLI**：旧 CLI 的文档命令已删除，不再提供；请用 Web 或上述 curl；MCP 工具 `list_doc_repos`/`discover_doc_repo`/`add_doc_repo`/`sync_doc_repo`/`remove_doc_repo` 以及 14 个仓库分类/标签工具等价可用（共 31 个 MCP 工具）。
-- 私有仓库凭据：服务端 git 使用运行用户/系统的 credential helper 或 SSH；不要把 token 写进仓库 URL；`docs add`/sync 的出站访问不受网关 SSRF 白名单限制（属显式用户操作）。仓库分类/标签的端点与行为见 [search.md](docs/guide/search.md)，MCP 共 31 工具。
+- 私有仓库凭据：服务端 git 使用运行用户/系统的 credential helper 或 SSH；不要把 token 写进仓库 URL；`docs add`/sync 的出站访问不受网关 SSRF 白名单限制（属显式用户操作）。仓库分类/标签的端点与行为见 [文档库索引与搜索](docs/01-指南/03-文档库索引与搜索.md)，MCP 共 31 工具。
 - Docker 可选部署（根 Dockerfile 单应用）：Web/curl 调用同样的 API；数据/仓库在挂载的 `/data`；详见 [Docker 部署](#docker-部署可选v091)。
 
 ## Docker 部署（可选，v0.9.1）
@@ -733,7 +735,7 @@ docker logs -f sciwork
 
 ## 安全边界
 
-> 完整威胁模型/加固清单见 [security.md](docs/guide/security.md)。
+> 完整威胁模型/加固清单见 [安全边界](docs/01-指南/06-安全边界.md)。
 
 - **单用户、本地优先、也可直接服务器部署**：不是面向公网的多租户平台；没有用户账户/角色/审计/多租户隔离。
 - **监听**：控制 API/Web/MCP 默认仅 `127.0.0.1:3001`（不直接对外）；网关默认 `0.0.0.0:80` 对网络可见；**用户路由（Gitea 等）无 sciwork 认证**，由服务自身认证负责；网关/工作台/门户默认对网络开放，请用防火墙/TLS/前置认证，或把 `gatewayHost` 改为 `127.0.0.1`。80 端口按需用 capability/前置代理；不要暴露 3001。
@@ -743,7 +745,7 @@ docker logs -f sciwork
 - **SSRF**：网关默认只允许本机/内网/`localhost`/`*.localhost`；拒绝公网、链路本地（云元数据 `169.254.169.254`）、CGNAT、`0.0.0.0`、组播等；`security.allowedUpstreamHosts` 可追加精确主机/`*.suffix`/IP/CIDR（命中即信任）；每次连接/探测前校验；逐跳头剥离、请求体上限、超时；错误不泄露堆栈。文档仓库导入是显式出站 git 访问，不经过网关 SSRF 白名单。
 - **Web/Markdown**：sanitize-html 白名单、外链 `rel="noopener noreferrer"`、CSP/helmet、assets realpath/扩展名白名单、SVG 沙箱 CSP；KaTeX 输出在 sanitize 后注入、`trust:false`；图片用带 token 的 fetch→blob；CORS 仅 `server.corsOrigins`；HSTS 仅在 TLS 时。
 - **文件/凭据**：`config.yaml` 0600、父目录 0700；`.env`/config 不要提交；备份加密；共享浏览器清除 localStorage `sciwork.apiToken`；`SCIWORK_LOG_FILE` 权限由运行用户控制；systemd 加固（`NoNewPrivileges`/`ProtectSystem=strict`/`ReadWritePaths`/`PrivateTmp`）；Docker 时挂载的 `<config-dir>`（含 `/config/sciwork.yaml`）与 `<data-dir>`（`/data`）权限、token、外部 Gitea 认证/SSH 暴露面由部署者负责；
-- **明确不做**：多用户/OIDC/RBAC/审计；运行时 CLI/容器编排 API（Docker 仅可选的根 Dockerfile 单应用镜像，无其它服务容器/部署脚本）；网关用户路由认证/WAF/限流/DDoS；ACME/自动续期；语义/向量搜索/LLM 问答（MCP 只是工具接口）；Windows 服务/systemd 自动安装；对自行部署 Gitea 等服务的漏洞修复；Git 镜像同步等。详见 [security.md](docs/guide/security.md)。
+- **明确不做**：多用户/OIDC/RBAC/审计；运行时 CLI/容器编排 API（Docker 仅可选的根 Dockerfile 单应用镜像，无其它服务容器/部署脚本）；网关用户路由认证/WAF/限流/DDoS；ACME/自动续期；语义/向量搜索/LLM 问答（MCP 只是工具接口）；Windows 服务/systemd 自动安装；对自行部署 Gitea 等服务的漏洞修复；Git 镜像同步等。详见 [安全边界](docs/01-指南/06-安全边界.md)。
 
 ## 已知限制与历史升级
 
@@ -823,7 +825,7 @@ docker build -t sciwork:local .    # 可选：根 Dockerfile 单应用镜像（�
 - **测试目录**：`tests/server/**`（API/网关/安全/工作台/MCP 等；`tests/server/core/**` 为核心逻辑测试；`tests/server/shared/**` 为 shared 测试）、`tests/client/**`（jsdom + Testing Library）、`tests/e2e/**`（黑盒 smoke/MCP 等；按需实际执行）。Vitest config 的 project 名 `server` / `shared` / `client`。
 - **MCP 测试**：initialize/tools/list/tools/call/ping、鉴权（token/无 token 回环/错误）、保留前缀/路由冲突、错误 `isError` 不泄漏、与 HTTP service 共用、31 工具与仓库分类/标签工具（以最终 `tests/server/mcp*`、`tests/server/taxonomy-api.test.ts`、`tests/server/core/taxonomy-manager.test.ts` 为准）。
 - **开发约定**：使用 TS 别名 `@server/*`、`@shared/*`、`@client/*`；server/client tsconfig 分开；不要恢复 `apps/`/`packages/`/`pnpm-workspace.yaml`/CLI；`pnpm.onlyBuiltDependencies` 保留 `better-sqlite3`/`esbuild`；不要提交 `dist`/`node_modules`/真实 token/挂载的 config 与 data（按 `.gitignore`）。
-- 文档自检：`node scripts/check-docs.mjs` 检查 13 篇示例、frontmatter、相对链接/图片与 README/指南本地链接（7 篇 guide）；改文档后运行并保持 0 errors/0 warnings；`pnpm exec prettier --check README.md docs`。
+- 文档自检：`node scripts/check-docs.mjs` 检查 5 篇示例、frontmatter、相对链接/图片与 README/指南本地链接（01-指南 7 篇）；改文档后运行并保持 0 errors/0 warnings；`pnpm exec prettier --check README.md docs`。
 
 ## 验证方法与结果
 
@@ -832,8 +834,8 @@ docker build -t sciwork:local .    # 可选：根 Dockerfile 单应用镜像（�
 | 验证项                                                             | 方法                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 结果                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **v0.10.0 标识统一 / 全量 gates（历史基线，仓库分类/标签改造前）** | `pnpm install --frozen-lockfile`；`pnpm typecheck`；`pnpm lint`；`pnpm test`；`pnpm build`；`init-config` 默认 `~/.config/sciwork/config.yaml`/`~/.sciwork`；方式一：`SCIWORK_CONFIG=... node dist/server/index.js` + 黑盒 smoke；health/MCP/get_status 版本 0.10.0；标识迁移（`SCIWORK_*`、`~/.config/sciwork`、`~/.sciwork`、`sciwork.db`、`/sciwork/`、`x-sciwork-workbench-path`、`sciwork.apiToken`/`sciwork.theme`、`sciwork-server`）                                                    | **通过**：frozen install **1.9s**；typecheck **30s**；lint **82s，0 error / 0 warning**；build **12s**；`pnpm test` **228s，54 files / 643 tests 全通过**（server 34/467：server 16/158 含 MCP 14 + init-config 8、core 17/297、shared 1/12；client 20/176）；产物 `dist/server/index.js` **341,240 B**、`dist/public` 1.8M（`index.html` 1,180 B、`theme-boot.js` 2,007 B、JS `index-BmOzWGuC.js` **444,128 B**、CSS `index-f_USZmj5.css` **198,007 B**）；方式一真实链路 + 黑盒 smoke：**All 20 smoke checks passed**，`health=ok v0.10.0 \| repo=handbook docs=13`；`/` 门户 200、`/sciwork/` 200（`<base href="/sciwork/">`）、`/mcp` 无 token 401/带 token 200；临时目录/端口清理。**Docker v0.10.0 未重跑镜像构建（仅 env/路径标识同步；v0.9.1 的 405 MB 根 Dockerfile 实测保留为历史）** |
-| **仓库分类/标签改造（当前工作区）**                                | `pnpm typecheck`；`pnpm lint`；`pnpm test`；`pnpm build`；MCP `tools/list`（31）；方式一隔离实例 + 黑盒 smoke（21 checks）；`node scripts/check-docs.mjs`；`pnpm exec prettier --check .`                                                                                                                                                                                                                                                                                                       | **通过**：`pnpm typecheck` 通过；`pnpm lint` 通过（0 error/0 warning）；`pnpm test` **56 files / 682 tests 全通过**（server 35/481：core 18/310、shared 1/17，client 20/184）；`pnpm build`（tsup + Vite）通过；MCP `tools/list` **31** 工具；隔离端口/临时数据 + 本地 git fixture 黑盒 smoke **All 21 checks passed**（覆盖仓库分类赋值/筛选、标签自动登记/discover/软删/恢复/refresh、历史、MCP taxonomy 工具）；`node scripts/check-docs.mjs` 0 errors / 0 warnings；全仓 Prettier 通过；**Docker 镜像未重新构建/短测**                                                                                                                                                                                                                                                                      |
-| 文档自检 / 格式（当前工作区）                                      | `node scripts/check-docs.mjs`；`pnpm exec prettier --check README.md docs`                                                                                                                                                                                                                                                                                                                                                                                                                      | docs/guide **7 篇**；示例 **13 篇**/88 `.md` 链接/4 图片/2 SVG；README/指南本地链接 **192**；**0 errors / 0 warnings**；文档 Prettier 通过（仓库分类/标签改造后实测；示例已移除旧 `category` frontmatter，`scripts/check-docs.mjs` 不再检查旧文档分类）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **仓库分类/标签改造（当前工作区）**                                | `pnpm typecheck`；`pnpm lint`；`pnpm test`；`pnpm build`；MCP `tools/list`（31）；方式一隔离实例 + 黑盒 smoke（21 checks）；`node scripts/check-docs.mjs`；`pnpm exec prettier --check .`                                                                                                                                                                                                                                                                                                       | **通过**：`pnpm typecheck` 通过；`pnpm lint` 通过（0 error/0 warning）；`pnpm test` **56 files / 689 tests 全通过**（server 35/487：core 18/316、shared 1/17，client 20/185）；`pnpm build`（tsup + Vite）通过；MCP `tools/list` **31** 工具；隔离端口/临时数据 + 本地 git fixture 黑盒 smoke **All 21 checks passed**（覆盖仓库分类赋值/筛选、标签自动登记/discover/软删/恢复/refresh、历史、MCP taxonomy 工具）；`node scripts/check-docs.mjs` 0 errors / 0 warnings；全仓 Prettier 通过；**Docker 镜像未重新构建/短测**                                                                                                                                                                                                                                                                      |
+| 文档自检 / 格式（当前工作区）                                      | `node scripts/check-docs.mjs`；`pnpm exec prettier --check README.md docs`                                                                                                                                                                                                                                                                                                                                                                                                                      | docs/01-指南 **7 篇**；示例 **5 篇**（语法导览 + 4 类主题示例）/54 `.md` 链接/4 图片/2 SVG；README/指南本地链接 **190**；**0 errors / 0 warnings**；文档 Prettier 通过（含 Obsidian Callout 与 01-指南/02-文档示例 迁移；示例已移除旧 `category` frontmatter，`scripts/check-docs.mjs` 不再检查旧文档分类）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 单应用类型 / 安装 / Lint / 构建（v0.9.1）                          | `pnpm install --frozen-lockfile`；`pnpm typecheck`；`pnpm lint`；`pnpm build`                                                                                                                                                                                                                                                                                                                                                                                                                   | **通过**：frozen install 2s（已完成，无需改动）；typecheck **33s**；lint **88s，0 error / 0 warning**；build **12s**（TSup + Vite）；产物 `dist/server/index.js` **341,239 B**（gzip 86,129 B）+ `dist/public/` **1.8M**（`index.html` 1,180 B、`theme-boot.js` 2,007 B、JS `index-C6Gd1TxU.js` **444,127 B**、CSS `index-f_USZmj5.css` **198,007 B**）；无 `apps/`/`packages/`/CLI 构建                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 单应用测试（v0.9.1）                                               | `pnpm test`（Vitest projects: server / shared / client）                                                                                                                                                                                                                                                                                                                                                                                                                                        | **rc=0，233s，54 files / 643 tests 全通过**：server 侧 **34 files / 467 tests**（server 16 files/158：原 134 + MCP 14 + init-config 8；core 17/297；shared 1/12），client **20 files / 176**；新增 MCP 14、init-config 8、shared +2、proxy-api +2；原 CLI 9 files/166 随 CLI 删除（未删除其它测试绕过失败）。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 方式一真实部署 / 黑盒 smoke（v0.9.1）                              | `node scripts/init-config.mjs --config /tmp/... --data-dir /tmp/... --host 127.0.0.1 --port 13401 --gateway-host 127.0.0.1 --gateway-port 18080` → `SCIWORK_CONFIG=... node dist/server/index.js` → smoke                                                                                                                                                                                                                                                                                       | **通过**：init-config 输出 32 字符 token（仅本次）、config 0600（/tmp ext4）、dataDir 指向 /tmp；服务启动后 `/api/v1/health` → `{"status":"ok","name":"sciwork","version":"0.9.1",...}`；`/` 门户 200、`/sciwork/` 200（`<base href="/sciwork/">`）、`/mcp` 无 token **401** / Bearer token **200**；**smoke All 20 checks passed**（新增 MCP initialize/tools-list/tools-call/get_status；portal/workbench/token/仓库/数学/代理/SSE/WS/SSRF 等原 19 项保留）；`health=ok v0.9.1 · repo=handbook docs=13`；测试端口/临时目录已清理。                                                                                                                                                                                                                                                            |
@@ -849,15 +851,15 @@ docker build -t sciwork:local .    # 可选：根 Dockerfile 单应用镜像（�
 ## 相关文档
 
 - [docs/README.md](docs/README.md)：文档索引（7 篇用户指南 + 示例）
-- [安装与快速部署（方式一 / systemd / Docker 可选）](docs/guide/installation.md)
-- [配置参考（init-config / 配置字段 / 环境变量 / TLS / 升级）](docs/guide/configuration.md)
-- [反向代理与网关（手动 `/gitea`、保留前缀、SSRF）](docs/guide/proxy.md)
-- [文档库、索引与搜索（仓库分类/标签、KaTeX、刷新策略）](docs/guide/search.md)
-- [GitHub / Gitea 文档仓库导入（Web / curl）](docs/guide/docs-import.md)
-- [故障排查（方式一 / systemd / 工作台 / MCP / 旧 CLI 迁移）](docs/guide/troubleshooting.md)
-- [安全边界（token/MCP/SSRF/Docker/加固）](docs/guide/security.md)
+- [安装与快速部署（方式一 / systemd / Docker 可选）](docs/01-指南/00-安装与快速部署.md)
+- [配置参考（init-config / 配置字段 / 环境变量 / TLS / 升级）](docs/01-指南/01-配置参考.md)
+- [反向代理与网关（手动 `/gitea`、保留前缀、SSRF）](docs/01-指南/02-反向代理与网关.md)
+- [文档库、索引与搜索（仓库分类/标签、KaTeX、刷新策略）](docs/01-指南/03-文档库索引与搜索.md)
+- [GitHub / Gitea 文档仓库导入（Web / curl）](docs/01-指南/04-文档仓库导入.md)
+- [故障排查（方式一 / systemd / 工作台 / MCP / 旧 CLI 迁移）](docs/01-指南/05-故障排查.md)
+- [安全边界（token/MCP/SSRF/Docker/加固）](docs/01-指南/06-安全边界.md)
 - [Docker 部署（可选，根 Dockerfile 单应用）](#docker-部署可选v091)、[`Dockerfile`](Dockerfile)、[`.dockerignore`](.dockerignore)
-- [示例文档库导览](docs/sample/README.md)
+- [支持的文档语法](docs/02-文档示例/00-支持的文档语法.md)、[书籍类文档示例](docs/02-文档示例/01-书籍类文档示例.md)、[课程类文档示例](docs/02-文档示例/02-课程类文档示例.md)、[文献类文档示例](docs/02-文档示例/03-文献类文档示例.md)、[科研类文档示例](docs/02-文档示例/04-科研类文档示例.md)
 - [`scripts/init-config.mjs`](scripts/init-config.mjs)、[`scripts/check-docs.mjs`](scripts/check-docs.mjs)
 - [`.env.example`](.env.example)、[`CHANGELOG.md`](CHANGELOG.md)
 

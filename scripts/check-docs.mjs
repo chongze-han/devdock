@@ -3,10 +3,10 @@
  * sciwork 文档自检脚本（零第三方依赖，直接 `node scripts/check-docs.mjs` 运行）。
  *
  * 检查内容：
- *  1. docs/sample 下的 Markdown 数量、frontmatter 字段与取值；
+ *  1. docs/02-文档示例 下的 Markdown 数量、frontmatter 字段与取值；
  *  2. 示例文档之间的相对 `.md` 链接、本地图片引用是否指向存在的文件；
  *  3. 示例文档是否使用了 GFM 表格 / 任务列表 / 代码块 / 引用；
- *  4. README.md 与 docs/guide/*.md 中的本地相对链接是否存在。
+ *  4. README.md 与 docs/01-指南/*.md 中的本地相对链接是否存在。
  *
  * 注意：旧文档分类（frontmatter `category`、路径推断、四类目录覆盖）已废弃并被索引器
  * 忽略，本脚本不再校验；示例目录名只表示内容组织，不是产品分类。
@@ -20,7 +20,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const sampleRoot = join(root, 'docs', 'sample');
+const sampleRoot = join(root, 'docs', '02-文档示例');
 const verbose = process.argv.includes('--verbose');
 
 const SAMPLE_FIELDS = ['title', 'tags', 'date', 'description'];
@@ -329,14 +329,14 @@ function checkDocLinks(file, allowedRoot) {
 // ---------------------------------------------------------------------------
 
 if (!existsSync(sampleRoot)) {
-  error('docs/sample 目录不存在');
+  error('docs/02-文档示例 目录不存在');
 }
 
 const sampleFiles = listFiles(sampleRoot, (file) => /\.(md|markdown)$/i.test(file));
 const results = sampleFiles.map(checkSampleDoc);
 
-if (sampleFiles.length < 10) {
-  error(`示例文档不足 10 篇（当前 ${sampleFiles.length} 篇）`);
+if (sampleFiles.length < 5) {
+  error(`示例文档不足 5 篇（当前 ${sampleFiles.length} 篇）`);
 }
 
 const totalMdLinks = results.reduce((sum, item) => sum + item.mdLinks, 0);
@@ -357,13 +357,13 @@ const assets = existsSync(assetDir)
       .sort()
   : [];
 if (!assets.some((name) => /\.(svg|png)$/i.test(name)))
-  error('docs/sample/assets 下缺少安全 SVG 或 PNG 小图');
+  error('docs/02-文档示例/assets 下缺少安全 SVG 或 PNG 小图');
 if (!assets.some((name) => /[^\x00-\x7F]/.test(name))) {
   warn('assets 下没有中文文件名，中文路径编码处理未被示例覆盖');
 }
 
 // README 与指南的本地链接
-const guideDir = join(root, 'docs', 'guide');
+const guideDir = join(root, 'docs', '01-指南');
 const guideFiles = listFiles(guideDir, (file) => /\.md$/i.test(file));
 const readmePath = join(root, 'README.md');
 let readmeLinkCount = 0;
@@ -383,7 +383,7 @@ if (!existsSync(readmePath)) {
       warn(`README.md 未引用示例文档 ${rel}`);
     }
   }
-  if (guideFiles.length < 3) error(`docs/guide 下指南不足 3 篇（当前 ${guideFiles.length} 篇）`);
+  if (guideFiles.length < 3) error(`docs/01-指南 下指南不足 3 篇（当前 ${guideFiles.length} 篇）`);
   for (const file of guideFiles) {
     guideLinkCount += checkDocLinks(file, root);
   }
@@ -394,13 +394,13 @@ if (!existsSync(readmePath)) {
 // ---------------------------------------------------------------------------
 
 process.stdout.write('sciwork 文档自检\n');
-process.stdout.write(`  docs/sample: ${sampleFiles.length} 篇 Markdown\n`);
+process.stdout.write(`  docs/02-文档示例: ${sampleFiles.length} 篇 Markdown\n`);
 process.stdout.write(`  相对 .md 链接 ${totalMdLinks} 条（${docsWithMdLinks} 篇文档有出链）\n`);
 process.stdout.write(
   `  本地图片引用 ${totalImages} 条；assets: ${assets.join(', ') || '（无）'}\n`,
 );
 process.stdout.write(
-  `  docs/guide: ${guideFiles.length} 篇；README/指南本地相对链接 ${readmeLinkCount + guideLinkCount} 条\n`,
+  `  docs/01-指南: ${guideFiles.length} 篇；README/指南本地相对链接 ${readmeLinkCount + guideLinkCount} 条\n`,
 );
 if (notes.length > 0) {
   process.stdout.write('逐文件：\n');

@@ -290,6 +290,44 @@ describe('文档详情 `/docs/*`', () => {
     expect(document.querySelector('.markdown-body h1#matrix')?.textContent).toBe('矩阵');
   });
 
+  it('opens collapsed callout details when jumping to a heading from the TOC', async () => {
+    installApi((request) => {
+      if (request.url === '/api/v1/health') return { body: healthFixture };
+      if (request.url === '/api/v1/docs/alpha/folded.md') {
+        return {
+          body: makeDetail(
+            {
+              ...docChinesePath,
+              id: 'alpha/folded.md',
+              path: 'folded.md',
+              directory: 'alpha',
+              title: '折叠测试',
+            },
+            '<h1 id="folded-doc">折叠文档</h1><details class="callout callout-note"><summary>提示</summary><h2 id="folded-heading">折叠内标题</h2><p>隐藏内容</p></details>',
+            [
+              { id: 'folded-doc', text: '折叠文档', level: 1 },
+              { id: 'folded-heading', text: '折叠内标题', level: 2 },
+            ],
+          ),
+        };
+      }
+      return { status: 404, body: errorBody('NOT_FOUND', 'not found') };
+    });
+
+    renderApp('/docs/alpha/folded.md');
+
+    expect(await screen.findByRole('heading', { level: 1, name: '折叠测试' })).toBeTruthy();
+    expect(document.querySelector('details.callout')?.hasAttribute('open')).toBe(false);
+    const tocLink = screen.getAllByRole('link', { name: '折叠内标题' })[0];
+    expect(tocLink).toBeDefined();
+    if (tocLink) {
+      fireEvent.click(tocLink);
+    }
+    await waitFor(() => {
+      expect(document.querySelector('details.callout')?.hasAttribute('open')).toBe(true);
+    });
+  });
+
   it('loads local document images with x-api-token and swaps them to object URLs when a token is configured', async () => {
     window.localStorage.setItem('sciwork.apiToken', 'test-token');
     const requests = installApi((request) => {

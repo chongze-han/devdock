@@ -285,6 +285,121 @@ describe('renderMarkdown: GFM, syntax highlighting and TOC anchors', () => {
   });
 });
 
+describe('renderMarkdown: Obsidian callouts', () => {
+  it('renders a callout blockquote as an open details/summary with the first line as title', () => {
+    const result = render(
+      ['> [!note] 提示标题', '> 正文包含 **加粗** 与 [链接](https://example.com)。'].join('\n'),
+    );
+    expect(result.html).toMatch(
+      /<details class="callout callout-note" open><summary>提示标题<\/summary>/u,
+    );
+    expect(result.html).toContain(
+      '<p>正文包含 <strong>加粗</strong> 与 <a href="https://example.com" target="_blank" rel="noopener noreferrer">链接</a>。</p>',
+    );
+    expect(result.html).toContain('</details>');
+    expect(result.html).not.toContain('<blockquote');
+    expect(result.bodyText).toContain('提示标题');
+    expect(result.bodyText).toContain('正文包含 加粗 与 链接。');
+  });
+
+  it('supports folded (-) and expanded (+) markers, default titles and case-insensitive types', () => {
+    const collapsed = render(['> [!WARNING]- 危险操作', '> 默认折叠的说明'].join('\n'));
+    expect(collapsed.html).toMatch(
+      /<details class="callout callout-warning"><summary>危险操作<\/summary>/u,
+    );
+    expect(collapsed.html).not.toContain('<details class="callout callout-warning" open>');
+
+    const expanded = render(['> [!TIP]+ 小技巧', '> 默认展开'].join('\n'));
+    expect(expanded.html).toMatch(
+      /<details class="callout callout-tip" open><summary>小技巧<\/summary>/u,
+    );
+
+    const defaultTitle = render(['> [!bug]', '> 只有默认标题'].join('\n'));
+    expect(defaultTitle.html).toMatch(
+      /<details class="callout callout-bug" open><summary>Bug<\/summary>/u,
+    );
+
+    const unknown = render(['> [!custom-type]-', '> 自定义类型'].join('\n'));
+    expect(unknown.html).toMatch(
+      /<details class="callout callout-custom-type"><summary>Custom-type<\/summary>/u,
+    );
+  });
+
+  it('renders markdown and math in the title and keeps multiple body blocks', () => {
+    const result = render(
+      [
+        '> [!info] **标题** $E=mc^2$',
+        '> 首段',
+        '>',
+        '> - 第一项',
+        '> - 第二项',
+        '>',
+        '> ```js',
+        '> const x = 1;',
+        '> ```',
+      ].join('\n'),
+    );
+    expect(result.html).toMatch(
+      /<details class="callout callout-info" open><summary><strong>标题<\/strong> /u,
+    );
+    expect(result.html).toContain('class="katex"');
+    expect(result.html).toContain('<p>首段</p>');
+    expect(result.html).toContain('<ul>');
+    expect(result.html).toContain('<li>第一项</li>');
+    expect(result.html).toContain('data-language="js"');
+    expect(result.html).toContain('</details>');
+  });
+
+  it('transforms nested callouts and leaves non-callout blockquotes alone', () => {
+    const nested = render(
+      ['> [!note] 外层', '> 说明', '>', '> > [!tip]- 内层', '> > 内容'].join('\n'),
+    );
+    expect(nested.html).toContain(
+      '<details class="callout callout-note" open><summary>外层</summary>',
+    );
+    expect(nested.html).toContain('<details class="callout callout-tip"><summary>内层</summary>');
+    expect(nested.html).toContain('<p>内容</p>');
+    expect(nested.html).not.toContain('<blockquote');
+
+    const plain = render(['> 普通引用', '>', '> [!note] 不是 callout 开头'].join('\n'));
+    expect(plain.html).toContain('<blockquote>');
+    expect(plain.html).toContain('<p>普通引用</p>');
+    expect(plain.html).not.toContain('<details class="callout');
+
+    const malformed = render('> [!bad type]\n> 内容');
+    expect(malformed.html).toContain('<blockquote>');
+    expect(malformed.html).not.toContain('callout');
+  });
+
+  it('keeps headings inside callouts in the TOC and anchors', () => {
+    const result = render(['> [!note]- 折叠章节', '> ## 折叠标题', '> 正文'].join('\n'));
+    expect(result.html).toMatch(
+      /<details class="callout callout-note"><summary>折叠章节<\/summary>/u,
+    );
+    expect(result.html).toContain('<h2 id="折叠标题">折叠标题</h2>');
+    expect(result.toc).toEqual([{ id: '折叠标题', text: '折叠标题', level: 2 }]);
+  });
+
+  it('sanitizes callout titles and bodies and rejects type class injection', () => {
+    const result = render(
+      [
+        '> [!note] <img src="x" onerror="alert(1)"><script>alert(2)</script>',
+        '> 正文 <b onclick="alert(3)">粗</b>',
+      ].join('\n'),
+    );
+    const html = result.html.toLowerCase();
+    expect(html).not.toContain('onerror');
+    expect(html).not.toContain('onclick');
+    expect(html).not.toContain('<script');
+    expect(html).toContain('callout-note');
+
+    const injected = render('> [!note" onclick="alert(1)]\n> 内容');
+    expect(injected.html).toContain('<blockquote>');
+    expect(injected.html).not.toContain('callout');
+    expect(injected.html).not.toMatch(/<[^>]*\sonclick=/u);
+  });
+});
+
 describe('relative URL rewriting', () => {
   const ctx = { rootName: 'sample', relPath: 'guide/index.md' };
 
